@@ -1,0 +1,308 @@
+"""Command-line interface for mem2skills.
+
+Entry point: m2s
+"""
+
+import logging
+import sys
+from pathlib import Path
+from typing import Optional
+
+import click
+
+from mem2skills import __version__
+from mem2skills.config import load_config
+from mem2skills.db import get_database_stats, init_database
+
+logger = logging.getLogger(__name__)
+
+
+@click.group()
+@click.version_option(version=__version__, prog_name="mem2skills")
+@click.option(
+    "--config",
+    type=click.Path(exists=True, path_type=Path),
+    help="Path to configuration file",
+)
+@click.option("--verbose", "-v", is_flag=True, help="Enable verbose logging")
+@click.pass_context
+def cli(ctx: click.Context, config: Optional[Path], verbose: bool) -> None:
+    """mem2skills: Continuous learning from agent sessions to dynamic skills.
+
+    Extracts patterns from agent session logs and synthesizes reusable skills.
+    """
+    # Setup logging
+    log_level = logging.DEBUG if verbose else logging.INFO
+    logging.basicConfig(
+        level=log_level,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    )
+
+    # Load configuration
+    ctx.ensure_object(dict)
+    ctx.obj["config"] = load_config(config)
+
+
+@cli.command()
+@click.pass_context
+def init(ctx: click.Context) -> None:
+    """Initialize mem2skills directory structure and database."""
+    config = ctx.obj["config"]
+
+    # Create directories
+    root = config.get("paths.mem2skills_root")
+    staging = config.get("paths.staging")
+    archive = config.get("paths.archive")
+
+    for directory in [root, staging, archive]:
+        directory.mkdir(parents=True, exist_ok=True)
+        click.echo(f"✓ Created {directory}")
+
+    # Initialize database
+    db_path = config.get("paths.database")
+    conn = init_database(db_path)
+    conn.close()
+    click.echo(f"✓ Initialized database at {db_path}")
+
+    # Save default config
+    config_path = root / "config.yaml"
+    if not config_path.exists():
+        config.save(config_path)
+        click.echo(f"✓ Created config file at {config_path}")
+
+    click.echo("\n✨ mem2skills initialized successfully!")
+    click.echo(f"\nNext steps:")
+    click.echo("  1. Run 'm2s extract' to process session logs")
+    click.echo("  2. Run 'm2s analyze' to discover patterns")
+    click.echo("  3. Run 'm2s synthesize' to generate skills")
+
+
+@cli.command()
+@click.option("--max-sessions", type=int, help="Maximum number of sessions to process")
+@click.pass_context
+def extract(ctx: click.Context, max_sessions: Optional[int]) -> None:
+    """Extract and process agent session logs."""
+    from mem2skills.core.extractor import SessionExtractor
+    from mem2skills.privacy.redactor import Redactor
+
+    config = ctx.obj["config"]
+    click.echo("🔍 Extracting session data...")
+
+    # Get paths from config
+    projects_dir = config.get("paths.claude_projects")
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    # Create redactor with config settings
+    redactor = Redactor(
+        entropy_threshold=config.get("privacy.entropy_threshold", 3.5),
+        anonymize_paths=config.get("privacy.anonymize_paths", True),
+        redact_secrets=config.get("privacy.redact_secrets", True),
+    )
+
+    # Initialize extractor
+    conn = init_database(db_path)
+    extractor = SessionExtractor(
+        db_conn=conn,
+        redactor=redactor,
+        incremental=config.get("extraction.incremental", True),
+        batch_size=config.get("extraction.batch_size", 100),
+    )
+
+    try:
+        # Extract sessions
+        stats = extractor.extract_from_directory(projects_dir)
+
+        # Display results
+        click.echo(f"✓ Processed {stats['sessions_processed']} sessions")
+        click.echo(f"  - Skipped {stats['sessions_skipped']} unchanged files")
+        click.echo(f"  - Extracted {stats['messages_extracted']} messages")
+        click.echo(f"  - Extracted {stats['tool_uses_extracted']} tool uses")
+
+        if stats["errors"] > 0:
+            click.echo(f"⚠ Encountered {stats['errors']} errors", err=True)
+
+    finally:
+        conn.close()
+
+
+@cli.command()
+@click.option("--include-memory", is_flag=True, help="Include memory file analysis")
+@click.pass_context
+def analyze(ctx: click.Context, include_memory: bool) -> None:
+    """Analyze sessions and discover patterns."""
+    config = ctx.obj["config"]
+    click.echo("🔬 Analyzing patterns...")
+
+    # TODO: Implement analysis logic (Phase 2)
+    click.echo("⚠ Analysis not yet implemented (Phase 2)")
+
+
+@cli.command()
+@click.pass_context
+def synthesize(ctx: click.Context) -> None:
+    """Generate SKILL.md files from patterns."""
+    config = ctx.obj["config"]
+    click.echo("⚗️  Synthesizing skills...")
+
+    # TODO: Implement synthesis logic (Phase 3)
+    click.echo("⚠ Synthesis not yet implemented (Phase 3)")
+
+
+@cli.command()
+@click.argument("skill_name")
+@click.pass_context
+def promote(ctx: click.Context, skill_name: str) -> None:
+    """Promote a staged skill to active."""
+    config = ctx.obj["config"]
+    click.echo(f"📦 Promoting skill: {skill_name}")
+
+    # TODO: Implement promotion logic (Phase 3)
+    click.echo("⚠ Promotion not yet implemented (Phase 3)")
+
+
+@cli.command()
+@click.argument("skill_name")
+@click.pass_context
+def retire(ctx: click.Context, skill_name: str) -> None:
+    """Retire an active skill and archive it."""
+    config = ctx.obj["config"]
+    click.echo(f"🗄️  Retiring skill: {skill_name}")
+
+    # TODO: Implement retirement logic (Phase 5)
+    click.echo("⚠ Retirement not yet implemented (Phase 5)")
+
+
+@cli.command()
+@click.pass_context
+def update(ctx: click.Context) -> None:
+    """Update skill lifecycle (decay, refresh, merge)."""
+    config = ctx.obj["config"]
+    click.echo("🔄 Updating skill lifecycle...")
+
+    # TODO: Implement update logic (Phase 5)
+    click.echo("⚠ Update not yet implemented (Phase 5)")
+
+
+@cli.command()
+@click.option("--patterns", is_flag=True, help="Show discovered patterns")
+@click.option("--stale", is_flag=True, help="Show stale skills")
+@click.pass_context
+def status(ctx: click.Context, patterns: bool, stale: bool) -> None:
+    """Show system status and statistics."""
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    conn = init_database(db_path)
+    stats = get_database_stats(conn)
+    conn.close()
+
+    # Display stats
+    click.echo("📊 mem2skills Status\n")
+    click.echo(f"Sessions processed: {stats['sessions']}")
+    click.echo(f"Messages extracted: {stats['messages']}")
+    click.echo(f"Tool uses recorded: {stats['tool_uses']}")
+    click.echo(f"Patterns discovered: {stats['patterns']}")
+
+    skills_by_state = stats.get("skills_by_state", {})
+    click.echo(f"\nSkills:")
+    click.echo(f"  Staged: {skills_by_state.get('staged', 0)}")
+    click.echo(f"  Active: {skills_by_state.get('active', 0)}")
+    click.echo(f"  Retired: {skills_by_state.get('retired', 0)}")
+
+    if stats.get("last_run"):
+        last_run = stats["last_run"]
+        status_emoji = "✓" if last_run["success"] else "✗"
+        click.echo(f"\nLast run: {status_emoji} {last_run['type']} at {last_run['started_at']}")
+
+    if stats["sessions"] == 0:
+        click.echo("\n💡 No sessions processed yet. Run 'm2s extract' to get started.")
+
+
+@cli.command()
+@click.option("--all", "list_all", is_flag=True, help="List all skills (including retired)")
+@click.pass_context
+def list(ctx: click.Context, list_all: bool) -> None:
+    """List skills."""
+    config = ctx.obj["config"]
+    click.echo("📋 Listing skills...")
+
+    # TODO: Implement list logic (Phase 7)
+    click.echo("⚠ List not yet implemented (Phase 7)")
+
+
+@cli.command()
+@click.option(
+    "--target",
+    type=click.Choice(["claude-code", "cursor", "copilot", "windsurf", "aider", "all"]),
+    default="all",
+    help="Target platform for export",
+)
+@click.option("--dry-run", is_flag=True, help="Preview export without writing files")
+@click.pass_context
+def export(ctx: click.Context, target: str, dry_run: bool) -> None:
+    """Export skills to other agent frameworks."""
+    config = ctx.obj["config"]
+    click.echo(f"📤 Exporting skills to {target}...")
+
+    # TODO: Implement export logic (Phase 6)
+    click.echo("⚠ Export not yet implemented (Phase 6)")
+
+
+@cli.command("install-plugin")
+@click.option("--target", type=click.Path(path_type=Path), default=None,
+              help="Target directory (default: ~/.claude/plugins/mem2skills)")
+@click.pass_context
+def install_plugin(ctx: click.Context, target: Optional[Path]) -> None:
+    """Install mem2skills as a Claude Code plugin via symlink."""
+    plugin_src = Path(__file__).resolve().parent.parent.parent / "plugin"
+    if not plugin_src.is_dir():
+        click.echo(f"✗ Plugin source not found at {plugin_src}", err=True)
+        sys.exit(1)
+
+    if target is None:
+        target = Path.home() / ".claude" / "plugins" / "mem2skills"
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    if target.is_symlink() or target.exists():
+        click.echo(f"⚠ Target already exists: {target}")
+        if target.is_symlink() and target.resolve() == plugin_src:
+            click.echo("  Already linked correctly — nothing to do.")
+            return
+        click.echo("  Remove it first or choose a different --target.")
+        sys.exit(1)
+
+    target.symlink_to(plugin_src)
+    click.echo(f"✓ Symlinked {target} → {plugin_src}")
+    click.echo("\nPlugin installed. Restart Claude Code to pick up the new plugin.")
+
+
+@cli.command()
+@click.pass_context
+def run(ctx: click.Context) -> None:
+    """Run full pipeline (extract → analyze → synthesize → update)."""
+    config = ctx.obj["config"]
+    click.echo("🚀 Running full mem2skills pipeline...\n")
+
+    # Run each phase in sequence
+    ctx.invoke(extract)
+    click.echo()
+    ctx.invoke(analyze)
+    click.echo()
+    ctx.invoke(synthesize)
+    click.echo()
+    ctx.invoke(update)
+
+    click.echo("\n✨ Pipeline complete!")
+
+
+if __name__ == "__main__":
+    cli()

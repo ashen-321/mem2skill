@@ -1,0 +1,484 @@
+"""Session extraction from JSONL files.
+
+Two-pass parser adapted from DataClaw pattern:
+1. First pass: Build tool_result lookup map
+2. Second pass: Process entries and attach results to tool calls
+"""
+
+import json
+import logging
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional
+
+from mem2skills.db.models import Message, Session, ToolUse
+from mem2skills.privacy.redactor import Redactor
+
+logger = logging.getLogger(__name__)
+
+
+class SessionExtractor:
+    """Extract session data from JSONL files."""
+
+    def __init__(
+        self,
+        db_conn: sqlite3.Connection,
+        redactor: Optional[Redactor] = None,
+        incremental: bool = True,
+        batch_size: int = 100,
+    ):
+        """Initialize extractor.
+
+        Args:
+            db_conn: Database connection
+            redactor: Privacy redactor (created if None)
+            incremental: Skip unchanged files
+            batch_size: Batch size for inserts
+        """
+        self.db_conn = db_conn
+        self.redactor = redactor or Redactor()
+        self.incremental = incremental
+        self.batch_size = batch_size
+
+    def extract_from_directory(self, projects_dir: Path) -> Dict[str, Any]:
+        """Extract sessions from all projects in directory.
+
+        Args:
+            projects_dir: Path to Claude projects directory
+
+        Returns:
+            Statistics about extraction
+        """
+        stats = {
+            "sessions_processed": 0,
+            "sessions_skipped": 0,
+            "messages_extracted": 0,
+            "tool_uses_extracted": 0,
+            "errors": 0,
+        }
+
+        if not projects_dir.exists():
+            logger.warning(f"Projects directory not found: {projects_dir}")
+            return stats
+
+        # Find all JSONL session files
+        session_files = list(projects_dir.glob("*/*.jsonl"))
+        session_files.extend(projects_dir.glob("*/subagents/*.jsonl"))
+
+        logger.info(f"Found {len(session_files)} session files")
+
+        for session_file in session_files:
+            try:
+                if self._should_skip_file(session_file):
+                    stats["sessions_skipped"] += 1
+                    continue
+
+                file_stats = self._extract_from_file(session_file)
+                stats["sessions_processed"] += 1
+                stats["messages_extracted"] += file_stats["messages"]
+                stats["tool_uses_extracted"] += file_stats["tool_uses"]
+
+            except Exception as e:
+                logger.error(f"Error processing {session_file}: {e}", exc_info=True)
+                stats["errors"] += 1
+
+        return stats
+
+    def _should_skip_file(self, file_path: Path) -> bool:
+        """Check if file should be skipped (incremental mode).
+
+        Args:
+            file_path: Path to session file
+
+        Returns:
+            True if file should be skipped
+        """
+        if not self.incremental:
+            return False
+
+        # Check if file was already processed
+        cursor = self.db_conn.execute(
+            "SELECT file_offset FROM sessions WHERE file_path = ?",
+            (str(file_path),),
+        )
+        result = cursor.fetchone()
+
+        if result is None:
+            return False  # New file, process it
+
+        # Check if file has grown
+        stored_offset = result[0]
+        current_size = file_path.stat().st_size
+
+        return current_size <= stored_offset
+
+    def _extract_from_file(self, file_path: Path) -> Dict[str, int]:
+        """Extract session data from a single JSONL file.
+
+        Args:
+            file_path: Path to JSONL file
+
+        Returns:
+            Statistics about extraction
+        """
+        stats = {"messages": 0, "tool_uses": 0}
+
+        # Determine project name and session ID
+        project_name = file_path.parent.parent.name if "subagents" in str(file_path) else file_path.parent.name
+        session_id = file_path.stem
+
+        logger.debug(f"Processing session {session_id} from project {project_name}")
+
+        # Get starting offset for incremental processing
+        start_offset = self._get_file_offset(str(file_path))
+
+        # Two-pass parsing
+        entries = list(self._read_jsonl_from_offset(file_path, start_offset))
+
+        if not entries:
+            logger.debug(f"No new entries in {file_path}")
+            return stats
+
+        # Pass 1: Build tool_result map
+        tool_results = self._build_tool_result_map(entries)
+
+        # Pass 2: Process entries
+        session = self._create_or_update_session(file_path, project_name, session_id)
+        messages, tool_uses = self._process_entries(entries, session, tool_results)
+
+        # Store in database
+        self._store_messages(messages)
+        self._store_tool_uses(tool_uses)
+
+        # Update file offset
+        self._update_file_offset(str(file_path), file_path.stat().st_size)
+
+        stats["messages"] = len(messages)
+        stats["tool_uses"] = len(tool_uses)
+
+        return stats
+
+    def _read_jsonl_from_offset(self, file_path: Path, offset: int) -> Iterator[Dict[str, Any]]:
+        """Read JSONL entries starting from offset.
+
+        Args:
+            file_path: Path to JSONL file
+            offset: Byte offset to start reading
+
+        Yields:
+            Parsed JSON entries
+        """
+        with open(file_path, "r", encoding="utf-8") as f:
+            if offset > 0:
+                f.seek(offset)
+
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+
+                try:
+                    yield json.loads(line)
+                except json.JSONDecodeError as e:
+                    logger.warning(f"Failed to parse line in {file_path}: {e}")
+
+    def _build_tool_result_map(self, entries: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+        """Build map of tool_use_id -> result (first pass).
+
+        Args:
+            entries: JSONL entries
+
+        Returns:
+            Map of tool_use_id to result data
+        """
+        tool_results = {}
+
+        for entry in entries:
+            entry_type = entry.get("type")
+
+            if entry_type == "tool_result":
+                tool_use_id = entry.get("tool_use_id")
+                if tool_use_id:
+                    tool_results[tool_use_id] = {
+                        "output": entry.get("content", ""),
+                        "success": not entry.get("is_error", False),
+                    }
+
+        return tool_results
+
+    def _process_entries(
+        self,
+        entries: List[Dict[str, Any]],
+        session: Session,
+        tool_results: Dict[str, Dict[str, Any]],
+    ) -> tuple[List[Message], List[ToolUse]]:
+        """Process JSONL entries into messages and tool uses (second pass).
+
+        Args:
+            entries: JSONL entries
+            session: Session object
+            tool_results: Tool result map from first pass
+
+        Returns:
+            Tuple of (messages, tool_uses)
+        """
+        messages: List[Message] = []
+        tool_uses: List[ToolUse] = []
+        message_id_counter = self._get_next_message_id()
+
+        for entry in entries:
+            entry_type = entry.get("type")
+
+            if entry_type == "message":
+                role = entry.get("role")
+                content = self._extract_message_content(entry)
+
+                # Redact content
+                content = self.redactor.redact(content)
+
+                message = Message(
+                    message_id=message_id_counter,
+                    session_id=session.session_id,
+                    role=role,
+                    content=content,
+                    has_thinking="thinking" in entry.get("content", []),
+                    timestamp=entry.get("timestamp"),
+                )
+
+                messages.append(message)
+
+                # Extract tool uses from message
+                tool_uses.extend(
+                    self._extract_tool_uses_from_message(
+                        entry, session.session_id, message_id_counter, tool_results
+                    )
+                )
+
+                message_id_counter += 1
+
+        return messages, tool_uses
+
+    def _extract_message_content(self, entry: Dict[str, Any]) -> str:
+        """Extract text content from message entry.
+
+        Args:
+            entry: Message entry
+
+        Returns:
+            Concatenated text content
+        """
+        content_blocks = entry.get("content", [])
+
+        if isinstance(content_blocks, str):
+            return content_blocks
+
+        text_parts = []
+        for block in content_blocks:
+            if isinstance(block, dict):
+                if block.get("type") == "text":
+                    text_parts.append(block.get("text", ""))
+            elif isinstance(block, str):
+                text_parts.append(block)
+
+        return "\n".join(text_parts)
+
+    def _extract_tool_uses_from_message(
+        self,
+        entry: Dict[str, Any],
+        session_id: str,
+        message_id: int,
+        tool_results: Dict[str, Dict[str, Any]],
+    ) -> List[ToolUse]:
+        """Extract tool uses from message content.
+
+        Args:
+            entry: Message entry
+            session_id: Session ID
+            message_id: Message ID
+            tool_results: Tool result map
+
+        Returns:
+            List of ToolUse objects
+        """
+        tool_uses = []
+        content_blocks = entry.get("content", [])
+
+        if not isinstance(content_blocks, list):
+            return tool_uses
+
+        for block in content_blocks:
+            if not isinstance(block, dict):
+                continue
+
+            if block.get("type") == "tool_use":
+                tool_use_id = block.get("id")
+                tool_name = block.get("name")
+                input_params = json.dumps(block.get("input", {}))
+
+                # Get result from first pass
+                result = tool_results.get(tool_use_id, {})
+                output = result.get("output")
+                success = result.get("success", True)
+
+                # Redact tool use data
+                input_params, output = self.redactor.redact_tool_use(
+                    tool_name, input_params, output
+                )
+
+                tool_use = ToolUse(
+                    tool_use_id=tool_use_id,
+                    session_id=session_id,
+                    message_id=message_id,
+                    tool_name=tool_name,
+                    input_params=input_params,
+                    output=output,
+                    success=success,
+                    timestamp=entry.get("timestamp"),
+                )
+
+                tool_uses.append(tool_use)
+
+        return tool_uses
+
+    def _create_or_update_session(self, file_path: Path, project_name: str, session_id: str) -> Session:
+        """Create or update session record.
+
+        Args:
+            file_path: Path to session file
+            project_name: Project name
+            session_id: Session ID
+
+        Returns:
+            Session object
+        """
+        # Anonymize file path
+        file_path_str = self.redactor.anonymize_path(str(file_path))
+
+        cursor = self.db_conn.execute(
+            "SELECT * FROM sessions WHERE session_id = ?",
+            (session_id,),
+        )
+        existing = cursor.fetchone()
+
+        if existing:
+            # Update existing session
+            self.db_conn.execute(
+                "UPDATE sessions SET updated_at = CURRENT_TIMESTAMP WHERE session_id = ?",
+                (session_id,),
+            )
+            self.db_conn.commit()
+        else:
+            # Create new session
+            self.db_conn.execute(
+                """
+                INSERT INTO sessions (session_id, project_name, file_path, file_offset)
+                VALUES (?, ?, ?, 0)
+                """,
+                (session_id, project_name, file_path_str),
+            )
+            self.db_conn.commit()
+
+        return Session(
+            session_id=session_id,
+            project_name=project_name,
+            file_path=file_path_str or "",
+        )
+
+    def _store_messages(self, messages: List[Message]) -> None:
+        """Store messages in database.
+
+        Args:
+            messages: List of messages
+        """
+        if not messages:
+            return
+
+        self.db_conn.executemany(
+            """
+            INSERT INTO messages (message_id, session_id, role, content, has_thinking, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    m.message_id,
+                    m.session_id,
+                    m.role,
+                    m.content,
+                    1 if m.has_thinking else 0,
+                    m.timestamp,
+                )
+                for m in messages
+            ],
+        )
+        self.db_conn.commit()
+
+    def _store_tool_uses(self, tool_uses: List[ToolUse]) -> None:
+        """Store tool uses in database.
+
+        Args:
+            tool_uses: List of tool uses
+        """
+        if not tool_uses:
+            return
+
+        self.db_conn.executemany(
+            """
+            INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name,
+                                 input_params, output, success, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    t.tool_use_id,
+                    t.session_id,
+                    t.message_id,
+                    t.tool_name,
+                    t.input_params,
+                    t.output,
+                    1 if t.success else 0,
+                    t.timestamp,
+                )
+                for t in tool_uses
+            ],
+        )
+        self.db_conn.commit()
+
+    def _get_file_offset(self, file_path: str) -> int:
+        """Get stored file offset for incremental processing.
+
+        Args:
+            file_path: Path to file
+
+        Returns:
+            Stored offset in bytes
+        """
+        cursor = self.db_conn.execute(
+            "SELECT file_offset FROM sessions WHERE file_path = ?",
+            (file_path,),
+        )
+        result = cursor.fetchone()
+        return result[0] if result else 0
+
+    def _update_file_offset(self, file_path: str, offset: int) -> None:
+        """Update stored file offset.
+
+        Args:
+            file_path: Path to file
+            offset: New offset
+        """
+        self.db_conn.execute(
+            "UPDATE sessions SET file_offset = ?, updated_at = CURRENT_TIMESTAMP WHERE file_path = ?",
+            (offset, file_path),
+        )
+        self.db_conn.commit()
+
+    def _get_next_message_id(self) -> int:
+        """Get next available message ID.
+
+        Returns:
+            Next message ID
+        """
+        cursor = self.db_conn.execute("SELECT MAX(message_id) FROM messages")
+        result = cursor.fetchone()
+        return (result[0] or 0) + 1

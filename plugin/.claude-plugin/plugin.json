@@ -1,0 +1,7 @@
+{
+  "name": "mem2skills",
+  "description": "Continuous learning from agent sessions — extracts patterns and synthesizes reusable skills",
+  "version": "0.1.0",
+  "author": "mem2skills contributors",
+  "homepage": "https://github.com/mem2skills/mem2skills"
+}

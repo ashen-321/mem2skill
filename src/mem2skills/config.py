@@ -1,0 +1,183 @@
+"""Configuration management for mem2skills.
+
+Loads configuration from YAML files with sensible defaults.
+"""
+
+import logging
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import yaml
+
+logger = logging.getLogger(__name__)
+
+# Default configuration
+DEFAULT_CONFIG = {
+    "paths": {
+        "claude_projects": "~/.claude/projects",
+        "claude_skills": "~/.claude/skills",
+        "mem2skills_root": "~/.claude/mem2skills",
+        "database": "~/.claude/mem2skills/mem2skills.db",
+        "staging": "~/.claude/mem2skills/staging",
+        "archive": "~/.claude/mem2skills/archive",
+    },
+    "extraction": {
+        "incremental": True,
+        "batch_size": 100,
+        "max_sessions": None,
+    },
+    "privacy": {
+        "redact_secrets": True,
+        "anonymize_paths": True,
+        "entropy_threshold": 3.5,
+        "patterns_file": None,  # Use built-in patterns if None
+    },
+    "analysis": {
+        "min_pattern_frequency": 2,
+        "min_pattern_score": 0.3,
+        "novelty_filter": True,
+        "include_memory": False,
+    },
+    "synthesis": {
+        "auto_promote_threshold": 0.7,
+        "max_active_skills": 20,
+        "max_description_chars": 16000,
+        "template_dir": None,  # Use built-in templates if None
+    },
+    "lifecycle": {
+        "decay_enabled": True,
+        "fresh_days": 30,
+        "aging_days": 90,
+        "stale_days": 180,
+        "merge_similarity_threshold": 0.8,
+    },
+    "logging": {
+        "level": "INFO",
+        "format": "json",
+        "file": "~/.claude/mem2skills/mem2skills.log",
+    },
+}
+
+
+class Config:
+    """Configuration manager with defaults and file loading."""
+
+    def __init__(self, config_path: Optional[Path] = None):
+        """Initialize configuration.
+
+        Args:
+            config_path: Path to YAML config file. If None, uses defaults.
+        """
+        self._config: Dict[str, Any] = DEFAULT_CONFIG.copy()
+        self._config_path = config_path
+
+        if config_path and config_path.exists():
+            self._load_from_file(config_path)
+
+        # Expand paths
+        self._expand_paths()
+
+    def _load_from_file(self, path: Path) -> None:
+        """Load configuration from YAML file."""
+        try:
+            with open(path, "r") as f:
+                user_config = yaml.safe_load(f)
+
+            if user_config:
+                self._merge_config(self._config, user_config)
+                logger.info(f"Loaded configuration from {path}")
+        except Exception as e:
+            logger.warning(f"Failed to load config from {path}: {e}. Using defaults.")
+
+    def _merge_config(self, base: Dict, override: Dict) -> None:
+        """Recursively merge override config into base config."""
+        for key, value in override.items():
+            if key in base and isinstance(base[key], dict) and isinstance(value, dict):
+                self._merge_config(base[key], value)
+            else:
+                base[key] = value
+
+    def _expand_paths(self) -> None:
+        """Expand ~ and environment variables in path configurations."""
+        for key, value in self._config["paths"].items():
+            if isinstance(value, str):
+                self._config["paths"][key] = Path(value).expanduser().resolve()
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Get configuration value by dot-separated key.
+
+        Args:
+            key: Configuration key (e.g., "paths.database")
+            default: Default value if key not found
+
+        Returns:
+            Configuration value
+        """
+        parts = key.split(".")
+        value = self._config
+        for part in parts:
+            if isinstance(value, dict) and part in value:
+                value = value[part]
+            else:
+                return default
+        return value
+
+    def set(self, key: str, value: Any) -> None:
+        """Set configuration value by dot-separated key.
+
+        Args:
+            key: Configuration key (e.g., "paths.database")
+            value: Value to set
+        """
+        parts = key.split(".")
+        config = self._config
+        for part in parts[:-1]:
+            if part not in config:
+                config[part] = {}
+            config = config[part]
+        config[parts[-1]] = value
+
+    def save(self, path: Optional[Path] = None) -> None:
+        """Save configuration to YAML file.
+
+        Args:
+            path: Output path. Uses config_path if None.
+        """
+        output_path = path or self._config_path
+        if not output_path:
+            raise ValueError("No path specified for saving config")
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Convert Path objects to strings for YAML serialization
+        config_copy = self._config.copy()
+        for key, value in config_copy["paths"].items():
+            if isinstance(value, Path):
+                config_copy["paths"][key] = str(value)
+
+        with open(output_path, "w") as f:
+            yaml.dump(config_copy, f, default_flow_style=False)
+
+        logger.info(f"Saved configuration to {output_path}")
+
+    @property
+    def config(self) -> Dict[str, Any]:
+        """Get the full configuration dictionary."""
+        return self._config
+
+
+def load_config(config_path: Optional[Path] = None) -> Config:
+    """Load configuration from file or use defaults.
+
+    Args:
+        config_path: Optional path to config file
+
+    Returns:
+        Config instance
+    """
+    if config_path is None:
+        default_path = Path("~/.claude/mem2skills/config.yaml").expanduser()
+        if default_path.exists():
+            config_path = default_path
+
+    return Config(config_path)

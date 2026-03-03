@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "mem2skills": {
+      "command": "python",
+      "args": ["-m", "mem2skills.mcp_server"],
+      "type": "stdio"
+    }
+  }
+}
