@@ -213,14 +213,37 @@ def analyze(ctx: click.Context, include_memory: bool) -> None:
 
 
 @cli.command()
+@click.option("--min-score", type=float, default=0.0, help="Minimum pattern score to synthesize")
 @click.pass_context
-def synthesize(ctx: click.Context) -> None:
+def synthesize(ctx: click.Context, min_score: float) -> None:
     """Generate SKILL.md files from patterns."""
+    from mem2skills.core.synthesizer import SkillSynthesizer
+
     config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' and 'm2s extract' first.")
+        sys.exit(1)
+
     click.echo("⚗️  Synthesizing skills...")
 
-    # TODO: Implement synthesis logic (Phase 3)
-    click.echo("⚠ Synthesis not yet implemented (Phase 3)")
+    synthesizer = SkillSynthesizer(
+        db_path=db_path,
+        staging_dir=config.get("paths.staging"),
+        skills_dir=config.get("paths.claude_skills"),
+        config=config,
+    )
+
+    stats = synthesizer.synthesize(min_score=min_score)
+
+    click.echo(f"✓ Created {stats['created']} skills in staging")
+    if stats["auto_promoted"]:
+        click.echo(f"✓ Auto-promoted {stats['auto_promoted']} high-scoring skills")
+    if stats["skipped"]:
+        click.echo(f"  Skipped {stats['skipped']} (already have skills)")
+    if stats["errors"]:
+        click.echo(f"⚠ {stats['errors']} errors during synthesis", err=True)
 
 
 @cli.command()
@@ -228,11 +251,30 @@ def synthesize(ctx: click.Context) -> None:
 @click.pass_context
 def promote(ctx: click.Context, skill_name: str) -> None:
     """Promote a staged skill to active."""
+    from mem2skills.core.synthesizer import SkillSynthesizer
+
     config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
     click.echo(f"📦 Promoting skill: {skill_name}")
 
-    # TODO: Implement promotion logic (Phase 3)
-    click.echo("⚠ Promotion not yet implemented (Phase 3)")
+    synthesizer = SkillSynthesizer(
+        db_path=db_path,
+        staging_dir=config.get("paths.staging"),
+        skills_dir=config.get("paths.claude_skills"),
+        config=config,
+    )
+
+    try:
+        install_path = synthesizer.promote(skill_name)
+        click.echo(f"✓ Installed to {install_path}")
+    except (FileNotFoundError, ValueError) as e:
+        click.echo(f"✗ {e}", err=True)
+        sys.exit(1)
 
 
 @cli.command()

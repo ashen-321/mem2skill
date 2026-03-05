@@ -1,0 +1,32 @@
+---
+name: {{ skill_name }}
+description: {{ description }}
+allowed_tools:
+{%- for tool in allowed_tools %}
+  - {{ tool }}
+{%- endfor %}
+score: {{ "%.2f"|format(score) }}
+frequency: {{ frequency }}
+---
+
+# {{ skill_name }}
+
+{{ description }}
+
+## When to Use
+
+This pattern applies when working with: {{ allowed_tools | join(', ') }}
+
+## Workflow
+
+{% for i, tool in steps %}
+{{ i }}. **{{ tool }}**
+{%- endfor %}
+
+## Context
+
+- Observed {{ frequency }} times across {{ project_count }} project(s)
+- Pattern score: {{ "%.2f"|format(score) }}
+{%- if projects %}
+- Projects: {{ projects | join(', ') }}
+{%- endif %}

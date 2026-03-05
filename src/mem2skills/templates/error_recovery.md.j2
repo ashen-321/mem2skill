@@ -1,0 +1,31 @@
+---
+name: {{ skill_name }}
+description: {{ description }}
+allowed_tools:
+{%- for tool in allowed_tools %}
+  - {{ tool }}
+{%- endfor %}
+score: {{ "%.2f"|format(score) }}
+frequency: {{ frequency }}
+---
+
+# {{ skill_name }}
+
+{{ description }}
+
+## When {{ error_tool }} Fails
+
+Recovery steps:
+
+{% for i, tool in recovery_steps %}
+{{ i }}. **{{ tool }}**
+{%- endfor %}
+
+## Context
+
+- Observed {{ frequency }} times across {{ project_count }} project(s)
+- Success rate: {{ "%.0f"|format(success_rate * 100) }}%
+- Pattern score: {{ "%.2f"|format(score) }}
+{%- if projects %}
+- Projects: {{ projects | join(', ') }}
+{%- endif %}
