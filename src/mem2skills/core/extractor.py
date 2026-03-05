@@ -97,10 +97,11 @@ class SessionExtractor:
         if not self.incremental:
             return False
 
-        # Check if file was already processed
+        # Query by session_id (file stem) to avoid anonymized path mismatch
+        session_id = file_path.stem
         cursor = self.db_conn.execute(
-            "SELECT file_offset FROM sessions WHERE file_path = ?",
-            (str(file_path),),
+            "SELECT file_offset FROM sessions WHERE session_id = ?",
+            (session_id,),
         )
         result = cursor.fetchone()
 
@@ -131,7 +132,7 @@ class SessionExtractor:
         logger.debug(f"Processing session {session_id} from project {project_name}")
 
         # Get starting offset for incremental processing
-        start_offset = self._get_file_offset(str(file_path))
+        start_offset = self._get_file_offset(session_id)
 
         # Two-pass parsing
         entries = list(self._read_jsonl_from_offset(file_path, start_offset))
@@ -152,7 +153,7 @@ class SessionExtractor:
         self._store_tool_uses(tool_uses)
 
         # Update file offset
-        self._update_file_offset(str(file_path), file_path.stat().st_size)
+        self._update_file_offset(session_id, file_path.stat().st_size)
 
         stats["messages"] = len(messages)
         stats["tool_uses"] = len(tool_uses)
@@ -195,15 +196,17 @@ class SessionExtractor:
         tool_results = {}
 
         for entry in entries:
-            entry_type = entry.get("type")
-
-            if entry_type == "tool_result":
-                tool_use_id = entry.get("tool_use_id")
-                if tool_use_id:
-                    tool_results[tool_use_id] = {
-                        "output": entry.get("content", ""),
-                        "success": not entry.get("is_error", False),
-                    }
+            if entry.get("type") == "user":
+                content = entry.get("message", {}).get("content", [])
+                if isinstance(content, list):
+                    for block in content:
+                        if isinstance(block, dict) and block.get("type") == "tool_result":
+                            tool_use_id = block.get("tool_use_id")
+                            if tool_use_id:
+                                tool_results[tool_use_id] = {
+                                    "output": block.get("content", ""),
+                                    "success": not block.get("is_error", False),
+                                }
 
         return tool_results
 
@@ -230,30 +233,41 @@ class SessionExtractor:
         for entry in entries:
             entry_type = entry.get("type")
 
-            if entry_type == "message":
-                role = entry.get("role")
-                content = self._extract_message_content(entry)
+            if entry_type in ("user", "assistant"):
+                msg = entry.get("message", {})
+                role = msg.get("role", entry_type)
+                content = self._extract_message_content(msg)
 
                 # Redact content
                 content = self.redactor.redact(content)
+
+                # Check for thinking blocks in content
+                msg_content = msg.get("content", [])
+                has_thinking = False
+                if isinstance(msg_content, list):
+                    has_thinking = any(
+                        isinstance(b, dict) and b.get("type") == "thinking"
+                        for b in msg_content
+                    )
 
                 message = Message(
                     message_id=message_id_counter,
                     session_id=session.session_id,
                     role=role,
                     content=content,
-                    has_thinking="thinking" in entry.get("content", []),
+                    has_thinking=has_thinking,
                     timestamp=entry.get("timestamp"),
                 )
 
                 messages.append(message)
 
-                # Extract tool uses from message
-                tool_uses.extend(
-                    self._extract_tool_uses_from_message(
-                        entry, session.session_id, message_id_counter, tool_results
+                # Extract tool uses from assistant messages
+                if entry_type == "assistant":
+                    tool_uses.extend(
+                        self._extract_tool_uses_from_message(
+                            msg, entry, session.session_id, message_id_counter, tool_results
+                        )
                     )
-                )
 
                 message_id_counter += 1
 
@@ -285,6 +299,7 @@ class SessionExtractor:
 
     def _extract_tool_uses_from_message(
         self,
+        msg: Dict[str, Any],
         entry: Dict[str, Any],
         session_id: str,
         message_id: int,
@@ -293,7 +308,8 @@ class SessionExtractor:
         """Extract tool uses from message content.
 
         Args:
-            entry: Message entry
+            msg: The message sub-object (entry["message"])
+            entry: The full JSONL entry (for timestamp)
             session_id: Session ID
             message_id: Message ID
             tool_results: Tool result map
@@ -302,7 +318,7 @@ class SessionExtractor:
             List of ToolUse objects
         """
         tool_uses = []
-        content_blocks = entry.get("content", [])
+        content_blocks = msg.get("content", [])
 
         if not isinstance(content_blocks, list):
             return tool_uses
@@ -444,32 +460,32 @@ class SessionExtractor:
         )
         self.db_conn.commit()
 
-    def _get_file_offset(self, file_path: str) -> int:
+    def _get_file_offset(self, session_id: str) -> int:
         """Get stored file offset for incremental processing.
 
         Args:
-            file_path: Path to file
+            session_id: Session ID (file stem)
 
         Returns:
             Stored offset in bytes
         """
         cursor = self.db_conn.execute(
-            "SELECT file_offset FROM sessions WHERE file_path = ?",
-            (file_path,),
+            "SELECT file_offset FROM sessions WHERE session_id = ?",
+            (session_id,),
         )
         result = cursor.fetchone()
         return result[0] if result else 0
 
-    def _update_file_offset(self, file_path: str, offset: int) -> None:
+    def _update_file_offset(self, session_id: str, offset: int) -> None:
         """Update stored file offset.
 
         Args:
-            file_path: Path to file
+            session_id: Session ID (file stem)
             offset: New offset
         """
         self.db_conn.execute(
-            "UPDATE sessions SET file_offset = ?, updated_at = CURRENT_TIMESTAMP WHERE file_path = ?",
-            (offset, file_path),
+            "UPDATE sessions SET file_offset = ?, updated_at = CURRENT_TIMESTAMP WHERE session_id = ?",
+            (offset, session_id),
         )
         self.db_conn.commit()
 

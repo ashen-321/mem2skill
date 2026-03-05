@@ -202,9 +202,9 @@ class TestSessionExtractor:
 
         # Write malformed JSONL
         dest.write_text(
-            '{"type":"message","role":"user","content":"test"}\n'
+            '{"type":"user","message":{"role":"user","content":"test"}}\n'
             '{this is not valid json}\n'
-            '{"type":"message","role":"assistant","content":"response"}\n'
+            '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"response"}]}}\n'
         )
 
         extractor = SessionExtractor(db_conn=db_conn)
@@ -223,18 +223,28 @@ class TestSessionExtractor:
         project_dir.mkdir(exist_ok=True)
         dest = project_dir / "session-001.jsonl"
 
-        # Write entries where tool_result comes before tool_use in file
-        # (This tests that the two-pass approach handles out-of-order entries)
+        # Write entries with tool_use in assistant and tool_result in user
+        # (Tests that two-pass correctly maps results from user entries)
         entries = [
-            {"type": "message", "role": "user", "content": "test"},
+            {"type": "user", "message": {"role": "user", "content": "test"}},
             {
-                "type": "message",
-                "role": "assistant",
-                "content": [
-                    {"type": "tool_use", "id": "tool_123", "name": "Read", "input": {}}
-                ],
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "tool_use", "id": "tool_123", "name": "Read", "input": {}}
+                    ],
+                },
             },
-            {"type": "tool_result", "tool_use_id": "tool_123", "content": "file contents"},
+            {
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [
+                        {"type": "tool_result", "tool_use_id": "tool_123", "content": "file contents"}
+                    ],
+                },
+            },
         ]
 
         dest.write_text("\n".join(json.dumps(e) for e in entries))
