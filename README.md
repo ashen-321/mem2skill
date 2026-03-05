@@ -122,63 +122,6 @@ This installs the skill to `~/.claude/skills/` where Claude Code will load it.
 | `m2s list` | List all skills |
 | `m2s export` | Export skills to other platforms |
 | `m2s run` | Run full pipeline |
-| `m2s install-plugin` | Install as a Claude Code plugin via symlink |
-
-## Claude Code Plugin
-
-mem2skills ships as a Claude Code plugin with an MCP server, hooks, slash commands, a model-invokable skill, and a subagent.
-
-### Install the Plugin
-
-```bash
-# Install with MCP support
-pip install -e ".[mcp]"
-
-# Symlink into Claude Code's plugin directory
-m2s install-plugin
-```
-
-Restart Claude Code after installation.
-
-### What the Plugin Provides
-
-| Component | Description |
-|-----------|-------------|
-| **MCP Server** | 3 tools Claude can call: `m2s_status`, `m2s_search_sessions`, `m2s_run_pipeline` |
-| **Stop Hook** | Auto-runs `m2s extract` after each Claude response (60s throttle) |
-| **`/m2s-status`** | Slash command to check pipeline health |
-| **`/m2s-review`** | Slash command to review and promote staged skills |
-| **`/m2s-run`** | Slash command to run the full pipeline |
-| **Skill** | Model-invokable skill for session history and pattern queries |
-| **Analyst Agent** | Subagent (Sonnet) for deep database analysis |
-
-### Plugin Structure
-
-```
-plugin/
-├── .claude-plugin/plugin.json   # Manifest
-├── .mcp.json                    # MCP server config (stdio)
-├── hooks/
-│   ├── hooks.json               # Stop hook definition
-│   └── on-session-end.sh        # Throttled auto-extract
-├── commands/
-│   ├── m2s-status.md            # /m2s-status
-│   ├── m2s-review.md            # /m2s-review
-│   └── m2s-run.md               # /m2s-run
-├── skills/
-│   └── mem2skills/SKILL.md      # Model-invokable skill
-└── agents/
-    └── mem2skills-analyst.md    # Deep analysis subagent
-```
-
-### MCP Server
-
-The MCP server exposes read-only query tools and a pipeline runner. All read operations open the database in `?mode=ro` to prevent accidental writes. The pipeline runner shells out to the `m2s` CLI for safe isolation.
-
-```bash
-# Start the MCP server directly (for testing)
-python -m mem2skills.mcp_server
-```
 
 ## Configuration
 
@@ -257,8 +200,7 @@ uv run mypy src/mem2skills
 ## Roadmap
 
 - [x] Phase 0: Foundation (database, config, CLI)
-- [x] Phase 1: Extraction & Privacy
-- [x] Claude Code Plugin (MCP server, hooks, slash commands, skill, subagent)
+- [ ] Phase 1: Extraction & Privacy
 - [ ] Phase 2: Pattern Analysis
 - [ ] Phase 3: Skill Synthesis (MVP)
 - [ ] Phase 4: Memory Discovery
@@ -287,5 +229,4 @@ MIT License - see [LICENSE](LICENSE) for details.
 
 Inspired by:
 - [Clawdbot](https://github.com/clawdbot) - Memory architecture
-- [DataClaw](https://github.com/dataclaw) - Session extraction
 - Claude Code - Native skills and memory infrastructure

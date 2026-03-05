@@ -5,7 +5,16 @@ These dataclasses represent the core domain objects.
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Optional
+from enum import Enum
+from typing import Any, Dict, List, Optional
+
+
+class PatternType(Enum):
+    """Types of patterns that can be discovered."""
+    TOOL_SEQUENCE = "tool_sequence"
+    ERROR_RECOVERY = "error_recovery"
+    WORKFLOW = "workflow"
+    FILE_ASSOCIATION = "file_association"
 
 
 @dataclass
@@ -58,18 +67,16 @@ class ToolUse:
 class Pattern:
     """Represents a discovered pattern."""
 
-    pattern_id: str
-    pattern_type: str
+    pattern_type: PatternType
     description: str
     tool_sequence: Optional[str] = None
-    context_tags: Optional[str] = None
     frequency: int = 1
     score: float = 0.0
-    first_seen: datetime = field(default_factory=datetime.now)
-    last_seen: datetime = field(default_factory=datetime.now)
-    session_ids: Optional[str] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    context_tags: Optional[List[str]] = None
     created_at: datetime = field(default_factory=datetime.now)
-    updated_at: datetime = field(default_factory=datetime.now)
+    last_seen: datetime = field(default_factory=datetime.now)
+    id: Optional[int] = None  # Set by database
 
 
 @dataclass

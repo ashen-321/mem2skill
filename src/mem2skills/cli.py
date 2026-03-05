@@ -134,11 +134,57 @@ def extract(ctx: click.Context, max_sessions: Optional[int]) -> None:
 @click.pass_context
 def analyze(ctx: click.Context, include_memory: bool) -> None:
     """Analyze sessions and discover patterns."""
+    from mem2skills.core.analyzer import PatternAnalyzer
+
     config = ctx.obj["config"]
     click.echo("🔬 Analyzing patterns...")
 
-    # TODO: Implement analysis logic (Phase 2)
-    click.echo("⚠ Analysis not yet implemented (Phase 2)")
+    # Get paths
+    db_path = Path(config.get("paths.database", "~/.claude/mem2skills/mem2skills.db")).expanduser()
+
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' and 'm2s extract' first.")
+        sys.exit(1)
+
+    # Create analyzer with config settings
+    analyzer = PatternAnalyzer(
+        db_path=db_path,
+        min_frequency=config.get("analysis.min_frequency", 3),
+        min_score=config.get("analysis.min_score", 0.5),
+        sequence_length=config.get("analysis.sequence_length", 3),
+        recency_days=config.get("analysis.recency_days", 30),
+    )
+
+    # Discover patterns
+    try:
+        patterns = analyzer.analyze(include_memory=include_memory)
+
+        if not patterns:
+            click.echo("⚠ No patterns discovered (none met minimum frequency or score)")
+            return
+
+        # Store patterns
+        stored = analyzer.store_patterns(patterns)
+
+        # Display summary
+        click.echo(f"\n✓ Discovered {len(patterns)} patterns")
+        click.echo(f"✓ Stored {stored} patterns to database")
+
+        # Show top patterns
+        click.echo("\n📊 Top Patterns:")
+        for i, pattern in enumerate(patterns[:5], 1):
+            click.echo(f"\n{i}. {pattern.description}")
+            click.echo(f"   Score: {pattern.score:.3f} | Frequency: {pattern.frequency}")
+            click.echo(f"   Type: {pattern.pattern_type.value}")
+            if pattern.context_tags:
+                click.echo(f"   Projects: {', '.join(pattern.context_tags[:3])}")
+
+        if len(patterns) > 5:
+            click.echo(f"\n... and {len(patterns) - 5} more patterns")
+
+    except Exception as e:
+        click.echo(f"✗ Analysis failed: {e}", err=True)
+        sys.exit(1)
 
 
 @cli.command()
