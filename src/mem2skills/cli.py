@@ -17,6 +17,31 @@ from mem2skills.db import get_database_stats, init_database
 logger = logging.getLogger(__name__)
 
 
+def _find_plugin_dir() -> Optional[Path]:
+    """Locate the plugin/ directory from the package source."""
+    # 1. Editable install: walk up from __file__  (src/mem2skills/cli.py → repo root)
+    candidate = Path(__file__).resolve().parent.parent.parent / "plugin"
+    if candidate.is_dir():
+        return candidate
+
+    # 2. importlib.metadata: find source via direct_url.json (editable or VCS installs)
+    try:
+        from importlib.metadata import distribution
+        dist = distribution("mem2skills")
+        if dist.origin and hasattr(dist.origin, "url"):
+            import urllib.parse
+            url = dist.origin.url
+            if url.startswith("file://"):
+                repo_root = Path(urllib.parse.unquote(url.removeprefix("file://")))
+                candidate = repo_root / "plugin"
+                if candidate.is_dir():
+                    return candidate
+    except Exception:
+        pass
+
+    return None
+
+
 @click.group()
 @click.version_option(version=__version__, prog_name="mem2skills")
 @click.option(
@@ -305,12 +330,15 @@ def export(ctx: click.Context, target: str, dry_run: bool) -> None:
 @cli.command("install-plugin")
 @click.option("--target", type=click.Path(path_type=Path), default=None,
               help="Target directory (default: ~/.claude/plugins/mem2skills)")
+@click.option("--source", type=click.Path(exists=True, path_type=Path), default=None,
+              help="Path to plugin/ directory (auto-detected from install location)")
 @click.pass_context
-def install_plugin(ctx: click.Context, target: Optional[Path]) -> None:
+def install_plugin(ctx: click.Context, target: Optional[Path], source: Optional[Path]) -> None:
     """Install mem2skills as a Claude Code plugin via symlink."""
-    plugin_src = Path(__file__).resolve().parent.parent.parent / "plugin"
-    if not plugin_src.is_dir():
-        click.echo(f"✗ Plugin source not found at {plugin_src}", err=True)
+    plugin_src = source or _find_plugin_dir()
+    if plugin_src is None or not plugin_src.is_dir():
+        click.echo("✗ Plugin directory not found.", err=True)
+        click.echo("  Pass --source /path/to/mem2skills/plugin explicitly.", err=True)
         sys.exit(1)
 
     if target is None:
