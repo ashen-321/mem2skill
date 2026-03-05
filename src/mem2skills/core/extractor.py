@@ -203,8 +203,15 @@ class SessionExtractor:
                         if isinstance(block, dict) and block.get("type") == "tool_result":
                             tool_use_id = block.get("tool_use_id")
                             if tool_use_id:
+                                raw = block.get("content", "")
+                                # Content can be a list of blocks — normalize to string
+                                if isinstance(raw, list):
+                                    raw = "\n".join(
+                                        b.get("text", "") if isinstance(b, dict) else str(b)
+                                        for b in raw
+                                    )
                                 tool_results[tool_use_id] = {
-                                    "output": block.get("content", ""),
+                                    "output": raw,
                                     "success": not block.get("is_error", False),
                                 }
 
