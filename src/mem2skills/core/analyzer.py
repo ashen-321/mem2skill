@@ -154,14 +154,18 @@ class PatternAnalyzer:
             for i in range(len(tools) - self.sequence_length + 1):
                 seq = tuple(tools[i:i + self.sequence_length])
 
-                # Apply novelty filter
-                if seq not in DEFAULT_BEHAVIORS:
-                    sequences.append(ToolSequence(
-                        tools=seq,
-                        session_id=session_id,
-                        project=project,
-                        timestamp=timestamp,
-                    ))
+                # Apply novelty filter: skip default behaviors and homogeneous sequences
+                if seq in DEFAULT_BEHAVIORS:
+                    continue
+                if len(set(seq)) == 1:
+                    continue
+
+                sequences.append(ToolSequence(
+                    tools=seq,
+                    session_id=session_id,
+                    project=project,
+                    timestamp=timestamp,
+                ))
 
         return sequences
 
@@ -230,6 +234,11 @@ class PatternAnalyzer:
                     success = True
 
             if recovery_tools_list:
+                # Skip if recovery is just retrying the same tool
+                all_tools = [error_tool] + recovery_tools_list
+                if len(set(all_tools)) == 1:
+                    continue
+
                 recoveries.append(ErrorRecovery(
                     error_tool=error_tool,
                     error_output=error_output[:200],  # Truncate
