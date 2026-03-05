@@ -34,8 +34,8 @@ class TestPluginStructure:
         assert hooks.exists()
         data = json.loads(hooks.read_text())
         assert "hooks" in data
-        assert len(data["hooks"]) >= 1
-        assert data["hooks"][0]["event"] == "Stop"
+        assert isinstance(data["hooks"], dict)
+        assert "Stop" in data["hooks"]
 
     def test_hook_script_executable(self):
         script = PLUGIN_ROOT / "hooks" / "on-session-end.sh"

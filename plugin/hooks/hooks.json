@@ -1,11 +1,16 @@
 {
-  "hooks": [
-    {
-      "event": "Stop",
-      "type": "command",
-      "command": "bash plugin/hooks/on-session-end.sh",
-      "timeout": 15000,
-      "description": "Auto-extract session data after Claude responds"
-    }
-  ]
+  "hooks": {
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/on-session-end.sh",
+            "timeout": 15000
+          }
+        ]
+      }
+    ]
+  }
 }

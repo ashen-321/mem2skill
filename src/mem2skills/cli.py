@@ -328,34 +328,66 @@ def export(ctx: click.Context, target: str, dry_run: bool) -> None:
 
 
 @cli.command("install-plugin")
-@click.option("--target", type=click.Path(path_type=Path), default=None,
-              help="Target directory (default: ~/.claude/plugins/mem2skills)")
 @click.option("--source", type=click.Path(exists=True, path_type=Path), default=None,
-              help="Path to plugin/ directory (auto-detected from install location)")
+              help="Path to mem2skills repo root (auto-detected from install location)")
 @click.pass_context
-def install_plugin(ctx: click.Context, target: Optional[Path], source: Optional[Path]) -> None:
-    """Install mem2skills as a Claude Code plugin via symlink."""
-    plugin_src = source or _find_plugin_dir()
-    if plugin_src is None or not plugin_src.is_dir():
+def install_plugin(ctx: click.Context, source: Optional[Path]) -> None:
+    """Install mem2skills as a Claude Code plugin via marketplace."""
+    import shutil
+    import subprocess
+
+    # Find the marketplace directory (sibling of plugin/)
+    plugin_dir = source or _find_plugin_dir()
+    if plugin_dir is None or not plugin_dir.is_dir():
         click.echo("✗ Plugin directory not found.", err=True)
         click.echo("  Pass --source /path/to/mem2skills/plugin explicitly.", err=True)
         sys.exit(1)
 
-    if target is None:
-        target = Path.home() / ".claude" / "plugins" / "mem2skills"
-
-    target.parent.mkdir(parents=True, exist_ok=True)
-
-    if target.is_symlink() or target.exists():
-        click.echo(f"⚠ Target already exists: {target}")
-        if target.is_symlink() and target.resolve() == plugin_src:
-            click.echo("  Already linked correctly — nothing to do.")
-            return
-        click.echo("  Remove it first or choose a different --target.")
+    # Marketplace manifest lives at the repo root (.claude-plugin/marketplace.json)
+    marketplace_dir = plugin_dir.parent
+    if not (marketplace_dir / ".claude-plugin" / "marketplace.json").is_file():
+        click.echo(f"✗ Marketplace manifest not found at {marketplace_dir}", err=True)
         sys.exit(1)
 
-    target.symlink_to(plugin_src)
-    click.echo(f"✓ Symlinked {target} → {plugin_src}")
+    if not shutil.which("claude"):
+        click.echo("✗ 'claude' CLI not found on PATH.", err=True)
+        click.echo("  Install Claude Code first: https://docs.anthropic.com/en/docs/claude-code", err=True)
+        sys.exit(1)
+
+    # Step 1: Add local marketplace
+    click.echo(f"Adding marketplace from {marketplace_dir}...")
+    result = subprocess.run(
+        ["claude", "plugin", "marketplace", "add", str(marketplace_dir)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        # May already be added — check if it's a real error
+        stderr = result.stderr.strip()
+        if stderr and "already" not in stderr.lower():
+            click.echo(f"✗ Failed to add marketplace: {stderr}", err=True)
+            sys.exit(1)
+    click.echo("✓ Marketplace registered")
+
+    # Step 2: Install plugin from marketplace
+    click.echo("Installing mem2skills plugin...")
+    result = subprocess.run(
+        ["claude", "plugin", "install", "mem2skills@mem2skills-local"],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        stderr = result.stderr.strip()
+        if stderr and "already" not in stderr.lower():
+            click.echo(f"✗ Failed to install plugin: {stderr}", err=True)
+            click.echo(f"  stdout: {result.stdout.strip()}", err=True)
+            sys.exit(1)
+    click.echo("✓ Plugin installed")
+
+    # Clean up old symlink if it exists
+    old_symlink = Path.home() / ".claude" / "plugins" / "mem2skills"
+    if old_symlink.is_symlink():
+        old_symlink.unlink()
+        click.echo("✓ Removed old symlink")
+
     click.echo("\nPlugin installed. Restart Claude Code to pick up the new plugin.")
 
 
