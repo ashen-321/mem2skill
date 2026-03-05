@@ -385,8 +385,8 @@ def install_plugin(ctx: click.Context, source: Optional[Path]) -> None:
         click.echo("  Pass --source /path/to/mem2skills/plugin explicitly.", err=True)
         sys.exit(1)
 
-    # Marketplace manifest lives at the repo root (.claude-plugin/marketplace.json)
-    marketplace_dir = plugin_dir.parent
+    # Marketplace manifest lives inside plugin/ (.claude-plugin/marketplace.json)
+    marketplace_dir = plugin_dir
     if not (marketplace_dir / ".claude-plugin" / "marketplace.json").is_file():
         click.echo(f"✗ Marketplace manifest not found at {marketplace_dir}", err=True)
         sys.exit(1)
