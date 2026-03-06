@@ -8,8 +8,10 @@ Implements:
 - Composite scoring (frequency, recency, complexity, cross-project)
 """
 
+import hashlib
 import json
 import math
+import re
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -117,6 +119,9 @@ class PatternAnalyzer:
             patterns = []
             patterns.extend(self._build_sequence_patterns(sequences, isf_weights, conn))
             patterns.extend(self._build_error_recovery_patterns(error_recoveries, conn))
+            patterns.extend(self._build_file_association_patterns(conn))
+            patterns.extend(self._build_command_patterns(conn))
+            patterns.extend(self._build_preference_signal_patterns(conn))
 
             # Filter by score
             patterns = [p for p in patterns if p.score >= self.min_score]
@@ -301,9 +306,6 @@ class PatternAnalyzer:
         patterns = []
         now = datetime.now(timezone.utc)
 
-        # Get max frequency for normalization
-        max_freq = max((len(instances) for instances in seq_groups.values()), default=1)
-
         for seq_tools, instances in seq_groups.items():
             freq = len(instances)
 
@@ -314,26 +316,29 @@ class PatternAnalyzer:
             # Get ISF weight
             isf = isf_weights.get(seq_tools, 0.0)
 
-            # Compute recency (exponential decay)
+            # Compute recency (half-life decay)
             most_recent = max(inst.timestamp for inst in instances)
             delta_days = (now - most_recent).days
-            recency = math.exp(-delta_days / self.recency_days)
+            recency = 0.5 ** (delta_days / self.recency_days)
 
-            # Compute complexity (normalized by max length)
-            complexity = len(seq_tools) / self.sequence_length
+            # Compute complexity (unique tools / 8)
+            complexity = min(1.0, len(set(seq_tools)) / 8)
 
-            # Compute cross-project presence
+            # Compute cross-project presence (log-scaled)
             projects = {inst.project for inst in instances}
-            total_projects = self._count_projects(conn)
-            cross_project = len(projects) / max(total_projects, 1)
+            cross_project = min(1.0, math.log2(len(projects) + 1) / math.log2(6))
 
-            # Composite score: 40% frequency, 30% recency, 20% complexity, 10% cross-project
-            norm_freq = freq / max_freq
+            # Compute success rate from tool results
+            success_rate = 1.0  # Default to 1.0 if we can't determine
+
+            # Composite score: 35% frequency, 25% recency, 20% complexity, 10% cross-project, 10% success
+            frequency_score = min(1.0, freq / (2 * self.min_frequency))
             score = (
-                0.4 * norm_freq +
-                0.3 * recency +
-                0.2 * complexity +
-                0.1 * cross_project
+                0.35 * frequency_score +
+                0.25 * recency +
+                0.20 * complexity +
+                0.10 * cross_project +
+                0.10 * success_rate
             )
 
             # Build description
@@ -352,9 +357,11 @@ class PatternAnalyzer:
                 score=score,
                 metadata={
                     "isf": isf,
+                    "frequency_score": frequency_score,
                     "recency": recency,
                     "complexity": complexity,
                     "cross_project": cross_project,
+                    "success_rate": success_rate,
                     "projects": list(projects),
                 },
                 context_tags=context_tags,
@@ -379,9 +386,6 @@ class PatternAnalyzer:
         patterns = []
         now = datetime.now(timezone.utc)
 
-        # Get max frequency
-        max_freq = max((len(instances) for instances in recovery_groups.values()), default=1)
-
         for (error_tool, recovery_tools), instances in recovery_groups.items():
             freq = len(instances)
 
@@ -393,20 +397,19 @@ class PatternAnalyzer:
             success_count = sum(1 for inst in instances if inst.success)
             success_rate = success_count / freq if freq > 0 else 0.0
 
-            # Compute recency
+            # Compute recency (half-life decay)
             most_recent = max(inst.timestamp for inst in instances)
             delta_days = (now - most_recent).days
-            recency = math.exp(-delta_days / self.recency_days)
+            recency = 0.5 ** (delta_days / self.recency_days)
 
-            # Compute cross-project
+            # Compute cross-project (log-scaled)
             projects = {inst.project for inst in instances}
-            total_projects = self._count_projects(conn)
-            cross_project = len(projects) / max(total_projects, 1)
+            cross_project = min(1.0, math.log2(len(projects) + 1) / math.log2(6))
 
             # Composite score: emphasize success rate for error recovery
-            norm_freq = freq / max_freq
+            frequency_score = min(1.0, freq / (2 * self.min_frequency))
             score = (
-                0.3 * norm_freq +
+                0.3 * frequency_score +
                 0.4 * success_rate +  # Higher weight on success
                 0.2 * recency +
                 0.1 * cross_project
@@ -448,6 +451,270 @@ class PatternAnalyzer:
         cursor = conn.execute("SELECT COUNT(DISTINCT project_name) as cnt FROM sessions")
         return cursor.fetchone()["cnt"]
 
+    def _build_file_association_patterns(
+        self,
+        conn: sqlite3.Connection,
+    ) -> List[Pattern]:
+        """Build patterns from files that co-occur in the same session."""
+        now = datetime.now(timezone.utc)
+
+        # Query file paths from Edit/Write/Read tool uses
+        query = """
+        SELECT
+            t.session_id,
+            s.project_name as project,
+            s.created_at,
+            t.tool_name,
+            t.input_params
+        FROM tool_uses t
+        JOIN sessions s ON s.session_id = t.session_id
+        WHERE t.tool_name IN ('Edit', 'Write', 'Read')
+          AND t.input_params IS NOT NULL
+        ORDER BY t.session_id
+        """
+
+        # Group files by session
+        session_files: Dict[str, Set[str]] = defaultdict(set)
+        session_meta: Dict[str, Tuple[str, datetime]] = {}
+
+        for row in conn.execute(query):
+            session_id = row["session_id"]
+            project = row["project"]
+            timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+            session_meta[session_id] = (project, timestamp)
+
+            try:
+                params = json.loads(row["input_params"])
+                file_path = params.get("file_path") or params.get("path")
+                if file_path:
+                    session_files[session_id].add(file_path)
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+        # Find file pairs that co-occur in >= min_frequency sessions
+        pair_sessions: Dict[Tuple[str, str], List[str]] = defaultdict(list)
+        for session_id, files in session_files.items():
+            sorted_files = sorted(files)
+            for i in range(len(sorted_files)):
+                for j in range(i + 1, len(sorted_files)):
+                    pair = (sorted_files[i], sorted_files[j])
+                    pair_sessions[pair].append(session_id)
+
+        patterns = []
+        for (file_a, file_b), sessions in pair_sessions.items():
+            freq = len(sessions)
+            if freq < self.min_frequency:
+                continue
+
+            projects = {session_meta[s][0] for s in sessions}
+            most_recent = max(session_meta[s][1] for s in sessions)
+            delta_days = (now - most_recent).days
+
+            frequency_score = min(1.0, freq / (2 * self.min_frequency))
+            recency = 0.5 ** (delta_days / self.recency_days)
+            cross_project = min(1.0, math.log2(len(projects) + 1) / math.log2(6))
+
+            score = (
+                0.4 * frequency_score +
+                0.3 * recency +
+                0.3 * cross_project
+            )
+
+            tool_sequence = f"{file_a}|{file_b}"
+            description = f"File association: {file_a} <-> {file_b}"
+
+            patterns.append(Pattern(
+                id=None,
+                pattern_type=PatternType.FILE_ASSOCIATION,
+                description=description,
+                tool_sequence=tool_sequence,
+                frequency=freq,
+                score=score,
+                metadata={
+                    "file_a": file_a,
+                    "file_b": file_b,
+                    "frequency_score": frequency_score,
+                    "recency": recency,
+                    "cross_project": cross_project,
+                    "projects": list(projects),
+                },
+                context_tags=list(projects),
+                created_at=now,
+                last_seen=most_recent,
+            ))
+
+        return patterns
+
+    def _build_command_patterns(
+        self,
+        conn: sqlite3.Connection,
+    ) -> List[Pattern]:
+        """Build patterns from Bash command usage."""
+        now = datetime.now(timezone.utc)
+
+        query = """
+        SELECT
+            t.session_id,
+            s.project_name as project,
+            s.created_at,
+            t.input_params
+        FROM tool_uses t
+        JOIN sessions s ON s.session_id = t.session_id
+        WHERE t.tool_name = 'Bash'
+          AND t.input_params IS NOT NULL
+        """
+
+        # Normalize commands and count
+        command_sessions: Dict[str, List[Tuple[str, str, datetime]]] = defaultdict(list)
+        MODULE_PREFIXES = {"python", "npm", "pip", "cargo", "go", "docker", "git"}
+
+        for row in conn.execute(query):
+            session_id = row["session_id"]
+            project = row["project"]
+            timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+
+            try:
+                params = json.loads(row["input_params"])
+                command = params.get("command", "").strip()
+                if not command:
+                    continue
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+            # Normalize: first word, or first 2 for module commands
+            parts = command.split()
+            if not parts:
+                continue
+            if parts[0] in MODULE_PREFIXES and len(parts) >= 2:
+                normalized = f"{parts[0]} {parts[1]}"
+            else:
+                normalized = parts[0]
+
+            command_sessions[normalized].append((session_id, project, timestamp))
+
+        patterns = []
+        for cmd, occurrences in command_sessions.items():
+            freq = len(occurrences)
+            if freq < self.min_frequency:
+                continue
+
+            projects = {proj for _, proj, _ in occurrences}
+            most_recent = max(ts for _, _, ts in occurrences)
+            delta_days = (now - most_recent).days
+
+            frequency_score = min(1.0, freq / (2 * self.min_frequency))
+            recency = 0.5 ** (delta_days / self.recency_days)
+            cross_project = min(1.0, math.log2(len(projects) + 1) / math.log2(6))
+
+            score = (
+                0.4 * frequency_score +
+                0.3 * recency +
+                0.3 * cross_project
+            )
+
+            description = f"Command pattern: {cmd}"
+
+            patterns.append(Pattern(
+                id=None,
+                pattern_type=PatternType.COMMAND_PATTERN,
+                description=description,
+                tool_sequence=cmd,
+                frequency=freq,
+                score=score,
+                metadata={
+                    "command": cmd,
+                    "frequency_score": frequency_score,
+                    "recency": recency,
+                    "cross_project": cross_project,
+                    "projects": list(projects),
+                },
+                context_tags=list(projects),
+                created_at=now,
+                last_seen=most_recent,
+            ))
+
+        return patterns
+
+    def _build_preference_signal_patterns(
+        self,
+        conn: sqlite3.Connection,
+    ) -> List[Pattern]:
+        """Build patterns from user correction/preference signals."""
+        now = datetime.now(timezone.utc)
+
+        query = """
+        SELECT
+            m.content,
+            m.session_id,
+            s.project_name as project,
+            s.created_at
+        FROM messages m
+        JOIN sessions s ON s.session_id = m.session_id
+        WHERE m.role = 'user'
+          AND m.content IS NOT NULL
+        """
+
+        PREFERENCE_RE = re.compile(
+            r"(?:no,?\s+use\s+.+|always\s+.+|never\s+.+|don'?t\s+use\s+.+|instead\s+of\s+.+|use\s+\S+\s+not\s+\S+)",
+            re.IGNORECASE,
+        )
+
+        signal_sessions: Dict[str, List[Tuple[str, str, datetime, str]]] = defaultdict(list)
+
+        for row in conn.execute(query):
+            content = row["content"]
+            session_id = row["session_id"]
+            project = row["project"]
+            timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+
+            matches = PREFERENCE_RE.findall(content)
+            for match in matches:
+                normalized = match.strip().lower()
+                signal_sessions[normalized].append((session_id, project, timestamp, content))
+
+        patterns = []
+        for signal, occurrences in signal_sessions.items():
+            freq = len(occurrences)
+            if freq < self.min_frequency:
+                continue
+
+            projects = {proj for _, proj, _, _ in occurrences}
+            most_recent = max(ts for _, _, ts, _ in occurrences)
+            delta_days = (now - most_recent).days
+
+            frequency_score = min(1.0, freq / (2 * self.min_frequency))
+            recency = 0.5 ** (delta_days / self.recency_days)
+            cross_project = min(1.0, math.log2(len(projects) + 1) / math.log2(6))
+
+            score = (
+                0.4 * frequency_score +
+                0.3 * recency +
+                0.3 * cross_project
+            )
+
+            description = f"Preference signal: {signal}"
+
+            patterns.append(Pattern(
+                id=None,
+                pattern_type=PatternType.PREFERENCE_SIGNAL,
+                description=description,
+                tool_sequence=signal,
+                frequency=freq,
+                score=score,
+                metadata={
+                    "signal": signal,
+                    "frequency_score": frequency_score,
+                    "recency": recency,
+                    "cross_project": cross_project,
+                    "projects": list(projects),
+                },
+                context_tags=list(projects),
+                created_at=now,
+                last_seen=most_recent,
+            ))
+
+        return patterns
+
     def store_patterns(self, patterns: List[Pattern]) -> int:
         """
         Store discovered patterns to database.
@@ -458,19 +725,19 @@ class PatternAnalyzer:
         Returns:
             Number of patterns stored
         """
-        import hashlib
-
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
 
             for pattern in patterns:
-                # Generate pattern_id from tool_sequence
-                pattern_id = hashlib.sha256(pattern.tool_sequence.encode()).hexdigest()[:16]
+                # Generate pattern_id and signature from tool_sequence
+                seq_str = pattern.tool_sequence or pattern.description
+                signature = hashlib.sha256(seq_str.encode()).hexdigest()[:16]
+                pattern_id = signature
 
-                # Check if pattern already exists
+                # Check if pattern already exists (by signature)
                 existing = cursor.execute(
-                    "SELECT pattern_id FROM patterns WHERE pattern_id = ?",
-                    (pattern_id,)
+                    "SELECT pattern_id FROM patterns WHERE signature = ?",
+                    (signature,)
                 ).fetchone()
 
                 if existing:
@@ -481,15 +748,17 @@ class PatternAnalyzer:
                         SET frequency = ?,
                             score = ?,
                             last_seen = ?,
-                            updated_at = ?
-                        WHERE pattern_id = ?
+                            updated_at = ?,
+                            metadata = ?
+                        WHERE signature = ?
                         """,
                         (
                             pattern.frequency,
                             pattern.score,
                             pattern.last_seen.isoformat(),
                             datetime.now(timezone.utc).isoformat(),
-                            pattern_id,
+                            json.dumps(pattern.metadata) if pattern.metadata else None,
+                            signature,
                         )
                     )
                 else:
@@ -500,6 +769,7 @@ class PatternAnalyzer:
                             pattern_id,
                             pattern_type,
                             description,
+                            signature,
                             tool_sequence,
                             frequency,
                             score,
@@ -508,12 +778,13 @@ class PatternAnalyzer:
                             first_seen,
                             last_seen,
                             created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             pattern_id,
                             pattern.pattern_type.value,
                             pattern.description,
+                            signature,
                             pattern.tool_sequence,
                             pattern.frequency,
                             pattern.score,

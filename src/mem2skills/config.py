@@ -21,28 +21,39 @@ DEFAULT_CONFIG = {
         "staging": "~/.claude/mem2skills/staging",
         "archive": "~/.claude/mem2skills/archive",
     },
+    "sources": {
+        "include_subagents": True,
+        "include_thinking": False,
+    },
     "extraction": {
         "incremental": True,
         "batch_size": 100,
         "max_sessions": None,
+        "max_output_chars": 2000,
+        "skip_projects": [],
+        "since": None,
     },
     "privacy": {
         "redact_secrets": True,
         "anonymize_paths": True,
         "entropy_threshold": 3.5,
-        "patterns_file": None,  # Use built-in patterns if None
+        "custom_redact_strings": [],
+        "patterns_file": None,
     },
     "analysis": {
         "min_frequency": 2,
         "min_score": 0.3,
         "novelty_filter": True,
         "include_memory": False,
+        "min_cluster_size": 3,
+        "lookback_days": 180,
     },
     "synthesis": {
-        "auto_promote_threshold": 0.7,
+        "auto_promote_threshold": 0.85,
         "max_active_skills": 20,
         "max_description_chars": 16000,
-        "template_dir": None,  # Use built-in templates if None
+        "template_dir": None,
+        "prefer_project_skills": False,
     },
     "lifecycle": {
         "decay_enabled": True,
@@ -50,11 +61,16 @@ DEFAULT_CONFIG = {
         "aging_days": 90,
         "stale_days": 180,
         "merge_similarity_threshold": 0.8,
+        "auto_retire": True,
     },
     "logging": {
         "level": "INFO",
         "format": "json",
         "file": "~/.claude/mem2skills/mem2skills.log",
+    },
+    "output": {
+        "verbose": False,
+        "log_dir": "~/.claude/mem2skills/logs",
     },
 }
 

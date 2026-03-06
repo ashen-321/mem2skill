@@ -88,6 +88,8 @@ class SessionExtractor:
     def _should_skip_file(self, file_path: Path) -> bool:
         """Check if file should be skipped (incremental mode).
 
+        Uses tracked_files table for mtime/size fast-path checks.
+
         Args:
             file_path: Path to session file
 
@@ -97,30 +99,39 @@ class SessionExtractor:
         if not self.incremental:
             return False
 
-        # Query by session_id (file stem) to avoid anonymized path mismatch
-        session_id = file_path.stem
+        file_path_str = str(file_path)
         cursor = self.db_conn.execute(
-            "SELECT file_offset FROM sessions WHERE session_id = ?",
-            (session_id,),
+            "SELECT last_offset, last_mtime, last_size FROM tracked_files WHERE file_path = ?",
+            (file_path_str,),
         )
         result = cursor.fetchone()
 
         if result is None:
             return False  # New file, process it
 
-        stored_offset = result[0]
-        current_size = file_path.stat().st_size
+        stored_offset, stored_mtime, stored_size = result
+        stat = file_path.stat()
+        current_mtime = stat.st_mtime
+        current_size = stat.st_size
 
+        # Fast path: mtime and size both unchanged means no modification
+        if current_mtime == stored_mtime and current_size == stored_size:
+            return True
+
+        # Size unchanged (even if mtime differs) — content likely unchanged
+        if current_size == stored_size and current_size == stored_offset:
+            return True
+
+        # Size shrank — reset offset to reprocess
         if current_size < stored_offset:
-            # File was truncated or rewritten — reset offset to reprocess
             logger.warning(
                 f"File {file_path.name} shrunk ({current_size} < {stored_offset}), resetting offset"
             )
-            self._update_file_offset(session_id, 0)
+            self._update_file_offset(file_path_str, 0, current_mtime, current_size)
             return False
 
-        # Skip only if file size hasn't changed (no new data)
-        return current_size == stored_offset
+        # Size grew — process from last offset
+        return False
 
     def _extract_from_file(self, file_path: Path) -> Dict[str, int]:
         """Extract session data from a single JSONL file.
@@ -140,7 +151,7 @@ class SessionExtractor:
         logger.debug(f"Processing session {session_id} from project {project_name}")
 
         # Get starting offset for incremental processing
-        start_offset = self._get_file_offset(session_id)
+        start_offset = self._get_file_offset(file_path)
 
         # Two-pass parsing
         entries = list(self._read_jsonl_from_offset(file_path, start_offset))
@@ -162,8 +173,9 @@ class SessionExtractor:
             tu.message_id = id_map.get(tu.message_id, tu.message_id)
         self._store_tool_uses(tool_uses)
 
-        # Update file offset
-        self._update_file_offset(session_id, file_path.stat().st_size)
+        # Update file offset in tracked_files
+        stat = file_path.stat()
+        self._update_file_offset(str(file_path), stat.st_size, stat.st_mtime, stat.st_size)
 
         stats["messages"] = len(messages)
         stats["tool_uses"] = len(tool_uses)
@@ -246,6 +258,7 @@ class SessionExtractor:
         messages: List[Message] = []
         tool_uses: List[ToolUse] = []
         message_id_counter = 0  # Temporary key; real IDs assigned by AUTOINCREMENT
+        seq_counter = 0
 
         for entry in entries:
             entry_type = entry.get("type")
@@ -258,23 +271,31 @@ class SessionExtractor:
                 # Redact content
                 content = self.redactor.redact(content)
 
-                # Check for thinking blocks in content
+                # Extract thinking text and check for thinking blocks
                 msg_content = msg.get("content", [])
                 has_thinking = False
+                thinking_parts: List[str] = []
                 if isinstance(msg_content, list):
-                    has_thinking = any(
-                        isinstance(b, dict) and b.get("type") == "thinking"
-                        for b in msg_content
-                    )
+                    for b in msg_content:
+                        if isinstance(b, dict) and b.get("type") == "thinking":
+                            has_thinking = True
+                            thinking_text = b.get("thinking", "")
+                            if thinking_text:
+                                thinking_parts.append(thinking_text)
+
+                thinking = "\n".join(thinking_parts) if thinking_parts else None
 
                 message = Message(
                     message_id=message_id_counter,
                     session_id=session.session_id,
                     role=role,
                     content=content,
+                    thinking=thinking,
                     has_thinking=has_thinking,
+                    seq=seq_counter,
                     timestamp=entry.get("timestamp"),
                 )
+                seq_counter += 1
 
                 messages.append(message)
 
@@ -434,10 +455,10 @@ class SessionExtractor:
         for m in messages:
             cursor = self.db_conn.execute(
                 """
-                INSERT INTO messages (session_id, role, content, has_thinking, timestamp)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO messages (session_id, role, content, thinking, has_thinking, seq, timestamp)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (m.session_id, m.role, m.content, 1 if m.has_thinking else 0, m.timestamp),
+                (m.session_id, m.role, m.content, m.thinking, 1 if m.has_thinking else 0, m.seq, m.timestamp),
             )
             id_map[m.message_id] = cursor.lastrowid
 
@@ -475,32 +496,40 @@ class SessionExtractor:
         )
         self.db_conn.commit()
 
-    def _get_file_offset(self, session_id: str) -> int:
+    def _get_file_offset(self, file_path: Path) -> int:
         """Get stored file offset for incremental processing.
 
         Args:
-            session_id: Session ID (file stem)
+            file_path: Path to session file
 
         Returns:
             Stored offset in bytes
         """
         cursor = self.db_conn.execute(
-            "SELECT file_offset FROM sessions WHERE session_id = ?",
-            (session_id,),
+            "SELECT last_offset FROM tracked_files WHERE file_path = ?",
+            (str(file_path),),
         )
         result = cursor.fetchone()
         return result[0] if result else 0
 
-    def _update_file_offset(self, session_id: str, offset: int) -> None:
-        """Update stored file offset.
+    def _update_file_offset(
+        self, file_path_str: str, offset: int,
+        mtime: Optional[float] = None, size: Optional[int] = None,
+    ) -> None:
+        """Update stored file offset in tracked_files.
 
         Args:
-            session_id: Session ID (file stem)
+            file_path_str: File path string
             offset: New offset
+            mtime: File modification time (uses 0.0 if None)
+            size: File size (uses offset if None)
         """
         self.db_conn.execute(
-            "UPDATE sessions SET file_offset = ?, updated_at = CURRENT_TIMESTAMP WHERE session_id = ?",
-            (offset, session_id),
+            """
+            INSERT OR REPLACE INTO tracked_files (file_path, last_offset, last_mtime, last_size)
+            VALUES (?, ?, ?, ?)
+            """,
+            (file_path_str, offset, mtime or 0.0, size if size is not None else offset),
         )
         self.db_conn.commit()
 

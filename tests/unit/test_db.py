@@ -61,9 +61,9 @@ def test_init_database(test_config):
 @pytest.mark.unit
 def test_schema_version(db_conn):
     """Test schema version tracking."""
-    cursor = db_conn.execute("SELECT version FROM schema_version")
+    cursor = db_conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
     version = cursor.fetchone()[0]
-    assert version == 1
+    assert version == 3
 
 
 @pytest.mark.unit
@@ -236,6 +236,153 @@ def test_foreign_key_cascade(db_conn, sample_session_data):
     # Verify message was cascade deleted
     cursor = db_conn.execute("SELECT COUNT(*) FROM messages")
     assert cursor.fetchone()[0] == 0
+
+
+@pytest.mark.unit
+def test_v2_tables_exist(db_conn):
+    """Test v2 schema has new tables."""
+    cursor = db_conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+    )
+    tables = {row[0] for row in cursor.fetchall()}
+    assert "skill_transitions" in tables
+    assert "skill_merge_proposals" in tables
+
+
+@pytest.mark.unit
+def test_v2_columns_exist(db_conn):
+    """Test v2 schema has new columns."""
+    # skills.pinned
+    db_conn.execute("SELECT pinned, content_hash FROM skills LIMIT 0")
+    # patterns.name, novelty_score, source_type, status
+    db_conn.execute("SELECT name, novelty_score, source_type, status FROM patterns LIMIT 0")
+    # memory_entries.content_hash, first_seen, last_seen
+    db_conn.execute("SELECT content_hash, first_seen, last_seen FROM memory_entries LIMIT 0")
+
+
+@pytest.mark.unit
+def test_v1_to_v3_migration(test_config):
+    """Test chained migration from v1 schema through v2 to v3."""
+    from mem2skills.db.schema import _migrate_v1_to_v2, _migrate_v2_to_v3, SCHEMA_VERSION
+    db_path = test_config.get("paths.database")
+
+    # Create a v1-like database (without v2 columns)
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    conn.execute("INSERT INTO schema_version (version) VALUES (1)")
+    conn.execute("""
+        CREATE TABLE skills (
+            skill_id TEXT PRIMARY KEY,
+            skill_name TEXT NOT NULL UNIQUE,
+            pattern_id TEXT,
+            state TEXT NOT NULL DEFAULT 'staged',
+            tier TEXT NOT NULL DEFAULT 'fresh',
+            score REAL DEFAULT 0.0,
+            install_path TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            promoted_at TEXT,
+            last_refreshed TEXT,
+            retired_at TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE patterns (
+            pattern_id TEXT PRIMARY KEY,
+            pattern_type TEXT NOT NULL,
+            description TEXT NOT NULL,
+            tool_sequence TEXT,
+            context_tags TEXT,
+            frequency INTEGER DEFAULT 1,
+            score REAL DEFAULT 0.0,
+            first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            session_ids TEXT,
+            metadata TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE memory_entries (
+            entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_name TEXT NOT NULL,
+            file_path TEXT NOT NULL,
+            entry_type TEXT NOT NULL,
+            content TEXT NOT NULL,
+            embedding_vector BLOB,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE messages (
+            message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT,
+            has_thinking INTEGER DEFAULT 0,
+            timestamp TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE pipeline_runs (
+            run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_type TEXT NOT NULL,
+            started_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            completed_at TEXT,
+            sessions_processed INTEGER DEFAULT 0,
+            patterns_discovered INTEGER DEFAULT 0,
+            skills_created INTEGER DEFAULT 0,
+            success INTEGER DEFAULT 1,
+            error_message TEXT
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE skill_merge_proposals (
+            proposal_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            skill_a_id TEXT NOT NULL,
+            skill_b_id TEXT NOT NULL,
+            similarity REAL NOT NULL,
+            status TEXT DEFAULT 'pending',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            resolved_at TEXT
+        )
+    """)
+    conn.commit()
+
+    # Run v1→v2 migration
+    _migrate_v1_to_v2(conn)
+
+    # Verify v2 columns
+    conn.execute("SELECT pinned, content_hash FROM skills LIMIT 0")
+    conn.execute("SELECT name, novelty_score, source_type, status FROM patterns LIMIT 0")
+    conn.execute("SELECT content_hash, first_seen, last_seen FROM memory_entries LIMIT 0")
+
+    # Run v2→v3 migration
+    _migrate_v2_to_v3(conn)
+
+    # Verify v3 columns
+    conn.execute("SELECT thinking, seq FROM messages LIMIT 0")
+    conn.execute("SELECT display_name, source_type, template_content, allowed_tools FROM skills LIMIT 0")
+    conn.execute("SELECT signature, memory_entry_ids FROM patterns LIMIT 0")
+    conn.execute("SELECT topic, promoted_to_pattern_id FROM memory_entries LIMIT 0")
+    conn.execute("SELECT status, skills_staged FROM pipeline_runs LIMIT 0")
+    conn.execute("SELECT merged_skill_id FROM skill_merge_proposals LIMIT 0")
+
+    # Verify new tables
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert "skill_transitions" in tables
+    assert "skill_merge_proposals" in tables
+    assert "tracked_files" in tables
+
+    # Verify version updated
+    version = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").fetchone()[0]
+    assert version == SCHEMA_VERSION
+
+    # Migration is idempotent
+    _migrate_v2_to_v3(conn)
+    conn.close()
 
 
 @pytest.mark.unit

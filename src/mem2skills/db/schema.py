@@ -12,7 +12,176 @@ from pathlib import Path
 from typing import Optional
 
 # Schema version for migrations
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
+
+
+def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
+    """Migrate schema from v1 to v2.
+
+    Adds new columns and tables for skill lifecycle engine.
+    Each ALTER is wrapped in try/except for idempotency.
+    """
+    alterations = [
+        "ALTER TABLE skills ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE skills ADD COLUMN content_hash TEXT",
+        "ALTER TABLE patterns ADD COLUMN name TEXT",
+        "ALTER TABLE patterns ADD COLUMN novelty_score REAL DEFAULT 0.0",
+        "ALTER TABLE patterns ADD COLUMN source_type TEXT DEFAULT 'session'",
+        "ALTER TABLE patterns ADD COLUMN status TEXT DEFAULT 'active'",
+        "ALTER TABLE memory_entries ADD COLUMN content_hash TEXT",
+        "ALTER TABLE memory_entries ADD COLUMN first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+        "ALTER TABLE memory_entries ADD COLUMN last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+    ]
+
+    for sql in alterations:
+        try:
+            conn.execute(sql)
+        except sqlite3.OperationalError:
+            pass  # Column already exists
+
+    # New tables (CREATE IF NOT EXISTS is inherently idempotent)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skill_transitions (
+            transition_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            skill_id TEXT NOT NULL,
+            from_state TEXT NOT NULL,
+            to_state TEXT NOT NULL,
+            from_tier TEXT,
+            to_tier TEXT,
+            reason TEXT,
+            transitioned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (skill_id) REFERENCES skills(skill_id) ON DELETE CASCADE
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skill_merge_proposals (
+            proposal_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            skill_a_id TEXT NOT NULL,
+            skill_b_id TEXT NOT NULL,
+            similarity REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            resolved_at TEXT,
+            FOREIGN KEY (skill_a_id) REFERENCES skills(skill_id) ON DELETE CASCADE,
+            FOREIGN KEY (skill_b_id) REFERENCES skills(skill_id) ON DELETE CASCADE
+        )
+    """)
+
+    # New indexes
+    for sql in [
+        "CREATE INDEX IF NOT EXISTS idx_skill_transitions_skill ON skill_transitions(skill_id)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_transitions_time ON skill_transitions(transitioned_at)",
+        "CREATE INDEX IF NOT EXISTS idx_merge_proposals_status ON skill_merge_proposals(status)",
+        "CREATE INDEX IF NOT EXISTS idx_memory_content_hash ON memory_entries(content_hash)",
+    ]:
+        conn.execute(sql)
+
+    # Update version
+    conn.execute("INSERT OR IGNORE INTO schema_version (version) VALUES (?)", (2,))
+    conn.commit()
+
+
+def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
+    """Migrate schema from v2 to v3.
+
+    Adds tracked_files table, messages.thinking/seq, skills registry columns,
+    memory_entries.topic/promoted_to_pattern_id, patterns.signature/memory_entry_ids,
+    pipeline_runs status columns, messages_fts, skill_merge_proposals.merged_skill_id.
+    """
+    alterations = [
+        # schema_version.description
+        "ALTER TABLE schema_version ADD COLUMN description TEXT",
+        # tracked_files is a new table (handled below)
+        # messages
+        "ALTER TABLE messages ADD COLUMN thinking TEXT",
+        "ALTER TABLE messages ADD COLUMN seq INTEGER",
+        # skills — registry columns from design §4.6.2
+        "ALTER TABLE skills ADD COLUMN display_name TEXT",
+        "ALTER TABLE skills ADD COLUMN novelty_score REAL DEFAULT 0.0",
+        "ALTER TABLE skills ADD COLUMN source_type TEXT DEFAULT 'session_pattern'",
+        "ALTER TABLE skills ADD COLUMN source_projects TEXT DEFAULT '[]'",
+        "ALTER TABLE skills ADD COLUMN version INTEGER DEFAULT 1",
+        "ALTER TABLE skills ADD COLUMN template_content TEXT",
+        "ALTER TABLE skills ADD COLUMN staging_path TEXT",
+        "ALTER TABLE skills ADD COLUMN allowed_tools TEXT DEFAULT '[]'",
+        "ALTER TABLE skills ADD COLUMN description TEXT",
+        "ALTER TABLE skills ADD COLUMN first_seen TEXT",
+        "ALTER TABLE skills ADD COLUMN last_seen TEXT",
+        # memory_entries
+        "ALTER TABLE memory_entries ADD COLUMN topic TEXT",
+        "ALTER TABLE memory_entries ADD COLUMN promoted_to_pattern_id TEXT",
+        # patterns
+        "ALTER TABLE patterns ADD COLUMN signature TEXT",
+        "ALTER TABLE patterns ADD COLUMN memory_entry_ids TEXT",
+        # pipeline_runs
+        "ALTER TABLE pipeline_runs ADD COLUMN status TEXT DEFAULT 'completed'",
+        "ALTER TABLE pipeline_runs ADD COLUMN skills_staged INTEGER DEFAULT 0",
+        "ALTER TABLE pipeline_runs ADD COLUMN skills_promoted INTEGER DEFAULT 0",
+        "ALTER TABLE pipeline_runs ADD COLUMN skills_decayed INTEGER DEFAULT 0",
+        # skill_merge_proposals
+        "ALTER TABLE skill_merge_proposals ADD COLUMN merged_skill_id TEXT",
+    ]
+
+    for sql in alterations:
+        try:
+            conn.execute(sql)
+        except sqlite3.OperationalError:
+            pass  # Column already exists
+
+    # New tracked_files table
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS tracked_files (
+            file_path TEXT PRIMARY KEY,
+            last_offset INTEGER NOT NULL DEFAULT 0,
+            last_mtime REAL NOT NULL,
+            last_size INTEGER NOT NULL
+        )
+    """)
+
+    # Create unique index on patterns.signature (ignore if exists)
+    try:
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_patterns_signature ON patterns(signature)")
+    except sqlite3.OperationalError:
+        pass
+
+    # messages_fts virtual table
+    conn.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+            content,
+            thinking,
+            content='messages',
+            content_rowid='message_id',
+            tokenize='porter'
+        )
+    """)
+
+    # messages_fts triggers
+    for trigger_sql in [
+        """CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+            INSERT INTO messages_fts(rowid, content, thinking)
+            VALUES (new.message_id, new.content, new.thinking);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid = old.message_id;
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid = old.message_id;
+            INSERT INTO messages_fts(rowid, content, thinking)
+            VALUES (new.message_id, new.content, new.thinking);
+        END""",
+    ]:
+        conn.execute(trigger_sql)
+
+    # New indexes
+    for sql in [
+        "CREATE INDEX IF NOT EXISTS idx_tracked_files_mtime ON tracked_files(last_mtime)",
+        "CREATE INDEX IF NOT EXISTS idx_messages_seq ON messages(session_id, seq)",
+    ]:
+        conn.execute(sql)
+
+    conn.execute("INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)",
+                 (3, "Add tracked_files, messages_fts, registry columns, pattern signature"))
+    conn.commit()
 
 
 def init_database(db_path: Path) -> sqlite3.Connection:
@@ -47,7 +216,8 @@ def _create_schema(conn: sqlite3.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS schema_version (
             version INTEGER PRIMARY KEY,
-            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            description TEXT
         )
     """)
 
@@ -55,7 +225,24 @@ def _create_schema(conn: sqlite3.Connection) -> None:
     cursor = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
     current_version = cursor.fetchone()
     if current_version is None:
-        conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
+        conn.execute("INSERT INTO schema_version (version, description) VALUES (?, ?)",
+                     (SCHEMA_VERSION, "Initial schema"))
+    else:
+        cv = current_version[0]
+        if cv < 2:
+            _migrate_v1_to_v2(conn)
+        if cv < 3:
+            _migrate_v2_to_v3(conn)
+
+    # File tracking for incremental processing
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS tracked_files (
+            file_path TEXT PRIMARY KEY,
+            last_offset INTEGER NOT NULL DEFAULT 0,
+            last_mtime REAL NOT NULL,
+            last_size INTEGER NOT NULL
+        )
+    """)
 
     # Sessions table - core session metadata
     conn.execute("""
@@ -84,7 +271,9 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             session_id TEXT NOT NULL,
             role TEXT NOT NULL,
             content TEXT,
+            thinking TEXT,
             has_thinking INTEGER DEFAULT 0,
+            seq INTEGER,
             timestamp TEXT,
             FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
         )
@@ -111,30 +300,50 @@ def _create_schema(conn: sqlite3.Connection) -> None:
         CREATE TABLE IF NOT EXISTS patterns (
             pattern_id TEXT PRIMARY KEY,
             pattern_type TEXT NOT NULL,
+            name TEXT,
             description TEXT NOT NULL,
+            signature TEXT UNIQUE,
             tool_sequence TEXT,
             context_tags TEXT,
             frequency INTEGER DEFAULT 1,
             score REAL DEFAULT 0.0,
+            novelty_score REAL DEFAULT 0.0,
+            source_type TEXT DEFAULT 'session',
+            status TEXT DEFAULT 'candidate',
             first_seen TEXT NOT NULL,
             last_seen TEXT NOT NULL,
             session_ids TEXT,
+            memory_entry_ids TEXT,
             metadata TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
     """)
 
-    # Skills table - skill lifecycle tracking
+    # Skills table - skill lifecycle tracking (registry per §4.6.2)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS skills (
             skill_id TEXT PRIMARY KEY,
             skill_name TEXT NOT NULL UNIQUE,
+            display_name TEXT,
             pattern_id TEXT,
             state TEXT NOT NULL DEFAULT 'staged',
             tier TEXT NOT NULL DEFAULT 'fresh',
+            pinned INTEGER NOT NULL DEFAULT 0,
             score REAL DEFAULT 0.0,
+            frequency INTEGER DEFAULT 0,
+            novelty_score REAL DEFAULT 0.0,
+            source_type TEXT DEFAULT 'session_pattern',
+            source_projects TEXT DEFAULT '[]',
+            version INTEGER DEFAULT 1,
+            content_hash TEXT,
+            template_content TEXT,
+            staging_path TEXT,
             install_path TEXT,
+            allowed_tools TEXT DEFAULT '[]',
+            description TEXT,
+            first_seen TEXT,
+            last_seen TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             promoted_at TEXT,
             last_refreshed TEXT,
@@ -161,8 +370,13 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
             project_name TEXT NOT NULL,
             file_path TEXT NOT NULL,
+            topic TEXT,
             entry_type TEXT NOT NULL,
             content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            promoted_to_pattern_id TEXT,
             embedding_vector BLOB,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -176,9 +390,13 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             run_type TEXT NOT NULL,
             started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             completed_at TEXT,
+            status TEXT NOT NULL DEFAULT 'running',
             sessions_processed INTEGER DEFAULT 0,
             patterns_discovered INTEGER DEFAULT 0,
             skills_created INTEGER DEFAULT 0,
+            skills_staged INTEGER DEFAULT 0,
+            skills_promoted INTEGER DEFAULT 0,
+            skills_decayed INTEGER DEFAULT 0,
             success INTEGER DEFAULT 1,
             error_message TEXT
         )
@@ -198,6 +416,38 @@ def _create_schema(conn: sqlite3.Connection) -> None:
         )
     """)
 
+    # Skill transitions - audit log for lifecycle changes
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skill_transitions (
+            transition_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            skill_id TEXT NOT NULL,
+            from_state TEXT NOT NULL,
+            to_state TEXT NOT NULL,
+            from_tier TEXT,
+            to_tier TEXT,
+            reason TEXT,
+            transitioned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (skill_id) REFERENCES skills(skill_id) ON DELETE CASCADE
+        )
+    """)
+
+    # Skill merge proposals
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skill_merge_proposals (
+            proposal_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            skill_a_id TEXT NOT NULL,
+            skill_b_id TEXT NOT NULL,
+            similarity REAL NOT NULL,
+            merged_skill_id TEXT,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            resolved_at TEXT,
+            FOREIGN KEY (skill_a_id) REFERENCES skills(skill_id) ON DELETE CASCADE,
+            FOREIGN KEY (skill_b_id) REFERENCES skills(skill_id) ON DELETE CASCADE,
+            FOREIGN KEY (merged_skill_id) REFERENCES skills(skill_id) ON DELETE SET NULL
+        )
+    """)
+
     conn.commit()
 
 
@@ -210,9 +460,13 @@ def _create_indexes(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_sessions_time ON sessions(start_time)",
         "CREATE INDEX IF NOT EXISTS idx_sessions_file ON sessions(file_path)",
 
+        # Tracked files indexes
+        "CREATE INDEX IF NOT EXISTS idx_tracked_files_mtime ON tracked_files(last_mtime)",
+
         # Messages indexes
         "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id)",
         "CREATE INDEX IF NOT EXISTS idx_messages_role ON messages(role)",
+        "CREATE INDEX IF NOT EXISTS idx_messages_seq ON messages(session_id, seq)",
 
         # Tool uses indexes
         "CREATE INDEX IF NOT EXISTS idx_tool_uses_session ON tool_uses(session_id)",
@@ -223,6 +477,8 @@ def _create_indexes(conn: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_patterns_type ON patterns(pattern_type)",
         "CREATE INDEX IF NOT EXISTS idx_patterns_score ON patterns(score)",
         "CREATE INDEX IF NOT EXISTS idx_patterns_last_seen ON patterns(last_seen)",
+        "CREATE INDEX IF NOT EXISTS idx_patterns_status ON patterns(status)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_patterns_signature ON patterns(signature)",
 
         # Skills indexes
         "CREATE INDEX IF NOT EXISTS idx_skills_state ON skills(state)",
@@ -246,6 +502,16 @@ def _create_indexes(conn: sqlite3.Connection) -> None:
         # Processing log indexes
         "CREATE INDEX IF NOT EXISTS idx_processing_log_run ON processing_log(run_id)",
         "CREATE INDEX IF NOT EXISTS idx_processing_log_level ON processing_log(level)",
+
+        # Skill transitions indexes
+        "CREATE INDEX IF NOT EXISTS idx_skill_transitions_skill ON skill_transitions(skill_id)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_transitions_time ON skill_transitions(transitioned_at)",
+
+        # Skill merge proposals indexes
+        "CREATE INDEX IF NOT EXISTS idx_merge_proposals_status ON skill_merge_proposals(status)",
+
+        # Memory content hash for dedup
+        "CREATE INDEX IF NOT EXISTS idx_memory_content_hash ON memory_entries(content_hash)",
     ]
 
     for index_sql in indexes:
@@ -256,6 +522,17 @@ def _create_indexes(conn: sqlite3.Connection) -> None:
 
 def _create_fts_tables(conn: sqlite3.Connection) -> None:
     """Create FTS5 full-text search tables."""
+
+    # FTS for messages (content + thinking)
+    conn.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+            content,
+            thinking,
+            content='messages',
+            content_rowid='message_id',
+            tokenize='porter'
+        )
+    """)
 
     # FTS for tool use content
     conn.execute("""
@@ -292,6 +569,28 @@ def _create_fts_tables(conn: sqlite3.Connection) -> None:
     """)
 
     # Triggers to keep FTS in sync with main tables
+
+    # Messages FTS triggers
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages BEGIN
+            INSERT INTO messages_fts(rowid, content, thinking)
+            VALUES (new.message_id, new.content, new.thinking);
+        END
+    """)
+
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid = old.message_id;
+        END
+    """)
+
+    conn.execute("""
+        CREATE TRIGGER IF NOT EXISTS messages_fts_update AFTER UPDATE ON messages BEGIN
+            DELETE FROM messages_fts WHERE rowid = old.message_id;
+            INSERT INTO messages_fts(rowid, content, thinking)
+            VALUES (new.message_id, new.content, new.thinking);
+        END
+    """)
 
     # Tool uses FTS triggers
     conn.execute("""
@@ -392,6 +691,22 @@ def get_database_stats(conn: sqlite3.Connection) -> dict:
     # Skills by state
     cursor = conn.execute("SELECT state, COUNT(*) FROM skills GROUP BY state")
     stats["skills_by_state"] = dict(cursor.fetchall())
+
+    # Skills by tier (active only)
+    cursor = conn.execute("SELECT tier, COUNT(*) FROM skills WHERE state = 'active' GROUP BY tier")
+    stats["skills_by_tier"] = dict(cursor.fetchall())
+
+    # Pinned count
+    cursor = conn.execute("SELECT COUNT(*) FROM skills WHERE pinned = 1")
+    stats["pinned_skills"] = cursor.fetchone()[0]
+
+    # Memory entries
+    cursor = conn.execute("SELECT COUNT(*) FROM memory_entries")
+    stats["memory_entries"] = cursor.fetchone()[0]
+
+    # Pending merge proposals
+    cursor = conn.execute("SELECT COUNT(*) FROM skill_merge_proposals WHERE status = 'pending'")
+    stats["pending_merges"] = cursor.fetchone()[0]
 
     # Recent pipeline run
     cursor = conn.execute("""

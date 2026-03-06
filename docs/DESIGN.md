@@ -585,10 +585,10 @@ Inspired by Project Intelligence's decay model:
 | Tier | Age Since Last Seen | Action |
 |------|--------------------|-|
 | **Pinned** | N/A (manual) | Never decays. User explicitly pinned. |
-| **Fresh** | < 14 days | Full description in context budget. |
-| **Active** | 14–60 days | Full description in context budget. |
-| **Aging** | 60–120 days | Registry tracks tier; no modification to installed SKILL.md. |
-| **Stale** | > 120 days | `disable-model-invocation: true` — set via reinstall from registry template. |
+| **Fresh** | < 30 days | Full description in context budget. |
+| **Active** | 30–90 days | Full description in context budget. |
+| **Aging** | 90–180 days | Registry tracks tier; no modification to installed SKILL.md. |
+| **Stale** | > 180 days | Excluded from context budget. Candidate for auto-retirement. |
 | **Retired** | > 180 days + score < 0.3 | Moved to `~/.claude/mem2skills/archive/`. Removed from skills directory. |
 
 **Critical rule**: The Updater NEVER modifies an installed SKILL.md in `~/.claude/skills/` in-place. The user may have hand-edited it. Instead:
@@ -606,7 +606,7 @@ When the analyzer finds a pattern that matches an existing skill:
 
 #### 4.4.3 Merge Detection
 
-When two skills have overlapping patterns (Jaccard similarity of tool sequences > 0.7):
+When two skills have overlapping patterns (Jaccard similarity of tool sequences > 0.8):
 1. Flag both for review
 2. Generate a merged candidate in staging
 3. Log merge proposal in the `skill_registry` table (see §4.6)
@@ -1191,15 +1191,14 @@ analysis:
 # Synthesis
 synthesis:
   auto_promote_threshold: 0.85     # Auto-promote skills above this score
-  max_active_skills: 30            # Cap to prevent context budget overflow
+  max_active_skills: 20            # Cap to prevent context budget overflow
   prefer_project_skills: false     # true = install to .claude/skills/, false = ~/.claude/skills/
   staging_dir: "~/.claude/mem2skills/staging"
 
 # Lifecycle
 lifecycle:
-  fresh_days: 14
-  active_days: 60
-  aging_days: 120
+  fresh_days: 30
+  aging_days: 90
   stale_days: 180
   auto_retire: true                # Automatically retire stale low-score skills
 
@@ -1409,7 +1408,7 @@ The system tracks what it has already processed. Running `m2s run` daily on a de
 
 ### 9.6 Respect Context Budget
 
-Claude Code allocates ~2% of context window for skill descriptions (~16K chars). With `max_active_skills: 30` and an average description of ~200 chars, we use ~6K chars — well within budget. The `m2s status` command warns if approaching the limit. Promotion enforces the cap by evicting the lowest-scoring non-pinned skill when the limit is reached.
+Claude Code allocates ~2% of context window for skill descriptions (~16K chars). With `max_active_skills: 20` and an average description of ~200 chars, we use ~4K chars — well within budget. Stale-tier skills are excluded from the budget since they don't contribute to context. The `m2s status` command warns if approaching the limit. Promotion enforces the cap by evicting the lowest-scoring non-pinned skill only when the new skill's score exceeds the eviction candidate's score.
 
 ### 9.7 Single Database, WAL Mode, Schema Versioning
 

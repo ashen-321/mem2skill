@@ -104,8 +104,9 @@ def init(ctx: click.Context) -> None:
 
 @cli.command()
 @click.option("--max-sessions", type=int, help="Maximum number of sessions to process")
+@click.option("--since", type=str, help="Only process sessions after this date (ISO 8601)")
 @click.pass_context
-def extract(ctx: click.Context, max_sessions: Optional[int]) -> None:
+def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str]) -> None:
     """Extract and process agent session logs."""
     from mem2skills.core.extractor import SessionExtractor
     from mem2skills.privacy.redactor import Redactor
@@ -142,13 +143,20 @@ def extract(ctx: click.Context, max_sessions: Optional[int]) -> None:
         stats = extractor.extract_from_directory(projects_dir)
 
         # Display results
-        click.echo(f"✓ Processed {stats['sessions_processed']} sessions")
+        click.echo(f"Processed {stats['sessions_processed']} sessions")
         click.echo(f"  - Skipped {stats['sessions_skipped']} unchanged files")
         click.echo(f"  - Extracted {stats['messages_extracted']} messages")
         click.echo(f"  - Extracted {stats['tool_uses_extracted']} tool uses")
 
         if stats["errors"] > 0:
-            click.echo(f"⚠ Encountered {stats['errors']} errors", err=True)
+            click.echo(f"Encountered {stats['errors']} errors", err=True)
+
+        # Memory discovery
+        from mem2skills.core.memory import MemoryDiscovery
+        memory = MemoryDiscovery(conn)
+        mem_stats = memory.discover(projects_dir)
+        if mem_stats["entries_new"] > 0 or mem_stats["entries_updated"] > 0:
+            click.echo(f"  - Memory: {mem_stats['entries_new']} new, {mem_stats['entries_updated']} updated entries")
 
     finally:
         conn.close()
@@ -156,8 +164,10 @@ def extract(ctx: click.Context, max_sessions: Optional[int]) -> None:
 
 @cli.command()
 @click.option("--include-memory", is_flag=True, help="Include memory file analysis")
+@click.option("--min-score", type=float, help="Minimum pattern score")
+@click.option("--pattern-type", type=str, help="Filter by pattern type")
 @click.pass_context
-def analyze(ctx: click.Context, include_memory: bool) -> None:
+def analyze(ctx: click.Context, include_memory: bool, min_score: Optional[float], pattern_type: Optional[str]) -> None:
     """Analyze sessions and discover patterns."""
     from mem2skills.core.analyzer import PatternAnalyzer
 
@@ -282,22 +292,64 @@ def promote(ctx: click.Context, skill_name: str) -> None:
 @click.pass_context
 def retire(ctx: click.Context, skill_name: str) -> None:
     """Retire an active skill and archive it."""
-    config = ctx.obj["config"]
-    click.echo(f"🗄️  Retiring skill: {skill_name}")
+    from mem2skills.core.updater import SkillUpdater
 
-    # TODO: Implement retirement logic (Phase 5)
-    click.echo("⚠ Retirement not yet implemented (Phase 5)")
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    click.echo(f"Retiring skill: {skill_name}")
+
+    updater = SkillUpdater(
+        db_path=db_path,
+        skills_dir=config.get("paths.claude_skills"),
+        archive_dir=config.get("paths.archive"),
+        config=config,
+    )
+
+    try:
+        updater.retire_skill(skill_name)
+        click.echo(f"Retired '{skill_name}'")
+    except ValueError as e:
+        click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
 
 
 @cli.command()
 @click.pass_context
 def update(ctx: click.Context) -> None:
     """Update skill lifecycle (decay, refresh, merge)."""
-    config = ctx.obj["config"]
-    click.echo("🔄 Updating skill lifecycle...")
+    from mem2skills.core.updater import SkillUpdater
 
-    # TODO: Implement update logic (Phase 5)
-    click.echo("⚠ Update not yet implemented (Phase 5)")
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    click.echo("Updating skill lifecycle...")
+
+    updater = SkillUpdater(
+        db_path=db_path,
+        skills_dir=config.get("paths.claude_skills"),
+        archive_dir=config.get("paths.archive"),
+        config=config,
+    )
+
+    stats = updater.update()
+
+    click.echo(f"  User edits detected: {stats['user_edits_detected']}")
+    click.echo(f"  Skills refreshed: {stats['refreshed']}")
+    click.echo(f"  Tier changes: {stats['tier_changes']}")
+    click.echo(f"  Auto-retired: {stats['auto_retired']}")
+    click.echo(f"  Evicted (over limit): {stats['evicted']}")
+    click.echo(f"  Merge proposals: {stats['merge_proposals']}")
+    if stats["budget_warning"]:
+        click.echo("  WARNING: Context budget exceeded! Consider retiring some skills.")
 
 
 @cli.command()
@@ -329,6 +381,20 @@ def status(ctx: click.Context, patterns: bool, stale: bool) -> None:
     click.echo(f"  Staged: {skills_by_state.get('staged', 0)}")
     click.echo(f"  Active: {skills_by_state.get('active', 0)}")
     click.echo(f"  Retired: {skills_by_state.get('retired', 0)}")
+    click.echo(f"  Pinned: {stats.get('pinned_skills', 0)}")
+
+    skills_by_tier = stats.get("skills_by_tier", {})
+    if skills_by_tier:
+        click.echo(f"\nActive skill tiers:")
+        for tier in ("fresh", "active", "aging", "stale"):
+            count = skills_by_tier.get(tier, 0)
+            if count:
+                click.echo(f"  {tier}: {count}")
+
+    click.echo(f"\nMemory entries: {stats.get('memory_entries', 0)}")
+    pending = stats.get("pending_merges", 0)
+    if pending:
+        click.echo(f"Pending merge proposals: {pending}")
 
     if stats.get("last_run"):
         last_run = stats["last_run"]
@@ -339,16 +405,134 @@ def status(ctx: click.Context, patterns: bool, stale: bool) -> None:
         click.echo("\n💡 No sessions processed yet. Run 'm2s extract' to get started.")
 
 
-@cli.command()
+@cli.command("list")
 @click.option("--all", "list_all", is_flag=True, help="List all skills (including retired)")
 @click.pass_context
-def list(ctx: click.Context, list_all: bool) -> None:
-    """List skills."""
-    config = ctx.obj["config"]
-    click.echo("📋 Listing skills...")
+def list_skills(ctx: click.Context, list_all: bool) -> None:
+    """List skills with state, tier, score, and pinned status."""
+    import sqlite3
 
-    # TODO: Implement list logic (Phase 7)
-    click.echo("⚠ List not yet implemented (Phase 7)")
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+
+    where = "" if list_all else "WHERE state != 'retired'"
+    rows = conn.execute(
+        f"SELECT skill_name, state, tier, score, pinned FROM skills {where} ORDER BY score DESC"
+    ).fetchall()
+    conn.close()
+
+    if not rows:
+        click.echo("No skills found.")
+        return
+
+    # Table header
+    click.echo(f"{'Name':<30} {'State':<10} {'Tier':<8} {'Score':<7} {'Pinned'}")
+    click.echo("-" * 65)
+    for row in rows:
+        pin = "yes" if row["pinned"] else ""
+        click.echo(f"{row['skill_name']:<30} {row['state']:<10} {row['tier']:<8} {row['score']:<7.2f} {pin}")
+
+
+@cli.command()
+@click.argument("skill_name")
+@click.pass_context
+def pin(ctx: click.Context, skill_name: str) -> None:
+    """Pin a skill to prevent auto-retirement."""
+    import sqlite3 as _sqlite3
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+    if not db_path.exists():
+        click.echo("Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    conn = _sqlite3.connect(db_path)
+    cur = conn.execute("UPDATE skills SET pinned = 1 WHERE skill_name = ?", (skill_name,))
+    conn.commit()
+    if cur.rowcount == 0:
+        click.echo(f"Skill '{skill_name}' not found.", err=True)
+        conn.close()
+        sys.exit(1)
+    conn.close()
+    click.echo(f"Pinned '{skill_name}'")
+
+
+@cli.command()
+@click.argument("skill_name")
+@click.pass_context
+def unpin(ctx: click.Context, skill_name: str) -> None:
+    """Unpin a skill to allow auto-retirement."""
+    import sqlite3 as _sqlite3
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+    if not db_path.exists():
+        click.echo("Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    conn = _sqlite3.connect(db_path)
+    cur = conn.execute("UPDATE skills SET pinned = 0 WHERE skill_name = ?", (skill_name,))
+    conn.commit()
+    if cur.rowcount == 0:
+        click.echo(f"Skill '{skill_name}' not found.", err=True)
+        conn.close()
+        sys.exit(1)
+    conn.close()
+    click.echo(f"Unpinned '{skill_name}'")
+
+
+@cli.command()
+@click.pass_context
+def review(ctx: click.Context) -> None:
+    """Show staged skills and pending merge proposals for review."""
+    import sqlite3 as _sqlite3
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+    if not db_path.exists():
+        click.echo("Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    conn = _sqlite3.connect(db_path)
+    conn.row_factory = _sqlite3.Row
+
+    # Staged skills
+    staged = conn.execute(
+        "SELECT skill_name, score FROM skills WHERE state = 'staged' ORDER BY score DESC"
+    ).fetchall()
+
+    if staged:
+        click.echo("Staged Skills:")
+        for row in staged:
+            click.echo(f"  {row['skill_name']} (score: {row['score']:.2f})")
+        click.echo(f"\nUse 'm2s promote <name>' to install a staged skill.")
+    else:
+        click.echo("No staged skills.")
+
+    # Merge proposals
+    proposals = conn.execute(
+        """
+        SELECT sa.skill_name as name_a, sb.skill_name as name_b, mp.similarity
+        FROM skill_merge_proposals mp
+        JOIN skills sa ON mp.skill_a_id = sa.skill_id
+        JOIN skills sb ON mp.skill_b_id = sb.skill_id
+        WHERE mp.status = 'pending'
+        ORDER BY mp.similarity DESC
+        """
+    ).fetchall()
+
+    if proposals:
+        click.echo(f"\nPending Merge Proposals:")
+        for row in proposals:
+            click.echo(f"  {row['name_a']} + {row['name_b']} (similarity: {row['similarity']:.2f})")
+    conn.close()
 
 
 @cli.command()
@@ -434,11 +618,99 @@ def install_plugin(ctx: click.Context, source: Optional[Path]) -> None:
 
 
 @cli.command()
+@click.argument("skill_name")
 @click.pass_context
-def run(ctx: click.Context) -> None:
+def diff(ctx: click.Context, skill_name: str) -> None:
+    """Show differences between staged and installed version of a skill."""
+    import difflib
+
+    config = ctx.obj["config"]
+    staging_dir = config.get("paths.staging")
+    skills_dir = config.get("paths.claude_skills")
+
+    staged = staging_dir / skill_name / "SKILL.md"
+    installed = skills_dir / skill_name / "SKILL.md"
+
+    if not staged.exists():
+        click.echo(f"No staged version of '{skill_name}'.", err=True)
+        sys.exit(1)
+
+    staged_text = staged.read_text().splitlines(keepends=True)
+
+    if installed.exists():
+        installed_text = installed.read_text().splitlines(keepends=True)
+    else:
+        installed_text = []
+
+    diff_lines = difflib.unified_diff(
+        installed_text, staged_text,
+        fromfile=f"installed/{skill_name}/SKILL.md",
+        tofile=f"staged/{skill_name}/SKILL.md",
+    )
+    diff_output = "".join(diff_lines)
+    if diff_output:
+        click.echo(diff_output)
+    else:
+        click.echo("No differences.")
+
+
+@cli.command("config")
+@click.option("--show", is_flag=True, help="Show current configuration")
+@click.option("--set", "set_key", nargs=2, type=str, help="Set a config key value pair")
+@click.pass_context
+def config_cmd(ctx: click.Context, show: bool, set_key) -> None:
+    """Show or modify configuration."""
+    config = ctx.obj["config"]
+
+    if show:
+        import yaml
+        # Convert paths to strings for display
+        config_copy = dict(config.config)
+        for key, value in config_copy.get("paths", {}).items():
+            if hasattr(value, '__fspath__'):
+                config_copy["paths"][key] = str(value)
+        click.echo(yaml.dump(config_copy, default_flow_style=False))
+    elif set_key:
+        key, value = set_key
+        # Try to parse as number/bool
+        if value.lower() in ("true", "false"):
+            value = value.lower() == "true"
+        else:
+            try:
+                value = int(value)
+            except ValueError:
+                try:
+                    value = float(value)
+                except ValueError:
+                    pass
+        config.set(key, value)
+        root = config.get("paths.mem2skills_root")
+        config_path = root / "config.yaml" if hasattr(root, '__truediv__') else None
+        if config_path:
+            config.save(config_path)
+            click.echo(f"Set {key} = {value}")
+        else:
+            click.echo(f"Set {key} = {value} (in-memory only)")
+    else:
+        click.echo("Use --show to display config or --set KEY VALUE to modify.")
+
+
+@cli.command()
+@click.option("--dry-run", is_flag=True, help="Preview what would happen without making changes")
+@click.pass_context
+def run(ctx: click.Context, dry_run: bool) -> None:
     """Run full pipeline (extract → analyze → synthesize → update)."""
     config = ctx.obj["config"]
     click.echo("🚀 Running full mem2skills pipeline...\n")
+
+    if dry_run:
+        click.echo("DRY RUN - no changes will be made")
+        # Still run extract and analyze but skip synthesize/update
+        ctx.invoke(extract)
+        click.echo()
+        ctx.invoke(analyze)
+        click.echo("\nDry run complete. Run without --dry-run to apply changes.")
+        return
 
     # Run each phase in sequence
     ctx.invoke(extract)

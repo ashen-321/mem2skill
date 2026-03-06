@@ -1,0 +1,428 @@
+"""Skill lifecycle engine: decay, refresh, merge, retire.
+
+Manages the full lifecycle of skills after synthesis:
+- Detect user edits to installed skills (auto-pin)
+- Refresh skills matched by recent patterns
+- Compute decay tiers based on time since last refresh
+- Auto-retire stale low-scoring skills
+- Enforce max active skills limit
+- Detect merge candidates via Jaccard similarity
+- Check context budget (16K char limit)
+"""
+
+import hashlib
+import logging
+import shutil
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from mem2skills.config import Config
+
+logger = logging.getLogger(__name__)
+
+
+class SkillUpdater:
+    """Orchestrates skill lifecycle updates."""
+
+    def __init__(
+        self,
+        db_path: Path,
+        skills_dir: Path,
+        archive_dir: Path,
+        config: Config,
+    ):
+        self.db_path = db_path
+        self.skills_dir = skills_dir
+        self.archive_dir = archive_dir
+        self.fresh_days = config.get("lifecycle.fresh_days", 30)
+        self.aging_days = config.get("lifecycle.aging_days", 90)
+        self.stale_days = config.get("lifecycle.stale_days", 180)
+        self.merge_threshold = config.get("lifecycle.merge_similarity_threshold", 0.8)
+        self.max_active = config.get("synthesis.max_active_skills", 20)
+        self.max_description_chars = config.get("synthesis.max_description_chars", 16000)
+
+    def update(self) -> Dict[str, Any]:
+        """Run full lifecycle update. Returns stats dict."""
+        stats = {
+            "user_edits_detected": 0,
+            "refreshed": 0,
+            "tier_changes": 0,
+            "auto_retired": 0,
+            "evicted": 0,
+            "merge_proposals": 0,
+            "budget_warning": False,
+            "regeneration_needed": 0,
+        }
+
+        self._regeneration_count = 0
+
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            stats["user_edits_detected"] = self._detect_user_edits(conn)
+            stats["refreshed"] = self._refresh_skills(conn)
+            stats["tier_changes"] = self._compute_decay_tiers(conn)
+            stats["auto_retired"] = self._auto_retire(conn)
+            stats["evicted"] = self._enforce_max_skills(conn)
+            stats["merge_proposals"] = self._detect_merges(conn)
+            stats["budget_warning"] = self._check_context_budget(conn)
+            conn.commit()
+
+        stats["regeneration_needed"] = self._regeneration_count
+        return stats
+
+    def retire_skill(self, skill_name: str) -> None:
+        """Retire a skill by name: archive the file and update DB."""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                "SELECT skill_id, state, tier, install_path FROM skills WHERE skill_name = ?",
+                (skill_name,),
+            ).fetchone()
+            if row is None:
+                raise ValueError(f"Skill '{skill_name}' not found")
+            if row["state"] == "retired":
+                raise ValueError(f"Skill '{skill_name}' is already retired")
+
+            # Archive the installed file if it exists
+            if row["install_path"]:
+                src = Path(row["install_path"])
+                if src.exists():
+                    dest = self.archive_dir / skill_name
+                    dest.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(src), str(dest / "SKILL.md"))
+                    # Remove the now-empty skill directory
+                    if src.parent.exists() and not any(src.parent.iterdir()):
+                        src.parent.rmdir()
+
+            now = datetime.now(timezone.utc).isoformat()
+            self._log_transition(
+                conn, row["skill_id"], row["state"], "retired",
+                row["tier"], row["tier"], "manual retirement",
+            )
+            conn.execute(
+                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_name = ?",
+                (now, skill_name),
+            )
+            conn.commit()
+
+    # ------------------------------------------------------------------
+    # Internal lifecycle steps
+    # ------------------------------------------------------------------
+
+    def _detect_user_edits(self, conn: sqlite3.Connection) -> int:
+        """Re-hash installed SKILL.md files. Auto-pin if content changed."""
+        count = 0
+        rows = conn.execute(
+            "SELECT skill_id, skill_name, install_path, content_hash, pinned "
+            "FROM skills WHERE state = 'active' AND install_path IS NOT NULL"
+        ).fetchall()
+
+        for row in rows:
+            path = Path(row["install_path"])
+            if not path.exists():
+                continue
+            current_hash = self._hash_file(path)
+            stored_hash = row["content_hash"]
+            if stored_hash and current_hash != stored_hash:
+                # User edited the file — auto-pin
+                conn.execute(
+                    "UPDATE skills SET pinned = 1, content_hash = ? WHERE skill_id = ?",
+                    (current_hash, row["skill_id"]),
+                )
+                logger.info("Auto-pinned skill '%s' (user edit detected)", row["skill_name"])
+                count += 1
+        return count
+
+    def _refresh_skills(self, conn: sqlite3.Connection) -> int:
+        """Match recent patterns to existing skills. Bump tier to fresh.
+
+        Also checks if patterns have evolved (tool_sequence changed)
+        and flags skills for regeneration.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        # Find active skills whose pattern was recently seen
+        cursor = conn.execute(
+            """
+            SELECT s.skill_id, s.tier, s.template_content, p.last_seen, p.tool_sequence
+            FROM skills s
+            JOIN patterns p ON s.pattern_id = p.pattern_id
+            WHERE s.state = 'active'
+              AND p.last_seen > datetime('now', ? || ' days')
+            """,
+            (f"-{self.fresh_days}",),
+        )
+        count = 0
+        for row in cursor.fetchall():
+            if row["tier"] != "fresh":
+                self._log_transition(
+                    conn, row["skill_id"], "active", "active",
+                    row["tier"], "fresh", "pattern recently seen",
+                )
+                conn.execute(
+                    "UPDATE skills SET tier = 'fresh', last_refreshed = ? WHERE skill_id = ?",
+                    (now, row["skill_id"]),
+                )
+                count += 1
+
+            # Check if pattern has evolved
+            if self._check_pattern_evolved(row["tool_sequence"], row["template_content"]):
+                self._log_transition(
+                    conn, row["skill_id"], "active", "active",
+                    row["tier"], "fresh", "pattern evolved - regeneration needed",
+                )
+                self._regeneration_count += 1
+
+        return count
+
+    def _check_pattern_evolved(
+        self, pattern_tool_sequence: Optional[str], template_content: Optional[str],
+    ) -> bool:
+        """Check if a pattern's tool_sequence differs from what's in the skill template.
+
+        Args:
+            pattern_tool_sequence: Current tool_sequence from patterns table
+            template_content: Stored skill template content
+
+        Returns:
+            True if the pattern has evolved and skill needs regeneration.
+        """
+        if not pattern_tool_sequence or not template_content:
+            return False
+
+        # Check if the tool sequence appears in the template
+        # Tools are stored pipe-delimited; check each tool name
+        tools = pattern_tool_sequence.split("|")
+        for tool in tools:
+            tool = tool.strip()
+            if tool and tool not in template_content:
+                return True
+        return False
+
+    def _compute_decay_tiers(self, conn: sqlite3.Connection) -> int:
+        """Assign decay tiers based on time since last refresh/promote."""
+        rows = conn.execute(
+            """
+            SELECT skill_id, tier, promoted_at, last_refreshed
+            FROM skills WHERE state = 'active'
+            """
+        ).fetchall()
+
+        now = datetime.now(timezone.utc)
+        count = 0
+        for row in rows:
+            ref_date_str = row["last_refreshed"] or row["promoted_at"]
+            if not ref_date_str:
+                continue
+            ref_date = datetime.fromisoformat(ref_date_str).replace(tzinfo=timezone.utc)
+            days_since = (now - ref_date).days
+
+            if days_since < self.fresh_days:
+                new_tier = "fresh"
+            elif days_since < self.aging_days:
+                new_tier = "active"
+            elif days_since < self.stale_days:
+                new_tier = "aging"
+            else:
+                new_tier = "stale"
+
+            if new_tier != row["tier"]:
+                self._log_transition(
+                    conn, row["skill_id"], "active", "active",
+                    row["tier"], new_tier, f"decay ({days_since}d since refresh)",
+                )
+                conn.execute(
+                    "UPDATE skills SET tier = ? WHERE skill_id = ?",
+                    (new_tier, row["skill_id"]),
+                )
+                count += 1
+        return count
+
+    def _auto_retire(self, conn: sqlite3.Connection) -> int:
+        """Retire stale skills with low score that aren't pinned."""
+        rows = conn.execute(
+            """
+            SELECT skill_id, skill_name, tier, score, install_path
+            FROM skills
+            WHERE state = 'active' AND tier = 'stale'
+              AND score < 0.3 AND pinned = 0
+            """
+        ).fetchall()
+
+        now = datetime.now(timezone.utc).isoformat()
+        count = 0
+        for row in rows:
+            # Archive if installed
+            if row["install_path"]:
+                src = Path(row["install_path"])
+                if src.exists():
+                    dest = self.archive_dir / row["skill_name"]
+                    dest.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(src), str(dest / "SKILL.md"))
+                    if src.parent.exists() and not any(src.parent.iterdir()):
+                        src.parent.rmdir()
+
+            self._log_transition(
+                conn, row["skill_id"], "active", "retired",
+                row["tier"], row["tier"],
+                f"auto-retire: stale + score {row['score']:.2f} < 0.3",
+            )
+            conn.execute(
+                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
+                (now, row["skill_id"]),
+            )
+            count += 1
+            logger.info("Auto-retired skill '%s' (stale, score=%.2f)", row["skill_name"], row["score"])
+        return count
+
+    def _enforce_max_skills(self, conn: sqlite3.Connection) -> int:
+        """Evict lowest-scoring non-pinned active skills when over limit."""
+        cursor = conn.execute(
+            "SELECT COUNT(*) as cnt FROM skills WHERE state = 'active'"
+        )
+        active_count = cursor.fetchone()["cnt"]
+        if active_count <= self.max_active:
+            return 0
+
+        excess = active_count - self.max_active
+        # Get lowest-scoring non-pinned active skills
+        rows = conn.execute(
+            """
+            SELECT skill_id, skill_name, tier, score, install_path
+            FROM skills
+            WHERE state = 'active' AND pinned = 0
+            ORDER BY score ASC
+            LIMIT ?
+            """,
+            (excess,),
+        ).fetchall()
+
+        now = datetime.now(timezone.utc).isoformat()
+        count = 0
+        for row in rows:
+            if row["install_path"]:
+                src = Path(row["install_path"])
+                if src.exists():
+                    dest = self.archive_dir / row["skill_name"]
+                    dest.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(src), str(dest / "SKILL.md"))
+                    if src.parent.exists() and not any(src.parent.iterdir()):
+                        src.parent.rmdir()
+
+            self._log_transition(
+                conn, row["skill_id"], "active", "retired",
+                row["tier"], row["tier"], "evicted: over max_active limit",
+            )
+            conn.execute(
+                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
+                (now, row["skill_id"]),
+            )
+            count += 1
+        return count
+
+    def _detect_merges(self, conn: sqlite3.Connection) -> int:
+        """Detect merge candidates via Jaccard similarity on tool sequences."""
+        rows = conn.execute(
+            """
+            SELECT s.skill_id, s.skill_name, p.tool_sequence
+            FROM skills s
+            JOIN patterns p ON s.pattern_id = p.pattern_id
+            WHERE s.state = 'active' AND p.tool_sequence IS NOT NULL
+            """
+        ).fetchall()
+
+        if len(rows) < 2:
+            return 0
+
+        # Parse tool sequences
+        skills_seqs: List[Tuple[str, str, List[str]]] = []
+        for row in rows:
+            tools = row["tool_sequence"].split("|")
+            skills_seqs.append((row["skill_id"], row["skill_name"], tools))
+
+        count = 0
+        for i in range(len(skills_seqs)):
+            for j in range(i + 1, len(skills_seqs)):
+                sim = self._jaccard_similarity(skills_seqs[i][2], skills_seqs[j][2])
+                if sim >= self.merge_threshold:
+                    # Check if proposal already exists
+                    existing = conn.execute(
+                        """
+                        SELECT 1 FROM skill_merge_proposals
+                        WHERE skill_a_id = ? AND skill_b_id = ? AND status = 'pending'
+                        """,
+                        (skills_seqs[i][0], skills_seqs[j][0]),
+                    ).fetchone()
+                    if not existing:
+                        conn.execute(
+                            """
+                            INSERT INTO skill_merge_proposals
+                                (skill_a_id, skill_b_id, similarity)
+                            VALUES (?, ?, ?)
+                            """,
+                            (skills_seqs[i][0], skills_seqs[j][0], sim),
+                        )
+                        count += 1
+                        logger.info(
+                            "Merge proposal: '%s' + '%s' (similarity=%.2f)",
+                            skills_seqs[i][1], skills_seqs[j][1], sim,
+                        )
+        return count
+
+    def _check_context_budget(self, conn: sqlite3.Connection) -> bool:
+        """Warn if total skill descriptions exceed context budget.
+
+        Stale-tier skills are excluded since they don't contribute to context.
+        """
+        rows = conn.execute(
+            "SELECT install_path FROM skills WHERE state = 'active' AND tier != 'stale' AND install_path IS NOT NULL"
+        ).fetchall()
+
+        total_chars = 0
+        for row in rows:
+            path = Path(row["install_path"])
+            if path.exists():
+                total_chars += len(path.read_text())
+
+        if total_chars > self.max_description_chars:
+            logger.warning(
+                "Context budget exceeded: %d chars > %d limit",
+                total_chars, self.max_description_chars,
+            )
+            return True
+        return False
+
+    def _log_transition(
+        self,
+        conn: sqlite3.Connection,
+        skill_id: str,
+        from_state: str,
+        to_state: str,
+        from_tier: Optional[str],
+        to_tier: Optional[str],
+        reason: str,
+    ) -> None:
+        """Write to skill_transitions audit table."""
+        conn.execute(
+            """
+            INSERT INTO skill_transitions
+                (skill_id, from_state, to_state, from_tier, to_tier, reason)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (skill_id, from_state, to_state, from_tier, to_tier, reason),
+        )
+
+    @staticmethod
+    def _jaccard_similarity(seq_a: List[str], seq_b: List[str]) -> float:
+        """Compute Jaccard similarity between two tool sequences."""
+        set_a = set(seq_a)
+        set_b = set(seq_b)
+        intersection = len(set_a & set_b)
+        union = len(set_a | set_b)
+        return intersection / union if union > 0 else 0.0
+
+    @staticmethod
+    def _hash_file(path: Path) -> str:
+        """SHA-256 hash of file contents."""
+        return hashlib.sha256(path.read_bytes()).hexdigest()
