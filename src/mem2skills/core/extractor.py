@@ -108,11 +108,19 @@ class SessionExtractor:
         if result is None:
             return False  # New file, process it
 
-        # Check if file has grown
         stored_offset = result[0]
         current_size = file_path.stat().st_size
 
-        return current_size <= stored_offset
+        if current_size < stored_offset:
+            # File was truncated or rewritten — reset offset to reprocess
+            logger.warning(
+                f"File {file_path.name} shrunk ({current_size} < {stored_offset}), resetting offset"
+            )
+            self._update_file_offset(session_id, 0)
+            return False
+
+        # Skip only if file size hasn't changed (no new data)
+        return current_size == stored_offset
 
     def _extract_from_file(self, file_path: Path) -> Dict[str, int]:
         """Extract session data from a single JSONL file.
@@ -148,8 +156,10 @@ class SessionExtractor:
         session = self._create_or_update_session(file_path, project_name, session_id)
         messages, tool_uses = self._process_entries(entries, session, tool_results)
 
-        # Store in database
-        self._store_messages(messages)
+        # Store in database (messages first to get auto-assigned IDs)
+        id_map = self._store_messages(messages)
+        for tu in tool_uses:
+            tu.message_id = id_map.get(tu.message_id, tu.message_id)
         self._store_tool_uses(tool_uses)
 
         # Update file offset
@@ -235,7 +245,7 @@ class SessionExtractor:
         """
         messages: List[Message] = []
         tool_uses: List[ToolUse] = []
-        message_id_counter = self._get_next_message_id()
+        message_id_counter = 0  # Temporary key; real IDs assigned by AUTOINCREMENT
 
         for entry in entries:
             entry_type = entry.get("type")
@@ -408,33 +418,31 @@ class SessionExtractor:
             file_path=file_path_str or "",
         )
 
-    def _store_messages(self, messages: List[Message]) -> None:
-        """Store messages in database.
+    def _store_messages(self, messages: List[Message]) -> Dict[int, int]:
+        """Store messages in database, letting SQLite assign IDs via AUTOINCREMENT.
 
         Args:
             messages: List of messages
-        """
-        if not messages:
-            return
 
-        self.db_conn.executemany(
-            """
-            INSERT INTO messages (message_id, session_id, role, content, has_thinking, timestamp)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            [
-                (
-                    m.message_id,
-                    m.session_id,
-                    m.role,
-                    m.content,
-                    1 if m.has_thinking else 0,
-                    m.timestamp,
-                )
-                for m in messages
-            ],
-        )
+        Returns:
+            Mapping of old (pre-computed) message_id to actual DB-assigned message_id
+        """
+        id_map: Dict[int, int] = {}
+        if not messages:
+            return id_map
+
+        for m in messages:
+            cursor = self.db_conn.execute(
+                """
+                INSERT INTO messages (session_id, role, content, has_thinking, timestamp)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (m.session_id, m.role, m.content, 1 if m.has_thinking else 0, m.timestamp),
+            )
+            id_map[m.message_id] = cursor.lastrowid
+
         self.db_conn.commit()
+        return id_map
 
     def _store_tool_uses(self, tool_uses: List[ToolUse]) -> None:
         """Store tool uses in database.
@@ -496,12 +504,3 @@ class SessionExtractor:
         )
         self.db_conn.commit()
 
-    def _get_next_message_id(self) -> int:
-        """Get next available message ID.
-
-        Returns:
-            Next message ID
-        """
-        cursor = self.db_conn.execute("SELECT MAX(message_id) FROM messages")
-        result = cursor.fetchone()
-        return (result[0] or 0) + 1

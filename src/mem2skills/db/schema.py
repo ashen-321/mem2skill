@@ -119,6 +119,7 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             first_seen TEXT NOT NULL,
             last_seen TEXT NOT NULL,
             session_ids TEXT,
+            metadata TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )

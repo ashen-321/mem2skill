@@ -5,6 +5,7 @@ Manages staging, registration, and promotion lifecycle.
 """
 
 import hashlib
+import json
 import logging
 import shutil
 import sqlite3
@@ -65,7 +66,8 @@ class SkillSynthesizer:
             rows = conn.execute(
                 """
                 SELECT p.pattern_id, p.pattern_type, p.description,
-                       p.tool_sequence, p.context_tags, p.frequency, p.score
+                       p.tool_sequence, p.context_tags, p.frequency, p.score,
+                       p.metadata
                 FROM patterns p
                 LEFT JOIN skills s ON s.pattern_id = p.pattern_id
                 WHERE s.skill_id IS NULL
@@ -178,7 +180,7 @@ class SkillSynthesizer:
                 frequency=pattern["frequency"],
                 error_tool=error_tool,
                 recovery_steps=list(enumerate(recovery_tools, 1)),
-                success_rate=pattern.get("success_rate", 0.0),
+                success_rate=self._get_metadata_field(pattern, "success_rate", 0.0),
                 project_count=len(projects),
                 projects=projects,
             )
@@ -194,6 +196,17 @@ class SkillSynthesizer:
                 project_count=len(projects),
                 projects=projects,
             )
+
+    def _get_metadata_field(self, pattern: Dict[str, Any], field: str, default: Any = None) -> Any:
+        """Extract a field from the pattern's stored metadata JSON."""
+        raw = pattern.get("metadata")
+        if not raw:
+            return default
+        try:
+            meta = json.loads(raw) if isinstance(raw, str) else raw
+            return meta.get(field, default)
+        except (json.JSONDecodeError, TypeError):
+            return default
 
     def _infer_allowed_tools(self, pattern: Dict[str, Any]) -> List[str]:
         """Extract unique tool names from tool_sequence field."""

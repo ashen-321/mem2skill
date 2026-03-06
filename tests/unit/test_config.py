@@ -17,7 +17,7 @@ def test_default_config():
     assert config.get("paths.database") is not None
     assert config.get("extraction.incremental") is True
     assert config.get("privacy.redact_secrets") is True
-    assert config.get("analysis.min_pattern_frequency") == 2
+    assert config.get("analysis.min_frequency") == 2
 
 
 @pytest.mark.unit
@@ -87,7 +87,7 @@ def test_load_config_with_defaults():
 def test_config_merge():
     """Test configuration merging from file."""
     config = Config()
-    original_frequency = config.get("analysis.min_pattern_frequency")
+    original_frequency = config.get("analysis.min_frequency")
 
     # Create a config file with override
     import yaml
@@ -97,7 +97,7 @@ def test_config_merge():
         yaml.dump(
             {
                 "analysis": {
-                    "min_pattern_frequency": 5,
+                    "min_frequency": 5,
                 }
             },
             f,
@@ -109,7 +109,7 @@ def test_config_merge():
         config_with_override = Config(temp_path)
 
         # Check override applied
-        assert config_with_override.get("analysis.min_pattern_frequency") == 5
+        assert config_with_override.get("analysis.min_frequency") == 5
 
         # Check other defaults preserved
         assert config_with_override.get("extraction.incremental") is True

@@ -103,7 +103,7 @@ class TestRedactor:
     def test_redact_github_token(self):
         """Test GitHub token redaction."""
         redactor = Redactor()
-        text = "token: ghp_1234567890abcdefghijklmnopqrstuv"
+        text = "token: ghp_1234567890abcdefghijklmnopqrstuvwxyz"
         result = redactor.redact(text)
         assert "ghp_" not in result
         assert "[REDACTED]" in result
@@ -184,13 +184,14 @@ class TestRedactor:
         assert redacted_output == output  # Should be unchanged
 
     def test_high_entropy_detection(self):
-        """Test high-entropy string detection."""
+        """Test high-entropy string detection (40+ chars per design)."""
         redactor = Redactor(entropy_threshold=3.5)
 
-        # High entropy string (random-looking)
-        text = "token: aB3dEf7gHi9jKl1mNo5pQr8sT"
+        # High entropy string (40+ chars, random-looking)
+        token = "aB3dEf7gHi9jKl1mNo5pQr8sTuVwXyZ0a2B4cD6eF"
+        text = f"token: {token}"
         result = redactor.redact(text)
-        assert "aB3dEf7gHi9jKl1mNo5pQr8sT" not in result
+        assert token not in result
 
     def test_entropy_calculation(self):
         """Test Shannon entropy calculation."""

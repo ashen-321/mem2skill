@@ -8,6 +8,7 @@ Implements:
 - Composite scoring (frequency, recency, complexity, cross-project)
 """
 
+import json
 import math
 import sqlite3
 from collections import Counter, defaultdict
@@ -136,9 +137,10 @@ class PatternAnalyzer:
             s.created_at,
             GROUP_CONCAT(t.tool_name, '|') as tools
         FROM sessions s
-        JOIN tool_uses t ON t.session_id = s.session_id
+        JOIN (
+            SELECT * FROM tool_uses ORDER BY tool_use_id
+        ) t ON t.session_id = s.session_id
         GROUP BY s.session_id
-        ORDER BY t.tool_use_id
         """
 
         cursor = conn.execute(query)
@@ -502,10 +504,11 @@ class PatternAnalyzer:
                             frequency,
                             score,
                             context_tags,
+                            metadata,
                             first_seen,
                             last_seen,
                             created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             pattern_id,
@@ -515,6 +518,7 @@ class PatternAnalyzer:
                             pattern.frequency,
                             pattern.score,
                             "|".join(pattern.context_tags) if pattern.context_tags else None,
+                            json.dumps(pattern.metadata) if pattern.metadata else None,
                             pattern.created_at.isoformat(),
                             pattern.last_seen.isoformat(),
                             pattern.created_at.isoformat(),

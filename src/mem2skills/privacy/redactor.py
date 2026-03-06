@@ -144,8 +144,8 @@ class Redactor:
         Returns:
             Text with high-entropy strings redacted
         """
-        # Find potential tokens (alphanumeric strings of 20+ chars)
-        token_pattern = re.compile(r"\b[a-zA-Z0-9_\-]{20,}\b")
+        # Find potential tokens (alphanumeric strings of 40+ chars, per design §4.1.3)
+        token_pattern = re.compile(r"\b[a-zA-Z0-9_\-]{40,}\b")
 
         def replace_if_high_entropy(match: re.Match) -> str:
             token = match.group(0)

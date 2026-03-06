@@ -33,8 +33,8 @@ DEFAULT_CONFIG = {
         "patterns_file": None,  # Use built-in patterns if None
     },
     "analysis": {
-        "min_pattern_frequency": 2,
-        "min_pattern_score": 0.3,
+        "min_frequency": 2,
+        "min_score": 0.3,
         "novelty_filter": True,
         "include_memory": False,
     },
