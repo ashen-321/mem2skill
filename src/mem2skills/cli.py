@@ -571,7 +571,7 @@ def install_plugin(ctx: click.Context, source: Optional[Path]) -> None:
 
     # Marketplace manifest lives inside plugin/ (.claude-plugin/marketplace.json)
     marketplace_dir = plugin_dir
-    if not (marketplace_dir / ".claude-plugin" / "marketplace.json").is_file():
+    if not (marketplace_dir / ".claude-plugin" / "plugin.json").is_file():
         click.echo(f"✗ Marketplace manifest not found at {marketplace_dir}", err=True)
         sys.exit(1)
 
