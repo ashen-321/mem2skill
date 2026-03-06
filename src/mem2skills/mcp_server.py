@@ -14,7 +14,7 @@ from mem2skills.mcp_tools import (
     m2s_status as _status,
 )
 
-mcp = FastMCP("mem2skills", description="Query session history and manage the learning pipeline")
+mcp = FastMCP("mem2skills", instructions="Query session history and manage the learning pipeline")
 
 
 @mcp.tool()
