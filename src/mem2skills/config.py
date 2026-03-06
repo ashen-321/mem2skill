@@ -114,10 +114,21 @@ class Config:
                 base[key] = value
 
     def _expand_paths(self) -> None:
-        """Expand ~ and environment variables in path configurations."""
+        """Expand ~ and environment variables in path configurations.
+
+        Also rebases paths stored under a different user's home directory
+        (e.g., config saved on one machine, loaded on another).
+        """
+        home = Path.home()
         for key, value in self._config["paths"].items():
             if isinstance(value, str):
-                self._config["paths"][key] = Path(value).expanduser().resolve()
+                expanded = Path(value).expanduser().resolve()
+                # If path doesn't exist and looks like a home-relative .claude path
+                # stored with a different user's home, rebase to current home
+                if not expanded.exists() and "/.claude/" in value and not value.startswith("~"):
+                    idx = value.index("/.claude/")
+                    expanded = (home / value[idx + 1:]).resolve()
+                self._config["paths"][key] = expanded
 
     def get(self, key: str, default: Any = None) -> Any:
         """Get configuration value by dot-separated key.
@@ -165,11 +176,16 @@ class Config:
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Convert Path objects to strings for YAML serialization
+        # Convert Path objects to ~-relative strings for portability across machines
+        home = Path.home()
         config_copy = self._config.copy()
+        config_copy["paths"] = dict(config_copy["paths"])
         for key, value in config_copy["paths"].items():
             if isinstance(value, Path):
-                config_copy["paths"][key] = str(value)
+                try:
+                    config_copy["paths"][key] = "~/" + str(value.relative_to(home))
+                except ValueError:
+                    config_copy["paths"][key] = str(value)
 
         with open(output_path, "w") as f:
             yaml.dump(config_copy, f, default_flow_style=False)
