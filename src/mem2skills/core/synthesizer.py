@@ -176,24 +176,52 @@ class SkillSynthesizer:
 
         Tool sequence "Read|Grep|Edit" → "read-grep-edit"
         Error recovery "Bash|Read|Edit" → "bash-error-read-edit-recovery"
+        File association "/path/foo.py|/path/bar.py" → "foo-bar-coedits"
+        Command pattern "pytest" → "pytest-cmd"
         """
-        tool_seq = pattern.get("tool_sequence", "") or ""
-        tools = [t.lower() for t in tool_seq.split("|") if t]
+        import re as _re
 
-        if pattern["pattern_type"] == "error_recovery":
-            # error_tool is first, recovery tools follow
+        tool_seq = pattern.get("tool_sequence", "") or ""
+        ptype = pattern["pattern_type"]
+
+        if ptype == "error_recovery":
+            tools = [t.lower() for t in tool_seq.split("|") if t]
             if tools:
                 name = f"{tools[0]}-error-{'-'.join(tools[1:])}-recovery"
             else:
                 name = "unknown-error-recovery"
+        elif ptype == "file_association":
+            # tool_sequence contains file paths — use basenames only
+            parts = tool_seq.split("|")
+            basenames = []
+            for p in parts:
+                p = p.strip()
+                if p:
+                    # Extract filename without extension
+                    base = Path(p).stem if "/" in p or "\\" in p else p
+                    basenames.append(base.lower())
+            name = "-".join(basenames[:3]) + "-coedits" if basenames else "file-coedits"
+        elif ptype == "command_pattern":
+            # tool_sequence is a command like "pytest" or "npm run"
+            cmd = tool_seq.strip().split()[0] if tool_seq.strip() else "unknown"
+            name = f"{cmd.lower()}-cmd"
+        elif ptype == "preference_signal":
+            # Use first few words of the signal
+            words = _re.findall(r'[a-z0-9]+', tool_seq.lower())[:3]
+            name = "-".join(words) + "-pref" if words else "unknown-pref"
         else:
+            tools = [t.lower() for t in tool_seq.split("|") if t]
             name = "-".join(tools) if tools else "unknown-sequence"
+
+        # Sanitize: remove path separators and non-slug characters
+        name = _re.sub(r'[^a-z0-9-]', '-', name)
+        name = _re.sub(r'-+', '-', name).strip('-')
 
         # Truncate to 30 chars on a word boundary
         if len(name) > 30:
             name = name[:30].rsplit("-", 1)[0]
 
-        return name
+        return name or "unknown-pattern"
 
     def _render_skill_md(self, skill_name: str, pattern: Dict[str, Any]) -> str:
         """Render a SKILL.md from the appropriate Jinja2 template."""
