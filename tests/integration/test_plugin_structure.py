@@ -14,7 +14,7 @@ class TestPluginStructure:
         assert PLUGIN_ROOT.is_dir()
 
     def test_manifest_valid_json(self):
-        manifest = PLUGIN_ROOT / ".claude-plugin" / "plugin.json"
+        manifest = PLUGIN_ROOT / ".claude-plugin" / "marketplace.json"
         assert manifest.exists()
         data = json.loads(manifest.read_text())
         assert "name" in data
