@@ -18,7 +18,10 @@ class TestPluginStructure:
         assert manifest.exists()
         data = json.loads(manifest.read_text())
         assert "name" in data
-        assert data["name"] == "mem2skills"
+        assert data["name"] == "mem2skills-local"
+        assert "owner" in data
+        assert "plugins" in data
+        assert isinstance(data["plugins"], list)
 
     def test_mcp_config_valid_json(self):
         mcp = PLUGIN_ROOT / ".mcp.json"

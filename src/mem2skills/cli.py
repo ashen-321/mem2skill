@@ -597,7 +597,7 @@ def install_plugin(ctx: click.Context, source: Optional[Path]) -> None:
     # Step 2: Install plugin from marketplace
     click.echo("Installing mem2skills plugin...")
     result = subprocess.run(
-        ["claude", "plugin", "install", "mem2skills@mem2skills-local"],
+        ["claude", "plugin", "install", "mem2skills"],
         capture_output=True, text=True,
     )
     if result.returncode != 0:
