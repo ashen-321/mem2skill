@@ -41,17 +41,27 @@ def synth(test_config, db_conn):
 # ---------------------------------------------------------------
 
 class TestGenerateSkillName:
-    def test_tool_sequence(self, synth):
+    def test_tool_sequence_with_distinctive_tool(self, synth):
+        pattern = {"pattern_type": "tool_sequence", "tool_sequence": "Read|Agent|Edit"}
+        assert synth._generate_skill_name(pattern) == "agent-workflow"
+
+    def test_tool_sequence_all_basic(self, synth):
         pattern = {"pattern_type": "tool_sequence", "tool_sequence": "Read|Grep|Edit"}
+        # Falls back to joining names since no distinctive tools
         assert synth._generate_skill_name(pattern) == "read-grep-edit"
 
-    def test_error_recovery(self, synth):
+    def test_error_recovery_with_type(self, synth):
+        pattern = {"pattern_type": "error_recovery", "tool_sequence": "Bash|Read|Edit",
+                   "metadata": '{"error_type": "test-failure"}'}
+        assert synth._generate_skill_name(pattern) == "test-failure-bash-recovery"
+
+    def test_error_recovery_unknown_type(self, synth):
         pattern = {"pattern_type": "error_recovery", "tool_sequence": "Bash|Read|Edit"}
-        assert synth._generate_skill_name(pattern) == "bash-error-read-edit-recovery"
+        assert synth._generate_skill_name(pattern) == "bash-error-recovery"
 
     def test_truncation(self, synth):
         pattern = {"pattern_type": "tool_sequence",
-                   "tool_sequence": "Read|Grep|Edit|Bash|Write|Read|Grep"}
+                   "tool_sequence": "Read|Agent|Edit|Bash|WebFetch|Read|NotebookEdit"}
         name = synth._generate_skill_name(pattern)
         assert len(name) <= 30
 
@@ -135,7 +145,9 @@ class TestSynthesize:
         # Find the skill dir (should contain 'recovery')
         skill_dirs = list(staging.iterdir())
         content = (skill_dirs[0] / "SKILL.md").read_text()
-        assert "Fails" in content
+        assert "Diagnostic Reasoning" in content
+        assert "Recovery Process" in content
+        assert "Self-Learning" in content
 
 
 # ---------------------------------------------------------------

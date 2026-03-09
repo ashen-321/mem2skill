@@ -51,18 +51,27 @@ class ErrorRecovery:
     success: bool
 
 
-# Default behaviors to filter out (novelty filter)
-DEFAULT_BEHAVIORS = {
-    ("Read",),
-    ("Read", "Edit"),
-    ("Read", "Write"),
-    ("Glob",),
-    ("Grep",),
-    ("Bash",),
-    ("Read", "Read"),
-    ("Glob", "Read"),
-    ("Grep", "Read"),
+# Tools that are part of basic coding workflow — sequences composed
+# entirely of these are not distinctive enough to become skills.
+# "Read → Edit → Bash" is what every session does; it's not a skill.
+BASIC_TOOLS = {
+    "Read", "Edit", "Write", "Bash", "Glob", "Grep",
+    "TaskUpdate", "TaskCreate", "TaskGet", "TaskList", "TaskOutput",
+    "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ToolSearch",
 }
+
+# Error classifiers: (compiled regex, label) — first match wins
+ERROR_CLASSIFIERS = [
+    (re.compile(r"No such file|FileNotFoundError|ENOENT|not found|does not exist", re.I), "file-not-found"),
+    (re.compile(r"ModuleNotFoundError|ImportError|Cannot find module|No module named", re.I), "import-error"),
+    (re.compile(r"SyntaxError|IndentationError|unexpected token|parse error", re.I), "syntax-error"),
+    (re.compile(r"FAILED|AssertionError|test.*fail|pytest.*ERROR", re.I), "test-failure"),
+    (re.compile(r"PermissionError|EACCES|permission denied", re.I), "permission-error"),
+    (re.compile(r"TypeError|AttributeError|NameError|KeyError", re.I), "type-error"),
+    (re.compile(r"ConnectionError|timeout|ECONNREFUSED|ETIMEDOUT", re.I), "connection-error"),
+    (re.compile(r"command not found|not recognized|No such command", re.I), "command-not-found"),
+    (re.compile(r"merge conflict|CONFLICT|<<<<<<", re.I), "merge-conflict"),
+]
 
 
 class PatternAnalyzer:
@@ -157,14 +166,17 @@ class PatternAnalyzer:
             timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
             tools = row["tools"].split("|") if row["tools"] else []
 
-            # Extract all n-grams of length sequence_length
+            # Extract n-grams of length sequence_length
             for i in range(len(tools) - self.sequence_length + 1):
                 seq = tuple(tools[i:i + self.sequence_length])
 
-                # Apply novelty filter: skip default behaviors and homogeneous sequences
-                if seq in DEFAULT_BEHAVIORS:
-                    continue
+                # Filter: skip homogeneous sequences (all same tool)
                 if len(set(seq)) == 1:
+                    continue
+
+                # Filter: skip sequences composed entirely of basic tools.
+                # "Read → Edit → Bash" is just coding, not a distinctive skill.
+                if all(t in BASIC_TOOLS for t in seq):
                     continue
 
                 sequences.append(ToolSequence(
@@ -257,6 +269,16 @@ class PatternAnalyzer:
                 ))
 
         return recoveries
+
+    @staticmethod
+    def _classify_error(error_output: str) -> str:
+        """Classify an error by matching output against known patterns."""
+        if not error_output:
+            return "unknown"
+        for pattern, label in ERROR_CLASSIFIERS:
+            if pattern.search(error_output):
+                return label
+        return "unknown"
 
     def _count_sessions(self, conn: sqlite3.Connection) -> int:
         """Count total sessions."""
@@ -393,6 +415,20 @@ class PatternAnalyzer:
             if freq < self.min_frequency:
                 continue
 
+            # Classify the error type from output samples
+            error_types = Counter()
+            for inst in instances:
+                error_types[self._classify_error(inst.error_output)] += 1
+            error_type = error_types.most_common(1)[0][0]
+
+            # Filter: skip generic error recovery with only basic tools
+            # "Read error → Read, Bash, Read" teaches nothing unless we
+            # know WHAT the error was. Keep only classified errors or
+            # those involving non-basic tools.
+            all_tools = (error_tool,) + recovery_tools
+            if error_type == "unknown" and all(t in BASIC_TOOLS for t in all_tools):
+                continue
+
             # Compute success rate
             success_count = sum(1 for inst in instances if inst.success)
             success_rate = success_count / freq if freq > 0 else 0.0
@@ -415,9 +451,12 @@ class PatternAnalyzer:
                 0.1 * cross_project
             )
 
-            # Build description
+            # Build description using classified error type
             recovery_str = " → ".join(recovery_tools)
-            description = f"Error recovery: {error_tool} error → {recovery_str}"
+            if error_type != "unknown":
+                description = f"{error_type} recovery: {error_tool} → {recovery_str}"
+            else:
+                description = f"Error recovery: {error_tool} error → {recovery_str}"
 
             # Build tool sequence
             tool_sequence = f"{error_tool}|{'|'.join(recovery_tools)}"
@@ -433,6 +472,7 @@ class PatternAnalyzer:
                 frequency=freq,
                 score=score,
                 metadata={
+                    "error_type": error_type,
                     "success_rate": success_rate,
                     "success_count": success_count,
                     "recency": recency,

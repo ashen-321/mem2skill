@@ -7,7 +7,7 @@
     {
       "name": "mem2skills",
       "description": "Continuous learning from agent sessions — extracts patterns and synthesizes reusable skills",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "source": "./"
     }
   ]

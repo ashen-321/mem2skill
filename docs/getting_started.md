@@ -52,7 +52,7 @@ m2s extract
 
 The extractor reads JSONL files from `~/.claude/projects/`, including subagent sessions. Processing is incremental — only new or changed files are parsed on subsequent runs.
 
-All data passes through the privacy module before storage: secrets are redacted, paths are anonymized, and high-entropy strings are filtered.
+All data passes through the privacy module before storage: secrets are redacted (48 regex patterns), paths are anonymized, and high-entropy strings (Shannon entropy ≥ 3.5) are filtered.
 
 ### 3. Check Status
 
@@ -124,15 +124,17 @@ Configuration lives at `~/.claude/mem2skills/config.yaml`. Edit it directly or u
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `analysis.min_pattern_frequency` | `2` | Minimum occurrences to qualify as a pattern |
-| `analysis.min_pattern_score` | `0.3` | Minimum composite score |
-| `analysis.novelty_filter` | `true` | Exclude default Claude Code behavior |
+| `analysis.min_frequency` | `2` | Minimum occurrences to qualify as a pattern |
+| `analysis.min_score` | `0.3` | Minimum composite score |
+| `analysis.novelty_filter` | `true` | Filter basic-tool-only sequences (BASIC_TOOLS filter) |
+| `analysis.include_memory` | `false` | Include memory-derived patterns |
+| `analysis.lookback_days` | `180` | How far back to analyze sessions |
 
 ### Synthesis
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `synthesis.auto_promote_threshold` | `0.7` | Score threshold for automatic promotion |
+| `synthesis.auto_promote_threshold` | `0.85` | Score threshold for automatic promotion |
 | `synthesis.max_active_skills` | `20` | Maximum simultaneously active skills |
 | `synthesis.max_description_chars` | `16000` | Claude Code skill description budget |
 
@@ -172,6 +174,47 @@ m2s export --target cursor
 m2s export --target copilot
 m2s export --target all
 ```
+
+## Upgrading
+
+### From 0.1.0 to 0.1.1
+
+**What changed:** The analyzer now filters out low-level tool sequence skills (e.g., `read-edit-bash`, `bash-read-read`) that were just mechanical permutations of basic tools. Error recovery skills are now classified by error type for meaningful naming.
+
+**Upgrade steps:**
+
+```bash
+# 1. Pull the latest code
+cd mem2skills
+git pull
+
+# 2. Reinstall
+pip install -e ".[dev]"
+
+# 3. Remove old low-quality skills from ~/.claude/skills/
+#    These are the basic-tool-only skills that should never have been created.
+#    Review the list first:
+ls ~/.claude/skills/ | grep -E '^(read|edit|write|bash|glob|grep|taskupdate)-'
+
+#    Remove them (adjust the pattern to match your skills):
+for d in ~/.claude/skills/{read,edit,write,bash,glob,grep,taskupdate}-*; do
+  [ -d "$d" ] && echo "Removing: $d" && rm -rf "$d"
+done
+
+# 4. Clear old patterns and re-analyze
+sqlite3 ~/.claude/mem2skills/mem2skills.db "DELETE FROM patterns WHERE pattern_type = 'tool_sequence';"
+sqlite3 ~/.claude/mem2skills/mem2skills.db "DELETE FROM skills WHERE source_type = 'session_pattern' AND state != 'active';"
+
+# 5. Re-run the pipeline
+m2s run
+```
+
+**Key behavior changes:**
+- Tool sequences composed entirely of basic tools (Read, Edit, Write, Bash, Glob, Grep, TaskUpdate, etc.) are no longer extracted as patterns
+- Only sequences containing at least one distinctive tool (Agent, WebFetch, NotebookEdit, etc.) become tool sequence skills
+- Error recovery patterns are classified by error type (test-failure, file-not-found, import-error, syntax-error, etc.)
+- Generic error recovery patterns (unknown error type + all basic tools) are filtered out
+- Error recovery skills are named by error type: `test-failure-bash-recovery` instead of `bash-error-read-edit-bash`
 
 ## Next Steps
 

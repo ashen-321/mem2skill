@@ -77,11 +77,12 @@ m2s extract
 
 ### 2. Analyze
 
-Discover recurring patterns using:
-- Tool sequence mining (e.g., "Read → Grep → Edit")
-- Error-recovery detection (error → fix → success)
-- Novelty filtering (exclude default behavior)
-- Cross-project clustering
+Discover meaningful patterns using:
+- **Tool sequence mining** — only sequences with distinctive tools (Agent, WebFetch, etc.) become skills; basic tool permutations (Read → Edit → Bash) are filtered out
+- **Error-recovery detection** — classified by error type (test-failure, import-error, file-not-found, etc.)
+- **File co-edit analysis** — files frequently modified together
+- **Command patterns** — frequently used Bash commands and flags
+- **Preference signals** — user corrections routed to memory
 
 ```bash
 m2s analyze --include-memory
@@ -89,11 +90,20 @@ m2s analyze --include-memory
 
 ### 3. Synthesize
 
-Generate SKILL.md files from high-scoring patterns:
+Generate SKILL.md files with process codes, reasoning, and self-learning:
 
 ```bash
 m2s synthesize
 ```
+
+Each generated skill includes:
+- **Process code** (e.g., `WF-A3F2`, `ER-B1C4`) for traceability
+- **Semantic process steps** — tool names mapped to actions, reasoning prompts, and verification criteria via a 20-entry `TOOL_SEMANTICS` mapping
+- **Intent classification** — `subagent-orchestration`, `research-and-integration`, `parallel-task-orchestration`, etc.
+- **Trigger conditions** — when to activate the skill
+- **Reasoning guidelines** — pre-execution analysis steps
+- **Verification checklist** — post-execution checks
+- **Self-learning** — tracks success rates and flags underperforming skills for review
 
 Skills are created in `~/.claude/mem2skills/staging/` for review before promotion.
 
@@ -143,6 +153,8 @@ mem2skills uses:
 - **SQLite** with WAL mode for concurrent access
 - **FTS5** for full-text search on patterns and tool uses
 - **Jinja2** templates for deterministic skill generation (no LLM required)
+- **TOOL_SEMANTICS** mapping — 20 entries converting raw tool names to semantic actions, reasoning, and verification
+- **Intent classification** — workflow categorization from tool combinations
 - **Platform adapters** for multi-framework support
 
 Key directories:
@@ -162,7 +174,7 @@ mem2skills operates **entirely locally**:
 
 - No cloud dependencies
 - No data transmission
-- Secret redaction before storage (20+ patterns)
+- Secret redaction before storage (48 regex patterns)
 - Path anonymization
 - Entropy filtering for high-entropy strings
 
@@ -200,11 +212,11 @@ uv run mypy src/mem2skills
 ## Roadmap
 
 - [x] Phase 0: Foundation (database, config, CLI)
-- [ ] Phase 1: Extraction & Privacy
-- [ ] Phase 2: Pattern Analysis
-- [ ] Phase 3: Skill Synthesis (MVP)
-- [ ] Phase 4: Memory Discovery
-- [ ] Phase 5: Lifecycle Management
+- [x] Phase 1: Extraction & Privacy (2-pass parser, 48 redaction patterns, entropy filter)
+- [x] Phase 2: Pattern Analysis (5 types, BASIC_TOOLS filter, error classification, ISF scoring)
+- [x] Phase 3: Skill Synthesis (4 Jinja2 templates with process codes/reasoning/self-learning, TOOL_SEMANTICS, intent classification, Bash scope parsing, preference routing)
+- [x] Phase 4: Memory Discovery (MEMORY.md scanning, deduplication)
+- [x] Phase 5: Lifecycle Management (decay tiers, merge detection, auto-retire)
 - [ ] Phase 6: Framework Adapters
 - [ ] Phase 7: CLI & Observability
 - [ ] Phase 8: Documentation

@@ -25,6 +25,119 @@ _TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 # Common multi-word command patterns
 MODULE_COMMANDS = {"python -m", "python3 -m", "npm run", "npx", "docker compose", "cargo"}
 
+# Semantic mapping: tool name → (action, reasoning, capability, verification)
+TOOL_SEMANTICS = {
+    "Agent": (
+        "Delegate complex subtask to specialized subagent",
+        "Break down the problem — identify which aspect requires focused exploration or parallel execution",
+        "orchestration",
+        "Subagent returned actionable results",
+    ),
+    "WebFetch": (
+        "Retrieve and parse content from a URL",
+        "Identify what external information is needed and which source is authoritative",
+        "research",
+        "Retrieved content is relevant and parseable",
+    ),
+    "WebSearch": (
+        "Search the web for relevant information",
+        "Formulate a precise search query targeting the knowledge gap",
+        "research",
+        "Search results contain actionable information",
+    ),
+    "NotebookEdit": (
+        "Modify or execute Jupyter notebook cells",
+        "Determine which cells need changes and what output to expect",
+        "analysis",
+        "Notebook cells execute without errors",
+    ),
+    "Read": (
+        "Analyze file contents for understanding or context",
+        "Identify which files contain the information needed for the next decision",
+        "processing",
+        "Extracted the required information from the file",
+    ),
+    "Edit": (
+        "Apply targeted modification to existing code",
+        "Determine the minimal change needed — avoid unnecessary modifications",
+        "processing",
+        "Edit applied correctly without breaking surrounding code",
+    ),
+    "Write": (
+        "Create a new file with generated content",
+        "Determine the appropriate path, format, and content structure",
+        "processing",
+        "File created with correct content and permissions",
+    ),
+    "Bash": (
+        "Execute a system command for building, testing, or inspection",
+        "Choose the right command and flags — consider side effects",
+        "execution",
+        "Command completed with expected exit code and output",
+    ),
+    "Glob": (
+        "Search for files matching a pattern",
+        "Construct a pattern that captures relevant files without false positives",
+        "discovery",
+        "Found the expected files",
+    ),
+    "Grep": (
+        "Search file contents for specific patterns",
+        "Define a search pattern that precisely targets the code or text needed",
+        "discovery",
+        "Located relevant matches",
+    ),
+    "TaskCreate": (
+        "Create a tracked background task for parallel execution",
+        "Identify independent work items that can run concurrently",
+        "orchestration",
+        "Task created and running",
+    ),
+    "TaskGet": (
+        "Check status of a background task",
+        "Determine if dependent work can proceed based on task state",
+        "orchestration",
+        "Task status retrieved successfully",
+    ),
+    "TaskOutput": (
+        "Retrieve results from a completed background task",
+        "Integrate subtask results into the main workflow",
+        "orchestration",
+        "Output contains the expected results",
+    ),
+    "ToolSearch": (
+        "Discover available MCP tools and capabilities",
+        "Determine which specialized tools might solve the current problem",
+        "discovery",
+        "Found relevant tools to proceed",
+    ),
+    "EnterPlanMode": (
+        "Switch to planning mode for structured problem decomposition",
+        "Complex task requires upfront planning before implementation",
+        "reasoning",
+        "Plan created with clear steps and success criteria",
+    ),
+    "ExitPlanMode": (
+        "Transition from planning to execution",
+        "Plan is complete and ready for implementation",
+        "reasoning",
+        "Plan approved and execution can begin",
+    ),
+}
+
+# Error-type-specific diagnostic hints
+ERROR_DIAGNOSTICS = {
+    "test-failure": "Check if failure is in test logic or production code",
+    "import-error": "Verify the module is installed and the import path is correct",
+    "syntax-error": "Locate the exact line and character causing the parse failure",
+    "file-not-found": "Verify the expected path exists and check for typos or moved files",
+    "type-error": "Check variable types and function signatures at the call site",
+    "permission-error": "Check file/directory permissions and current user context",
+    "connection-error": "Verify the service is running and the endpoint is reachable",
+    "command-not-found": "Check if the tool is installed and on PATH",
+    "merge-conflict": "Identify conflicting changes and determine the correct resolution",
+}
+
 
 class SkillSynthesizer:
     """Generates SKILL.md files from discovered patterns."""
@@ -185,9 +298,14 @@ class SkillSynthesizer:
         ptype = pattern["pattern_type"]
 
         if ptype == "error_recovery":
+            # Use classified error type for meaningful naming
+            error_type = self._get_metadata_field(pattern, "error_type", "unknown")
             tools = [t.lower() for t in tool_seq.split("|") if t]
-            if tools:
-                name = f"{tools[0]}-error-{'-'.join(tools[1:])}-recovery"
+            error_tool = tools[0] if tools else "unknown"
+            if error_type != "unknown":
+                name = f"{error_type}-{error_tool}-recovery"
+            elif tools:
+                name = f"{error_tool}-error-recovery"
             else:
                 name = "unknown-error-recovery"
         elif ptype == "file_association":
@@ -210,8 +328,14 @@ class SkillSynthesizer:
             words = _re.findall(r'[a-z0-9]+', tool_seq.lower())[:3]
             name = "-".join(words) + "-pref" if words else "unknown-pref"
         else:
-            tools = [t.lower() for t in tool_seq.split("|") if t]
-            name = "-".join(tools) if tools else "unknown-sequence"
+            # For tool sequences, highlight the distinctive (non-basic) tools
+            from mem2skills.core.analyzer import BASIC_TOOLS
+            tools = [t for t in tool_seq.split("|") if t]
+            distinctive = [t.lower() for t in tools if t not in BASIC_TOOLS]
+            if distinctive:
+                name = "-".join(distinctive) + "-workflow"
+            else:
+                name = "-".join(t.lower() for t in tools) if tools else "unknown-sequence"
 
         # Sanitize: remove path separators and non-slug characters
         name = _re.sub(r'[^a-z0-9-]', '-', name)
@@ -223,12 +347,162 @@ class SkillSynthesizer:
 
         return name or "unknown-pattern"
 
+    # ------------------------------------------------------------------
+    # Process code / capabilities / reasoning generation
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _generate_process_code(pattern: Dict[str, Any]) -> str:
+        """Generate a structured process code like WF-A3F2."""
+        ptype = pattern["pattern_type"]
+        prefix = {"tool_sequence": "WF", "error_recovery": "ER",
+                  "command_pattern": "CR", "file_association": "FA",
+                  "preference_signal": "PS"}.get(ptype, "SK")
+        suffix = pattern["pattern_id"][:4].upper()
+        return f"{prefix}-{suffix}"
+
+    @staticmethod
+    def _classify_intent(tools: List[str]) -> str:
+        """Classify workflow intent from the tools used."""
+        tool_set = set(tools)
+        if any(t.startswith("mcp__") for t in tool_set):
+            return "mcp-integration"
+        if "NotebookEdit" in tool_set:
+            return "notebook-analysis"
+        if {"WebFetch", "WebSearch"} & tool_set:
+            return "research-and-integration"
+        if "Agent" in tool_set and {"TaskCreate", "TaskGet", "TaskOutput"} & tool_set:
+            return "parallel-task-orchestration"
+        if "Agent" in tool_set:
+            return "subagent-orchestration"
+        return "automated-workflow"
+
+    @staticmethod
+    def _compute_capabilities(tools: List[str]) -> List[str]:
+        """Compute capability tags from tools used."""
+        caps = {"reasoning", "self-learning"}
+        for tool in tools:
+            if tool.startswith("mcp__"):
+                caps.add("integration")
+            else:
+                sem = TOOL_SEMANTICS.get(tool)
+                caps.add(sem[2] if sem else "processing")
+        return sorted(caps)
+
+    @staticmethod
+    def _build_process_steps(tools: List[str]) -> List[Dict[str, str]]:
+        """Convert tool list to semantic process steps."""
+        steps = []
+        for i, tool in enumerate(tools, 1):
+            if tool.startswith("mcp__"):
+                parts = tool.split("__")
+                server = parts[1] if len(parts) > 1 else "unknown"
+                action_name = parts[-1] if len(parts) > 2 else tool
+                sem = (
+                    f"Call {server} MCP server: {action_name}",
+                    f"Leverage {server} integration for specialized operation",
+                    "integration",
+                    f"{server} call returned expected results",
+                )
+            else:
+                sem = TOOL_SEMANTICS.get(tool, (
+                    f"Use {tool}",
+                    f"Apply {tool} for this step",
+                    "processing",
+                    f"{tool} completed successfully",
+                ))
+            steps.append({
+                "code": f"P{i}",
+                "name": sem[0],
+                "tool": tool,
+                "action": sem[0],
+                "reasoning": sem[1],
+                "verification": sem[3],
+            })
+        return steps
+
+    @staticmethod
+    def _build_trigger_conditions(tools: List[str], intent: str, pattern: Dict[str, Any]) -> List[str]:
+        """Generate trigger conditions for when to activate this skill."""
+        conditions = []
+        tool_set = set(tools)
+        if "Agent" in tool_set:
+            conditions.append("Task requires delegation to a specialized subagent")
+        if {"WebFetch", "WebSearch"} & tool_set:
+            conditions.append("External information retrieval is needed")
+        if "NotebookEdit" in tool_set:
+            conditions.append("Jupyter notebook modification or analysis is required")
+        if any(t.startswith("mcp__") for t in tool_set):
+            servers = {t.split("__")[1] for t in tool_set if t.startswith("mcp__") and len(t.split("__")) > 1}
+            conditions.append(f"Integration with {', '.join(sorted(servers))} service(s) is needed")
+        if {"TaskCreate", "TaskGet", "TaskOutput"} & tool_set:
+            conditions.append("Multiple independent subtasks can be parallelized")
+        desc = pattern.get("description", "")
+        if desc:
+            conditions.append(f"Workflow matches: {desc}")
+        if not conditions:
+            conditions.append(f"Task requires: {', '.join(tools)}")
+        return conditions
+
+    @staticmethod
+    def _build_reasoning_guidelines(tools: List[str], intent: str) -> List[str]:
+        """Generate reasoning guidelines for the skill."""
+        guidelines = [
+            "Assess whether this workflow fits the current task before starting",
+            "Verify prerequisites: required files exist, services are available",
+        ]
+        tool_set = set(tools)
+        if "Agent" in tool_set:
+            guidelines.append("Define clear success criteria for each subagent before delegation")
+        if {"WebFetch", "WebSearch"} & tool_set:
+            guidelines.append("Validate external data before integrating into the workflow")
+        if intent == "parallel-task-orchestration":
+            guidelines.append("Identify dependencies between tasks — only parallelize truly independent work")
+        guidelines.append("If any step fails, diagnose before retrying — do not blindly repeat")
+        guidelines.append("After completion, verify the end-to-end outcome matches the original goal")
+        return guidelines
+
+    @staticmethod
+    def _build_verification_checks(tools: List[str]) -> List[str]:
+        """Generate verification checklist."""
+        checks = ["Primary goal achieved"]
+        tool_set = set(tools)
+        if {"Edit", "Write"} & tool_set:
+            checks.append("Modified files are syntactically valid")
+        if "Bash" in tool_set:
+            checks.append("All commands exited cleanly (exit code 0)")
+        if "Agent" in tool_set:
+            checks.append("Subagent results integrated correctly")
+        checks.append("No unintended side effects introduced")
+        return checks
+
+    @staticmethod
+    def _build_diagnostic_steps(error_type: str, error_tool: str) -> List[str]:
+        """Generate diagnostic reasoning steps for error recovery."""
+        steps = [
+            f"Classify the error — confirm this is a {error_type}",
+            f"Examine the {error_tool} output for specific error details",
+            "Identify the root cause — distinguish between symptom and underlying issue",
+        ]
+        hint = ERROR_DIAGNOSTICS.get(error_type)
+        if hint:
+            steps.append(hint)
+        steps.append("Assess scope — is this isolated or does it affect multiple components?")
+        return steps
+
+    # ------------------------------------------------------------------
+    # Skill rendering
+    # ------------------------------------------------------------------
+
     def _render_skill_md(self, skill_name: str, pattern: Dict[str, Any]) -> str:
         """Render a SKILL.md from the appropriate Jinja2 template."""
         allowed_tools = self._infer_allowed_tools(pattern)
-        tools = (pattern.get("tool_sequence") or "").split("|")
-        projects = (pattern.get("context_tags") or "").split("|")
-        projects = [p for p in projects if p]
+        tools = [t for t in (pattern.get("tool_sequence") or "").split("|") if t]
+        projects = [p for p in (pattern.get("context_tags") or "").split("|") if p]
+
+        process_code = self._generate_process_code(pattern)
+        intent = self._classify_intent(tools)
+        capabilities = self._compute_capabilities(tools)
 
         # Common template variables
         common = dict(
@@ -241,6 +515,9 @@ class SkillSynthesizer:
             projects=projects,
             pattern_id=pattern["pattern_id"],
             last_seen=pattern.get("last_seen", ""),
+            process_code=process_code,
+            intent=intent,
+            capabilities=capabilities,
         )
 
         ptype = pattern["pattern_type"]
@@ -249,32 +526,56 @@ class SkillSynthesizer:
             template = self.jinja_env.get_template("error_recovery.md.j2")
             error_tool = tools[0] if tools else "Unknown"
             recovery_tools = tools[1:] if len(tools) > 1 else tools
+            error_type = self._get_metadata_field(pattern, "error_type", "unknown")
+            success_rate = self._get_metadata_field(pattern, "success_rate", 0.0)
             return template.render(
                 **common,
                 error_tool=error_tool,
-                recovery_steps=list(enumerate(recovery_tools, 1)),
-                success_rate=self._get_metadata_field(pattern, "success_rate", 0.0),
+                error_type=error_type,
+                recovery_process_steps=self._build_process_steps(recovery_tools),
+                diagnostic_steps=self._build_diagnostic_steps(error_type, error_tool),
+                verification_checks=["Original operation succeeds on retry",
+                                     "No new errors introduced",
+                                     "Root cause addressed, not just symptoms"],
+                success_rate=success_rate,
             )
         elif ptype == "command_pattern":
             template = self.jinja_env.get_template("command_reference.md.j2")
             commands = self._get_metadata_field(pattern, "commands", [])
-            # commands may be list of strings or list of [cmd, count] pairs
             cmd_pairs = []
             for c in commands:
                 if isinstance(c, (list, tuple)) and len(c) >= 2:
                     cmd_pairs.append((c[0], c[1]))
                 else:
                     cmd_pairs.append((str(c), 1))
-            return template.render(**common, commands=cmd_pairs)
+            return template.render(
+                **common,
+                commands=cmd_pairs,
+                trigger_conditions=[f"Task involves `{pattern.get('tool_sequence', '')}`",
+                                    "Command-line execution is part of the workflow"],
+                reasoning_guidelines=["Verify command flags are appropriate for the current context",
+                                      "Check for destructive flags before execution",
+                                      "Validate output matches expectations after each run"],
+            )
         elif ptype == "file_association":
             template = self.jinja_env.get_template("file_association.md.j2")
             files = self._get_metadata_field(pattern, "files", [])
-            return template.render(**common, files=files)
+            return template.render(
+                **common,
+                files=files,
+                reasoning_guidelines=["When modifying one file, check if associated files need updates",
+                                      "Validate consistency across associated files after changes",
+                                      "Consider the dependency direction between files"],
+            )
         else:
             template = self.jinja_env.get_template("tool_sequence.md.j2")
             return template.render(
                 **common,
-                steps=list(enumerate(tools, 1)),
+                process_steps=self._build_process_steps(tools),
+                trigger_conditions=self._build_trigger_conditions(tools, intent, pattern),
+                reasoning_guidelines=self._build_reasoning_guidelines(tools, intent),
+                verification_checks=self._build_verification_checks(tools),
+                success_rate=self._get_metadata_field(pattern, "success_rate", 1.0),
             )
 
     def _get_metadata_field(self, pattern: Dict[str, Any], field: str, default: Any = None) -> Any:

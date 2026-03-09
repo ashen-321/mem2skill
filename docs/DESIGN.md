@@ -322,31 +322,50 @@ Apply before storing in DB (never store raw PII):
 #### 4.2.2 Analysis Pipeline
 
 ```python
-# Default Claude Code behavior — filter these out as non-novel
-DEFAULT_SEQUENCES = {
-    ("Read", "Edit"),
-    ("Read", "Edit", "Bash"),
-    ("Glob", "Read"),
-    ("Grep", "Read"),
-    ("Read", "Write"),
+# Tools that are part of basic coding workflow — sequences composed
+# entirely of these are not distinctive enough to become skills.
+BASIC_TOOLS = {
+    "Read", "Edit", "Write", "Bash", "Glob", "Grep",
+    "TaskUpdate", "TaskCreate", "TaskGet", "TaskList", "TaskOutput",
+    "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ToolSearch",
 }
+
+# Error classifiers: (regex, label) — first match wins
+ERROR_CLASSIFIERS = [
+    (r"FileNotFoundError|ENOENT|not found",       "file-not-found"),
+    (r"ModuleNotFoundError|ImportError",            "import-error"),
+    (r"SyntaxError|IndentationError",               "syntax-error"),
+    (r"FAILED|AssertionError|test.*fail",           "test-failure"),
+    (r"PermissionError|EACCES|permission denied",  "permission-error"),
+    (r"TypeError|AttributeError|NameError",         "type-error"),
+    (r"ConnectionError|timeout|ECONNREFUSED",       "connection-error"),
+    (r"command not found|not recognized",           "command-not-found"),
+    (r"merge conflict|CONFLICT",                    "merge-conflict"),
+]
 
 def analyze(db: SessionsDB, config: Config) -> list[Pattern]:
     patterns = []
 
-    # 1. Tool sequence mining (with noise filtering)
+    # 1. Tool sequence mining (with BASIC_TOOLS filter)
     sequences = extract_tool_sequences(db, min_length=3, min_occurrences=3)
-    # Filter: require at least one "distinctive" element beyond default behavior
-    sequences = [s for s in sequences if not is_default_sequence(s, DEFAULT_SEQUENCES)]
+    # Filter: skip sequences composed entirely of basic tools.
+    # "Read → Edit → Bash" is just coding — not a distinctive skill.
+    # Only keep sequences with at least one non-basic tool (Agent, WebFetch, etc.)
+    sequences = [s for s in sequences if not all(t in BASIC_TOOLS for t in s)]
     # Weight by inverse session frequency (rare-across-sessions = more distinctive)
     patterns.extend(score_sequences(sequences, idf_weight=True))
 
-    # 2. Error-recovery patterns
+    # 2. Error-recovery patterns (with error classification)
     failures = db.query_tool_uses(status="error")
     for failure in failures:
         recovery = find_recovery_sequence(db, failure)
         if recovery:
-            patterns.append(ErrorRecoveryPattern(failure, recovery))
+            error_type = classify_error(failure.output, ERROR_CLASSIFIERS)
+            # Filter: skip generic errors (unknown type + all basic tools)
+            all_tools = [failure.tool] + recovery.tools
+            if error_type == "unknown" and all(t in BASIC_TOOLS for t in all_tools):
+                continue
+            patterns.append(ErrorRecoveryPattern(failure, recovery, error_type))
 
     # 3. File co-edit analysis
     coedits = find_file_coedits(db, min_cooccurrence=3)
@@ -357,28 +376,18 @@ def analyze(db: SessionsDB, config: Config) -> list[Pattern]:
     frequent = find_frequent_commands(commands, min_count=5)
     patterns.extend(frequent)
 
-    # 5. Preference extraction
-    # Look for user corrections: "no, use X instead" / "always do Y"
+    # 5. Preference extraction (routed to memory, not skills)
     corrections = extract_corrections(db)
     patterns.extend(corrections)
-
-    # 6. Memory-derived knowledge (see §4.5)
-    memory_patterns = extract_memory_knowledge(db, config)
-    patterns.extend(memory_patterns)
-
-    # Novelty filter: skip patterns that match default Claude Code behavior
-    patterns = [p for p in patterns if p.novelty_score > config.min_novelty]
 
     return deduplicate_and_rank(patterns)
 ```
 
-**Noise filtering strategy**: Naive N-gram extraction produces hundreds of meaningless patterns (`Read → Edit → Bash` appears in nearly every session). We apply three filters:
-1. **Default behavior exclusion**: Skip sequences that match Claude Code's built-in behavior (read-edit-test is what Claude already does).
-2. **Inverse session frequency (ISF)**: Weight sequences by how distinctive they are. A pattern appearing in 90% of sessions is uninformative; one appearing in 15% is interesting.
-3. **Novelty score**: Each pattern gets a novelty score reflecting how much it teaches Claude beyond defaults. Patterns scoring below `min_novelty` (default: 0.2) are dropped.
+**Noise filtering strategy**: Naive N-gram extraction produces hundreds of meaningless patterns (`Read → Edit → Bash` appears in nearly every session). We apply two filters:
 
-**Note on workflow clustering**: Intent-based clustering (grouping sessions by the user's first message) is deferred to a future version. Without an LLM, keyword extraction from natural language produces noisy clusters — "add validation" and "implement input checking" have minimal keyword overlap but identical intent. Tool-sequence patterns and memory-derived knowledge provide better signal for v1.
-```
+1. **Basic tools filter**: Any sequence composed entirely of basic tools (Read, Edit, Write, Bash, Glob, Grep, etc.) is skipped. These are just "coding" — every session uses them in various orders. Only sequences with at least one distinctive tool (Agent, WebFetch, NotebookEdit, etc.) survive as tool sequence skills.
+2. **Error classification filter**: Error-recovery patterns are classified by error type (test-failure, file-not-found, import-error, etc.) using regex matching on error output. Generic errors (unknown type + all basic tools) are filtered. Classified errors produce semantically named skills like `test-failure-bash-recovery` instead of `bash-error-read-edit-bash`.
+3. **Inverse session frequency (ISF)**: Weight surviving sequences by how distinctive they are. A pattern appearing in 90% of sessions is uninformative; one in 15% is interesting.
 
 #### 4.2.3 Pattern Scoring
 
@@ -446,20 +455,26 @@ The Synthesizer does NOT use an LLM to generate skills. It uses **template-based
 
 | Pattern Type | Skill Structure |
 |---|---|
-| Tool Sequence | Step-by-step workflow with numbered tool calls |
-| Error-Recovery | "When you see X error, do Y" troubleshooting guide |
-| Workflow Template | Full procedure with pre-conditions and verification steps |
-| Command Pattern | Reference card with commands and their use cases |
-| Preference Signal | Behavioral rule (goes to memory, not skill) |
-| File Association | "When editing X, also check Y and Z" co-edit guide |
+| Tool Sequence | Full workflow with process code, intent classification, semantic process steps (action/reasoning/verification), trigger conditions, reasoning guidelines, verification checklist, and self-learning hooks |
+| Error-Recovery | Diagnostic reasoning, root-cause analysis, classified recovery process with semantic steps, verification, and success-rate tracking |
+| Command Pattern | Command catalog with trigger conditions, execution reasoning guidelines, and self-learning |
+| Preference Signal | Behavioral rule (routed to memory, not skill) |
+| File Association | Co-edit guide with change propagation reasoning and self-learning |
 
 #### 4.3.2 SKILL.md Template
+
+Each generated skill includes six components: (i) a **process code** for traceability, (ii) **semantic process steps** with action/reasoning/verification per tool, (iii) **trigger conditions**, (iv) **reasoning guidelines**, (v) a **verification checklist**, and (vi) **self-learning** hooks.
+
+The `TOOL_SEMANTICS` mapping (20 entries) converts raw tool names into semantic steps. For example, `Agent` becomes "Delegate complex subtask to specialized subagent" with reasoning "Break down the problem — identify which aspect requires focused exploration or parallel execution."
+
+Intent classification maps tool combinations to workflow types: `subagent-orchestration`, `research-and-integration`, `notebook-analysis`, `parallel-task-orchestration`, `mcp-integration`, or `automated-workflow`.
 
 ```markdown
 ---
 name: {skill_name}
 description: >
   {description}
+  Process code: {process_code}. Capabilities: {capabilities}.
   Auto-generated by mem2skills from {occurrence_count} sessions across
   {project_count} projects. Last observed: {last_seen}.
 user-invocable: {true if workflow, false if behavioral}
@@ -467,32 +482,58 @@ disable-model-invocation: false
 allowed-tools: {inferred from tool_uses in pattern}
 metadata:
   generator: mem2skills
-  version: "1.0"
+  version: "1.1"
   pattern_id: {pattern_id}
+  process_code: {process_code}
+  intent: {intent}
   score: {score}
   frequency: {frequency}
-  first_seen: {first_seen}
-  last_seen: {last_seen}
   decay_tier: fresh
 ---
 
 # {Skill Title}
 
+**Process Code**: `{process_code}`
+**Intent**: {intent}
+**Capabilities**: {capabilities}
+
 {Generated description of what this skill does and when to use it.}
 
-## Steps
+## Trigger Conditions
 
-{Numbered steps extracted from the pattern, with tool names and expected inputs/outputs.}
+{When to activate this skill — derived from tool types and intent.}
+
+## Process Steps
+
+### P1. {Semantic action name}
+
+- **Tool**: `{tool_name}`
+- **Action**: {What this step does}
+- **Reasoning**: {How to think about this step}
+- **Verify**: {How to confirm this step succeeded}
+
+### P2. ...
+
+## Reasoning Guidelines
+
+{Pre-execution analysis steps — assess fit, verify prerequisites, define success criteria.}
 
 ## Verification
 
-{How to verify the skill was applied correctly — extracted from successful session endings.}
+{Post-execution checklist — goal achieved, files valid, no side effects.}
 
-## Notes
+## Self-Learning
 
-- Generated from {occurrence_count} observed sessions
+- **Track outcomes**: Note whether the workflow achieved its goal
+- **Success rate**: {rate}% across {frequency} observations
+- **Adaptation**: If a step consistently fails, investigate root cause before retrying
+- **Feedback**: If this skill produces suboptimal results, flag for review
+
+## Context
+
+- Observed {occurrence_count} times across {project_count} project(s)
+- Pattern score: {score}
 - Projects: {project_list}
-- Confidence: {score_label} ({score})
 ```
 
 #### 4.3.3 Allowed-Tools Inference

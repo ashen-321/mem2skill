@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from mem2skills.core.analyzer import (
-    DEFAULT_BEHAVIORS,
+    BASIC_TOOLS,
     ErrorRecovery,
     PatternAnalyzer,
     ToolSequence,
@@ -67,18 +67,18 @@ def populated_db(temp_dir):
         )
 
     # Create tool uses for pattern testing
-    # Session 1 (message_id=1): Read -> Grep -> Edit sequence
+    # Session 1 (message_id=1): Read -> Agent -> Edit sequence (has non-basic tool)
     tool_uses = [
         ("tool1", "session1", 1, "Read", "file1.py", None),
-        ("tool2", "session1", 1, "Grep", "search pattern", "found matches"),
+        ("tool2", "session1", 1, "Agent", "research task", "found results"),
         ("tool3", "session1", 1, "Edit", "file1.py", "edited"),
         ("tool4", "session1", 1, "Bash", "pytest", "tests passed"),
     ]
 
-    # Session 2 (message_id=2): Same Read -> Grep -> Edit sequence (should become pattern)
+    # Session 2 (message_id=2): Same Read -> Agent -> Edit sequence (should become pattern)
     tool_uses.extend([
         ("tool5", "session2", 2, "Read", "file2.py", None),
-        ("tool6", "session2", 2, "Grep", "search term", "found results"),
+        ("tool6", "session2", 2, "Agent", "explore codebase", "found results"),
         ("tool7", "session2", 2, "Edit", "file2.py", "edited"),
     ])
 
@@ -121,12 +121,17 @@ def test_analyzer_initialization(analyzer):
     assert analyzer.recency_days == 30
 
 
-def test_default_behaviors_filter():
-    """Test that default behaviors are defined."""
-    assert ("Read",) in DEFAULT_BEHAVIORS
-    assert ("Read", "Edit") in DEFAULT_BEHAVIORS
-    assert ("Glob", "Read") in DEFAULT_BEHAVIORS
-    assert ("Read", "Grep", "Edit") not in DEFAULT_BEHAVIORS  # This is interesting
+def test_basic_tools_filter():
+    """Test that basic tools set is defined and comprehensive."""
+    assert "Read" in BASIC_TOOLS
+    assert "Edit" in BASIC_TOOLS
+    assert "Bash" in BASIC_TOOLS
+    assert "Glob" in BASIC_TOOLS
+    assert "Grep" in BASIC_TOOLS
+    # Non-basic tools should NOT be in the set
+    assert "Agent" not in BASIC_TOOLS
+    assert "WebFetch" not in BASIC_TOOLS
+    assert "NotebookEdit" not in BASIC_TOOLS
 
 
 def test_extract_sequences(populated_db):
@@ -146,9 +151,9 @@ def test_extract_sequences(populated_db):
     # Check that sequences have correct length
     assert all(len(seq.tools) == 3 for seq in sequences)
 
-    # Check that default behaviors are filtered out
+    # Check that basic-tool-only sequences are filtered out
     for seq in sequences:
-        assert seq.tools not in DEFAULT_BEHAVIORS
+        assert not all(t in BASIC_TOOLS for t in seq.tools)
 
 
 def test_extract_error_recoveries(populated_db):
@@ -229,9 +234,10 @@ def test_build_error_recovery_patterns(populated_db):
     # Check pattern structure
     for pattern in patterns:
         assert pattern.pattern_type == PatternType.ERROR_RECOVERY
-        assert "Error recovery:" in pattern.description
+        assert "recovery" in pattern.description.lower()
         assert pattern.metadata.get("success_rate") is not None
         assert 0.0 <= pattern.metadata["success_rate"] <= 1.0
+        assert "error_type" in pattern.metadata
 
 
 def test_analyze_full_pipeline(populated_db):
