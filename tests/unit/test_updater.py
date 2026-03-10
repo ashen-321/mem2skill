@@ -249,6 +249,221 @@ class TestJaccardSimilarity:
         assert SkillUpdater._jaccard_similarity([], []) == 0.0
 
 
+class TestClusterProposals:
+    def test_two_skills_single_cluster(self):
+        proposals = [
+            {"skill_a_id": "s1", "skill_b_id": "s2", "similarity": 0.9},
+        ]
+        clusters = SkillUpdater._cluster_proposals(proposals)
+        assert len(clusters) == 1
+        assert clusters[0] == {"s1", "s2"}
+
+    def test_chain_forms_single_cluster(self):
+        proposals = [
+            {"skill_a_id": "s1", "skill_b_id": "s2", "similarity": 0.9},
+            {"skill_a_id": "s2", "skill_b_id": "s3", "similarity": 0.85},
+            {"skill_a_id": "s3", "skill_b_id": "s4", "similarity": 0.8},
+        ]
+        clusters = SkillUpdater._cluster_proposals(proposals)
+        assert len(clusters) == 1
+        assert clusters[0] == {"s1", "s2", "s3", "s4"}
+
+    def test_disjoint_clusters(self):
+        proposals = [
+            {"skill_a_id": "s1", "skill_b_id": "s2", "similarity": 0.9},
+            {"skill_a_id": "s3", "skill_b_id": "s4", "similarity": 0.9},
+        ]
+        clusters = SkillUpdater._cluster_proposals(proposals)
+        assert len(clusters) == 2
+        ids = [c for c in clusters]
+        assert {"s1", "s2"} in ids
+        assert {"s3", "s4"} in ids
+
+    def test_empty_proposals(self):
+        clusters = SkillUpdater._cluster_proposals([])
+        assert clusters == []
+
+
+class TestGenerateMergedName:
+    def test_distinctive_tools(self):
+        name = SkillUpdater._generate_merged_name(
+            {"Agent", "WebFetch", "Read", "Edit"},
+            {"skill_name": "some-workflow"},
+        )
+        assert "agent" in name
+        assert "webfetch" in name
+        assert name.endswith("-workflow")
+
+    def test_basic_tools_only(self):
+        name = SkillUpdater._generate_merged_name(
+            {"Read", "Grep", "Edit", "Bash"},
+            {"skill_name": "read-grep-edit"},
+        )
+        # Should use capability abstraction
+        assert "discovery" in name or "editing" in name or "execution" in name
+
+    def test_error_recovery_suffix(self):
+        # With fewer tools so name stays under 30 chars
+        name = SkillUpdater._generate_merged_name(
+            {"Read", "Edit"},
+            {"skill_name": "bash-error-recovery"},
+        )
+        assert name.endswith("-recovery")
+
+    def test_truncation(self):
+        name = SkillUpdater._generate_merged_name(
+            {"Agent", "WebFetch", "NotebookEdit", "Read", "Edit"},
+            {"skill_name": "big-workflow"},
+        )
+        assert len(name) <= 30
+
+    def test_empty_tools(self):
+        name = SkillUpdater._generate_merged_name(set(), {"skill_name": "x"})
+        assert name == "merged-skill"
+
+
+class TestExecuteMerges:
+    def test_merges_two_skills(self, updater, db_conn):
+        now = datetime.now(timezone.utc).isoformat()
+        _insert_pattern(db_conn, "p-m1", tool_sequence="Read|Grep|Edit")
+        _insert_pattern(db_conn, "p-m2", tool_sequence="Read|Grep|Edit|Write")
+        _insert_active_skill(db_conn, "s-m1", "skill-merge-a", pattern_id="p-m1",
+                            score=0.6, promoted_at=now)
+        _insert_active_skill(db_conn, "s-m2", "skill-merge-b", pattern_id="p-m2",
+                            score=0.4, promoted_at=now)
+        # Insert a pending merge proposal
+        db_conn.execute(
+            "INSERT INTO skill_merge_proposals (skill_a_id, skill_b_id, similarity) VALUES (?, ?, ?)",
+            ("s-m1", "s-m2", 0.9),
+        )
+        db_conn.commit()
+
+        updater.auto_merge = True
+        stats = updater.update()
+        assert stats["merged"] >= 1
+
+        # Lower-scoring skill should be retired
+        row = db_conn.execute("SELECT state FROM skills WHERE skill_id = 's-m2'").fetchone()
+        assert row[0] == "retired"
+
+        # Survivor should still be active with updated name
+        row = db_conn.execute("SELECT state, skill_name FROM skills WHERE skill_id = 's-m1'").fetchone()
+        assert row[0] == "active"
+
+        # Proposal should be resolved
+        prop = db_conn.execute(
+            "SELECT status FROM skill_merge_proposals WHERE skill_a_id = 's-m1'"
+        ).fetchone()
+        assert prop[0] == "merged"
+
+    def test_pinned_skill_survives(self, updater, db_conn):
+        now = datetime.now(timezone.utc).isoformat()
+        _insert_pattern(db_conn, "p-pin1", tool_sequence="Read|Edit")
+        _insert_pattern(db_conn, "p-pin2", tool_sequence="Read|Edit")
+        # Higher score but not pinned
+        _insert_active_skill(db_conn, "s-pin1", "skill-high", pattern_id="p-pin1",
+                            score=0.9, promoted_at=now)
+        # Lower score but pinned
+        _insert_active_skill(db_conn, "s-pin2", "skill-pinned", pattern_id="p-pin2",
+                            score=0.3, pinned=1, promoted_at=now)
+        db_conn.execute(
+            "INSERT INTO skill_merge_proposals (skill_a_id, skill_b_id, similarity) VALUES (?, ?, ?)",
+            ("s-pin1", "s-pin2", 1.0),
+        )
+        db_conn.commit()
+
+        updater.auto_merge = True
+        stats = updater.update()
+        assert stats["merged"] >= 1
+
+        # Pinned skill should survive (pinned takes priority in sort)
+        row = db_conn.execute("SELECT state FROM skills WHERE skill_id = 's-pin2'").fetchone()
+        assert row[0] == "active"
+        row = db_conn.execute("SELECT state FROM skills WHERE skill_id = 's-pin1'").fetchone()
+        assert row[0] == "retired"
+
+    def test_no_merge_when_disabled(self, updater, db_conn):
+        now = datetime.now(timezone.utc).isoformat()
+        _insert_pattern(db_conn, "p-no1", tool_sequence="Read|Edit")
+        _insert_pattern(db_conn, "p-no2", tool_sequence="Read|Edit")
+        _insert_active_skill(db_conn, "s-no1", "skill-no1", pattern_id="p-no1",
+                            score=0.5, promoted_at=now)
+        _insert_active_skill(db_conn, "s-no2", "skill-no2", pattern_id="p-no2",
+                            score=0.5, promoted_at=now)
+        db_conn.execute(
+            "INSERT INTO skill_merge_proposals (skill_a_id, skill_b_id, similarity) VALUES (?, ?, ?)",
+            ("s-no1", "s-no2", 1.0),
+        )
+        db_conn.commit()
+
+        updater.auto_merge = False
+        stats = updater.update()
+        assert stats["merged"] == 0
+
+        # Both should still be active
+        for sid in ("s-no1", "s-no2"):
+            row = db_conn.execute("SELECT state FROM skills WHERE skill_id = ?", (sid,)).fetchone()
+            assert row[0] == "active"
+
+    def test_cluster_merge_three_skills(self, updater, db_conn):
+        now = datetime.now(timezone.utc).isoformat()
+        for i in range(3):
+            _insert_pattern(db_conn, f"p-c{i}", tool_sequence="Read|Edit|Bash")
+            _insert_active_skill(db_conn, f"s-c{i}", f"skill-cluster-{i}",
+                                pattern_id=f"p-c{i}", score=0.3 + 0.2 * i,
+                                promoted_at=now)
+        # Chain proposals: s-c0 <-> s-c1 <-> s-c2
+        db_conn.execute(
+            "INSERT INTO skill_merge_proposals (skill_a_id, skill_b_id, similarity) VALUES (?, ?, ?)",
+            ("s-c0", "s-c1", 0.95),
+        )
+        db_conn.execute(
+            "INSERT INTO skill_merge_proposals (skill_a_id, skill_b_id, similarity) VALUES (?, ?, ?)",
+            ("s-c1", "s-c2", 0.90),
+        )
+        db_conn.commit()
+
+        updater.auto_merge = True
+        stats = updater.update()
+        assert stats["merged"] == 2  # 2 skills retired
+
+        # Highest scorer (s-c2, score=0.7) should survive
+        row = db_conn.execute("SELECT state FROM skills WHERE skill_id = 's-c2'").fetchone()
+        assert row[0] == "active"
+        for sid in ("s-c0", "s-c1"):
+            row = db_conn.execute("SELECT state FROM skills WHERE skill_id = ?", (sid,)).fetchone()
+            assert row[0] == "retired"
+
+    def test_transition_logged_for_merge(self, updater, db_conn):
+        now = datetime.now(timezone.utc).isoformat()
+        _insert_pattern(db_conn, "p-tl1", tool_sequence="Read|Edit")
+        _insert_pattern(db_conn, "p-tl2", tool_sequence="Read|Edit")
+        _insert_active_skill(db_conn, "s-tl1", "skill-tl1", pattern_id="p-tl1",
+                            score=0.7, promoted_at=now)
+        _insert_active_skill(db_conn, "s-tl2", "skill-tl2", pattern_id="p-tl2",
+                            score=0.3, promoted_at=now)
+        db_conn.execute(
+            "INSERT INTO skill_merge_proposals (skill_a_id, skill_b_id, similarity) VALUES (?, ?, ?)",
+            ("s-tl1", "s-tl2", 1.0),
+        )
+        db_conn.commit()
+
+        updater.auto_merge = True
+        updater.update()
+
+        # Check transition for retired skill
+        rows = db_conn.execute(
+            "SELECT reason FROM skill_transitions WHERE skill_id = 's-tl2' AND to_state = 'retired'"
+        ).fetchall()
+        assert any("merged into" in r[0] for r in rows)
+
+        # Check transition for survivor
+        rows = db_conn.execute(
+            "SELECT reason FROM skill_transitions WHERE skill_id = 's-tl1'"
+        ).fetchall()
+        assert any("merge survivor" in r[0] for r in rows)
+
+
 class TestRetireSkill:
     def test_retire_by_name(self, updater, db_conn, test_config):
         skills_dir = test_config.get("paths.claude_skills")

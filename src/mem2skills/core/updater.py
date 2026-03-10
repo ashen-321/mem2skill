@@ -11,12 +11,15 @@ Manages the full lifecycle of skills after synthesis:
 """
 
 import hashlib
+import json
 import logging
+import re
 import shutil
 import sqlite3
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from mem2skills.config import Config
 
@@ -42,6 +45,8 @@ class SkillUpdater:
         self.merge_threshold = config.get("lifecycle.merge_similarity_threshold", 0.8)
         self.max_active = config.get("synthesis.max_active_skills", 20)
         self.max_description_chars = config.get("synthesis.max_description_chars", 16000)
+        self.auto_merge = config.get("lifecycle.auto_merge", True)
+        self.staging_dir = Path(config.get("paths.staging", "~/.claude/mem2skills/staging")).expanduser()
 
     def update(self) -> Dict[str, Any]:
         """Run full lifecycle update. Returns stats dict."""
@@ -52,6 +57,7 @@ class SkillUpdater:
             "auto_retired": 0,
             "evicted": 0,
             "merge_proposals": 0,
+            "merged": 0,
             "budget_warning": False,
             "regeneration_needed": 0,
         }
@@ -66,6 +72,8 @@ class SkillUpdater:
             stats["auto_retired"] = self._auto_retire(conn)
             stats["evicted"] = self._enforce_max_skills(conn)
             stats["merge_proposals"] = self._detect_merges(conn)
+            if self.auto_merge:
+                stats["merged"] = self._execute_merges(conn)
             stats["budget_warning"] = self._check_context_budget(conn)
             conn.commit()
 
@@ -369,6 +377,194 @@ class SkillUpdater:
                             skills_seqs[i][1], skills_seqs[j][1], sim,
                         )
         return count
+
+    def _execute_merges(self, conn: sqlite3.Connection) -> int:
+        """Execute pending merge proposals: cluster similar skills, keep
+        the highest-scoring survivor, retire the rest, and rename the
+        survivor to reflect the combined capabilities."""
+        # 1. Load all pending proposals
+        proposals = conn.execute(
+            """
+            SELECT proposal_id, skill_a_id, skill_b_id, similarity
+            FROM skill_merge_proposals WHERE status = 'pending'
+            """
+        ).fetchall()
+        if not proposals:
+            return 0
+
+        # 2. Build connected clusters via union-find
+        clusters = self._cluster_proposals(proposals)
+
+        now = datetime.now(timezone.utc).isoformat()
+        merged_count = 0
+
+        for cluster_ids in clusters:
+            if len(cluster_ids) < 2:
+                continue
+
+            # 3. Load skill details for the cluster
+            placeholders = ",".join("?" for _ in cluster_ids)
+            rows = conn.execute(
+                f"""
+                SELECT skill_id, skill_name, score, state, tier, pinned,
+                       install_path, pattern_id, description, allowed_tools
+                FROM skills WHERE skill_id IN ({placeholders})
+                """,
+                list(cluster_ids),
+            ).fetchall()
+            if len(rows) < 2:
+                continue
+
+            # 4. Pick survivor: highest score, prefer pinned, prefer active
+            rows_sorted = sorted(
+                rows,
+                key=lambda r: (r["pinned"], r["state"] == "active", r["score"]),
+                reverse=True,
+            )
+            survivor = rows_sorted[0]
+            retired = rows_sorted[1:]
+
+            # 5. Compute merged name from union of all tool sequences
+            all_tools: Set[str] = set()
+            for row in rows:
+                pattern = conn.execute(
+                    "SELECT tool_sequence FROM patterns WHERE pattern_id = ?",
+                    (row["pattern_id"],),
+                ).fetchone()
+                if pattern and pattern["tool_sequence"]:
+                    all_tools.update(pattern["tool_sequence"].split("|"))
+            merged_name = self._generate_merged_name(all_tools, survivor)
+
+            # 6. Update survivor with merged name and boosted score
+            max_score = max(r["score"] for r in rows)
+            avg_freq = sum(1 for _ in rows)  # count of merged skills
+            new_desc = f"Merged skill ({avg_freq} patterns): {', '.join(sorted(all_tools))}"
+            conn.execute(
+                """
+                UPDATE skills SET skill_name = ?, description = ?, score = ?
+                WHERE skill_id = ?
+                """,
+                (merged_name, new_desc, min(1.0, max_score * 1.05), survivor["skill_id"]),
+            )
+
+            # 7. Retire the others
+            for row in retired:
+                if row["install_path"]:
+                    src = Path(row["install_path"])
+                    if src.exists():
+                        dest = self.archive_dir / row["skill_name"]
+                        dest.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(src), str(dest / "SKILL.md"))
+                        if src.parent.exists() and not any(src.parent.iterdir()):
+                            src.parent.rmdir()
+                self._log_transition(
+                    conn, row["skill_id"], row["state"], "retired",
+                    row["tier"], row["tier"],
+                    f"merged into '{merged_name}'",
+                )
+                conn.execute(
+                    "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
+                    (now, row["skill_id"]),
+                )
+                merged_count += 1
+
+            self._log_transition(
+                conn, survivor["skill_id"], survivor["state"], survivor["state"],
+                survivor["tier"], survivor["tier"],
+                f"merge survivor: absorbed {len(retired)} skills as '{merged_name}'",
+            )
+
+            # 8. Resolve proposals for this cluster
+            for proposal in proposals:
+                if proposal["skill_a_id"] in cluster_ids and proposal["skill_b_id"] in cluster_ids:
+                    conn.execute(
+                        """
+                        UPDATE skill_merge_proposals
+                        SET status = 'merged', resolved_at = ?, merged_skill_id = ?
+                        WHERE proposal_id = ?
+                        """,
+                        (now, survivor["skill_id"], proposal["proposal_id"]),
+                    )
+
+            logger.info(
+                "Merged %d skills into '%s' (survivor: %s, score=%.2f)",
+                len(retired), merged_name, survivor["skill_name"],
+                min(1.0, max_score * 1.05),
+            )
+
+        return merged_count
+
+    @staticmethod
+    def _cluster_proposals(proposals) -> List[Set[str]]:
+        """Group merge proposals into connected clusters using union-find."""
+        parent: Dict[str, str] = {}
+
+        def find(x: str) -> str:
+            while parent.get(x, x) != x:
+                parent[x] = parent.get(parent[x], parent[x])
+                x = parent[x]
+            return x
+
+        def union(a: str, b: str) -> None:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[ra] = rb
+
+        for p in proposals:
+            union(p["skill_a_id"], p["skill_b_id"])
+
+        groups: Dict[str, Set[str]] = defaultdict(set)
+        all_ids = set()
+        for p in proposals:
+            all_ids.add(p["skill_a_id"])
+            all_ids.add(p["skill_b_id"])
+        for sid in all_ids:
+            groups[find(sid)].add(sid)
+
+        return list(groups.values())
+
+    @staticmethod
+    def _generate_merged_name(all_tools: Set[str], survivor) -> str:
+        """Generate a name for the merged skill reflecting combined capabilities."""
+        from mem2skills.core.analyzer import BASIC_TOOLS
+
+        distinctive = sorted(t.lower() for t in all_tools if t not in BASIC_TOOLS)
+        basic_used = sorted(t.lower() for t in all_tools if t in BASIC_TOOLS)
+
+        if distinctive:
+            # Name by distinctive tools: "agent-webfetch-workflow"
+            name = "-".join(distinctive[:3]) + "-workflow"
+        elif len(basic_used) >= 3:
+            # All basic tools — abstract by capability
+            capabilities = set()
+            if {"read", "grep", "glob"} & set(basic_used):
+                capabilities.add("discovery")
+            if {"edit", "write"} & set(basic_used):
+                capabilities.add("editing")
+            if "bash" in basic_used:
+                capabilities.add("execution")
+            if {"taskcreate", "taskupdate", "taskget"} & set(basic_used):
+                capabilities.add("orchestration")
+            if capabilities:
+                name = "-".join(sorted(capabilities)) + "-recovery"
+            else:
+                name = "-".join(basic_used[:3]) + "-combined"
+        else:
+            name = "-".join(basic_used[:3]) + "-combined" if basic_used else "merged-skill"
+
+        # Determine if this is error recovery based on survivor name
+        survivor_name = survivor["skill_name"] if survivor else ""
+        if "error" in survivor_name or "recovery" in survivor_name:
+            if not name.endswith("-recovery"):
+                name = name.replace("-workflow", "-recovery").replace("-combined", "-recovery")
+
+        # Sanitize
+        name = re.sub(r'[^a-z0-9-]', '-', name)
+        name = re.sub(r'-+', '-', name).strip('-')
+        if len(name) > 30:
+            name = name[:30].rsplit("-", 1)[0]
+
+        return name or "merged-skill"
 
     def _check_context_budget(self, conn: sqlite3.Connection) -> bool:
         """Warn if total skill descriptions exceed context budget.

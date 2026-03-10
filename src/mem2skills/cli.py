@@ -348,6 +348,8 @@ def update(ctx: click.Context) -> None:
     click.echo(f"  Auto-retired: {stats['auto_retired']}")
     click.echo(f"  Evicted (over limit): {stats['evicted']}")
     click.echo(f"  Merge proposals: {stats['merge_proposals']}")
+    if stats.get("merged", 0):
+        click.echo(f"  Skills merged: {stats['merged']}")
     if stats["budget_warning"]:
         click.echo("  WARNING: Context budget exceeded! Consider retiring some skills.")
 
