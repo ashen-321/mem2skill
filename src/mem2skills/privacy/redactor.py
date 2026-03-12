@@ -7,13 +7,11 @@ import hashlib
 import math
 import re
 from collections import Counter
-from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict
 
 from .patterns import (
     SECRET_PATTERNS,
     extract_username_from_path,
-    is_potential_secret,
     is_secret_file,
 )
 
@@ -118,12 +116,14 @@ class Redactor:
                 # If not JSON, try to find file_path in string
                 pass
 
-            # Redact secrets in input params
-            redacted_input = self.redact(input_params)
+            # Anonymize paths first (before redaction destroys username patterns).
+            # Check for home-directory patterns rather than specific JSON keys,
+            # so paths in "command" and other fields are also anonymized.
+            if "/home/" in input_params or "/Users/" in input_params or "C:\\Users\\" in input_params:
+                redacted_input = self.anonymize_path(input_params)
 
-            # Anonymize paths in input params
-            if "file_path" in input_params or "path" in input_params:
-                redacted_input = self.anonymize_path(redacted_input)
+            # Then redact secrets
+            redacted_input = self.redact(redacted_input)
 
         # Redact secrets in output
         if output:
@@ -131,7 +131,10 @@ class Redactor:
             if tool_name in ("Read", "Write") and file_path and is_secret_file(file_path):
                 redacted_output = "[REDACTED - Secret file content]"
             else:
-                redacted_output = self.redact(output)
+                # Anonymize paths in output (e.g., Glob/Bash results with usernames)
+                anonymized = self.anonymize_path(output)
+                redacted_output = anonymized if anonymized is not None else output
+                redacted_output = self.redact(redacted_output)
 
         return redacted_input, redacted_output
 
@@ -144,8 +147,9 @@ class Redactor:
         Returns:
             Text with high-entropy strings redacted
         """
-        # Find potential tokens (alphanumeric strings of 40+ chars, per design §4.1.3)
-        token_pattern = re.compile(r"\b[a-zA-Z0-9_\-]{40,}\b")
+        # Find potential tokens (alphanumeric strings of 32+ chars).
+        # 32 catches most API keys/tokens while avoiding common function/variable names.
+        token_pattern = re.compile(r"\b[a-zA-Z0-9_\-]{32,}\b")
 
         def replace_if_high_entropy(match: re.Match) -> str:
             token = match.group(0)

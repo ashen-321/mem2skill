@@ -97,6 +97,9 @@ class MemoryDiscovery:
             content = section.strip()
             if not content or len(content) < 10:
                 continue
+            # Restore the ## prefix stripped by re.split for non-first sections
+            if i > 0:
+                content = f"## {content}"
 
             entry_type = self._classify_entry(content)
             entries.append((entry_type, content))
@@ -115,15 +118,16 @@ class MemoryDiscovery:
         pref_score = len(words & _PREFERENCE_KEYWORDS)
         pattern_score = len(words & _PATTERN_KEYWORDS)
 
-        scores = {
-            "rule": rule_score,
-            "preference": pref_score,
-            "pattern": pattern_score,
-        }
-        best = max(scores, key=scores.get)
-        if scores[best] == 0:
+        # Priority order for tie-breaking: rule > pattern > preference
+        ranked = [
+            (rule_score, "rule"),
+            (pattern_score, "pattern"),
+            (pref_score, "preference"),
+        ]
+        best_score, best_type = max(ranked, key=lambda x: x[0])
+        if best_score == 0:
             return "reference"
-        return best
+        return best_type
 
     def _deduplicate_and_store(
         self,
@@ -138,7 +142,7 @@ class MemoryDiscovery:
 
         Returns 'new', 'updated', or 'duplicate'.
         """
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
         existing = self.db_conn.execute(
             "SELECT entry_id FROM memory_entries WHERE content_hash = ?",
@@ -192,7 +196,7 @@ class MemoryDiscovery:
             groups[key].append((entry_id, project_name, content))
 
         count = 0
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
         for (entry_type, content_hash), entries in groups.items():
             entry_count = len(entries)
@@ -207,7 +211,8 @@ class MemoryDiscovery:
             freq_score = min(1.0, entry_count / (2 * 2))
             cross_project = min(1.0, math.log2(project_count + 1) / math.log2(6))
             raw_score = 0.3 * freq_score + 0.4 * 1.0 + 0.2 * cross_project + 0.1 * 1.0
-            score = 1.2 * raw_score
+            # 1.2x boost for memory-derived patterns (curated knowledge), capped at 1.0
+            score = min(1.0, 1.2 * raw_score)
 
             # Map entry_type to pattern_type
             pattern_type_map = {
@@ -222,31 +227,45 @@ class MemoryDiscovery:
             description = entries[0][2]
             entry_ids = [eid for eid, _, _ in entries]
             pattern_id = str(uuid.uuid4())
+            # Generate a signature for dedup (based on content hash + entry_type)
+            signature = hashlib.sha256(f"{entry_type}:{content_hash}".encode()).hexdigest()[:32]
 
-            self.db_conn.execute(
-                """
-                INSERT INTO patterns
-                    (pattern_id, pattern_type, description, frequency, score,
-                     source_type, status, first_seen, last_seen, memory_entry_ids)
-                VALUES (?, ?, ?, ?, ?, 'memory', 'candidate', ?, ?, ?)
-                """,
-                (
-                    pattern_id, pattern_type, description, entry_count, score,
-                    now, now, json.dumps(entry_ids),
-                ),
-            )
+            # Check if this signature already exists
+            existing = self.db_conn.execute(
+                "SELECT pattern_id FROM patterns WHERE signature = ?",
+                (signature,),
+            ).fetchone()
 
-            # Update memory_entries to point to the new pattern
+            if existing:
+                # Already promoted — link entries to the existing pattern
+                actual_pattern_id = existing[0]
+            else:
+                self.db_conn.execute(
+                    """
+                    INSERT INTO patterns
+                        (pattern_id, pattern_type, description, frequency, score,
+                         signature, tool_sequence, source_type, status,
+                         first_seen, last_seen, memory_entry_ids)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'memory', 'candidate', ?, ?, ?)
+                    """,
+                    (
+                        pattern_id, pattern_type, description, entry_count, score,
+                        signature, None,  # no tool_sequence for memory patterns
+                        now, now, json.dumps(entry_ids),
+                    ),
+                )
+                actual_pattern_id = pattern_id
+                count += 1
+
+            # Update memory_entries to point to the pattern
             for entry_id, _, _ in entries:
                 self.db_conn.execute(
                     "UPDATE memory_entries SET promoted_to_pattern_id = ? WHERE entry_id = ?",
-                    (pattern_id, entry_id),
+                    (actual_pattern_id, entry_id),
                 )
-
-            count += 1
             logger.info(
                 "Promoted memory entry_type='%s' to pattern %s (count=%d, projects=%d, score=%.2f)",
-                entry_type, pattern_id, entry_count, project_count, score,
+                entry_type, actual_pattern_id, entry_count, project_count, score,
             )
 
         self.db_conn.commit()

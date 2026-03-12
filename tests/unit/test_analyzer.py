@@ -2,12 +2,12 @@
 
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 
 from mem2skills.core.analyzer import (
     BASIC_TOOLS,
+    TRIVIAL_COMMANDS,
     ErrorRecovery,
     PatternAnalyzer,
     ToolSequence,
@@ -340,22 +340,21 @@ def test_composite_scoring_components(populated_db):
 
 def test_recency_decay():
     """Test recency decay calculation."""
-    import math
 
     recency_days = 30
     now = datetime.now(timezone.utc)
 
-    # Recent: 1 day old
+    # Recent: 1 day old — half-life decay (matches analyzer.py line 344)
     recent = now - timedelta(days=1)
     delta_days = (now - recent).days
-    recency_score = math.exp(-delta_days / recency_days)
+    recency_score = 0.5 ** (delta_days / recency_days)
     assert recency_score > 0.95  # Should be close to 1.0
 
     # Old: 60 days old
     old = now - timedelta(days=60)
     delta_days = (now - old).days
-    recency_score = math.exp(-delta_days / recency_days)
-    assert recency_score < 0.2  # Should decay significantly
+    recency_score = 0.5 ** (delta_days / recency_days)
+    assert recency_score < 0.3  # Should decay significantly (0.5^2 = 0.25)
 
 
 def test_cross_project_scoring(populated_db):
@@ -385,3 +384,200 @@ def test_empty_database(temp_dir):
 
     # Should return empty list, not crash
     assert patterns == []
+
+
+def _create_db_with_file_associations(temp_dir, num_sessions=2):
+    """Helper to create a DB with Edit tool uses containing file_path in input_params."""
+    import json as _json
+
+    db_path = temp_dir / "test_file_assoc.db"
+    conn = init_database(db_path)
+
+    now = datetime.now(timezone.utc)
+
+    for i in range(num_sessions):
+        session_id = f"file_session_{i}"
+        timestamp = (now - timedelta(days=i)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, "proj_a", f"/path/{session_id}.jsonl", timestamp),
+        )
+        msg_id = 1000 + i
+        conn.execute(
+            "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (msg_id, session_id, "assistant", "msg", timestamp),
+        )
+
+        # Two Edit tool uses per session for the same pair of files
+        conn.execute(
+            "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (f"fa_{i}_1", session_id, msg_id, "Edit", _json.dumps({"file_path": "/src/foo.py"}), "ok", timestamp),
+        )
+        conn.execute(
+            "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (f"fa_{i}_2", session_id, msg_id, "Edit", _json.dumps({"file_path": "/src/bar.py"}), "ok", timestamp),
+        )
+
+    conn.commit()
+    conn.close()
+    return db_path
+
+
+def test_file_association_patterns(temp_dir):
+    """Test that file pairs co-occurring in 2+ sessions produce file_association patterns."""
+    db_path = _create_db_with_file_associations(temp_dir, num_sessions=2)
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    fa_patterns = [p for p in patterns if p.pattern_type == PatternType.FILE_ASSOCIATION]
+    assert len(fa_patterns) >= 1
+
+    p = fa_patterns[0]
+    assert p.frequency >= 2
+    assert "file_a" in p.metadata
+    assert "file_b" in p.metadata
+    assert "/src/bar.py" in p.description
+    assert "/src/foo.py" in p.description
+    assert 0.0 <= p.score <= 1.0
+    assert "recency" in p.metadata
+    assert "cross_project" in p.metadata
+
+
+def test_file_association_below_threshold(temp_dir):
+    """Test that file pairs appearing only once don't create patterns (min_frequency=2)."""
+    db_path = _create_db_with_file_associations(temp_dir, num_sessions=1)
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    fa_patterns = [p for p in patterns if p.pattern_type == PatternType.FILE_ASSOCIATION]
+    assert len(fa_patterns) == 0
+
+
+def test_command_patterns(temp_dir):
+    """Test that recurring Bash commands produce command patterns."""
+    import json as _json
+
+    db_path = temp_dir / "test_cmd.db"
+    conn = init_database(db_path)
+
+    now = datetime.now(timezone.utc)
+
+    for i in range(3):
+        session_id = f"cmd_session_{i}"
+        timestamp = (now - timedelta(days=i)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, "proj_b", f"/path/{session_id}.jsonl", timestamp),
+        )
+        msg_id = 2000 + i
+        conn.execute(
+            "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (msg_id, session_id, "assistant", "msg", timestamp),
+        )
+        # Same Bash command in each session
+        conn.execute(
+            "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (f"cmd_{i}", session_id, msg_id, "Bash", _json.dumps({"command": "pytest tests/ -xvs"}), "ok", timestamp),
+        )
+
+    conn.commit()
+    conn.close()
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    cmd_patterns = [p for p in patterns if p.pattern_type == PatternType.COMMAND_PATTERN]
+    assert len(cmd_patterns) >= 1
+
+    p = cmd_patterns[0]
+    assert p.frequency >= 2
+    assert "command" in p.metadata
+    assert p.metadata["command"] == "pytest"
+    assert "Command pattern" in p.description
+    assert 0.0 <= p.score <= 1.0
+    assert "recency" in p.metadata
+    assert "cross_project" in p.metadata
+
+
+def test_trivial_commands_filtered(temp_dir):
+    """Test that trivial shell commands (ls, cat, grep, etc.) are filtered out."""
+    import json as _json
+
+    db_path = temp_dir / "test_trivial_cmd.db"
+    conn = init_database(db_path)
+
+    now = datetime.now(timezone.utc)
+
+    trivial_cmds = ["ls -la", "cat foo.py", "grep -r pattern .", "find . -name '*.py'", "mkdir -p src"]
+
+    for i in range(3):
+        session_id = f"trivial_session_{i}"
+        timestamp = (now - timedelta(days=i)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, "proj_t", f"/path/{session_id}.jsonl", timestamp),
+        )
+        msg_id = 5000 + i
+        conn.execute(
+            "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (msg_id, session_id, "assistant", "msg", timestamp),
+        )
+        for j, cmd in enumerate(trivial_cmds):
+            conn.execute(
+                "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"triv_{i}_{j}", session_id, msg_id, "Bash", _json.dumps({"command": cmd}), "ok", timestamp),
+            )
+
+    conn.commit()
+    conn.close()
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    cmd_patterns = [p for p in patterns if p.pattern_type == PatternType.COMMAND_PATTERN]
+    # None of the trivial commands should produce patterns
+    for p in cmd_patterns:
+        base_cmd = p.metadata["command"].split()[0]
+        assert base_cmd not in TRIVIAL_COMMANDS, f"Trivial command '{p.metadata['command']}' should be filtered"
+
+
+def test_preference_signal_patterns(temp_dir):
+    """Test that user preference signals produce preference_signal patterns."""
+    db_path = temp_dir / "test_pref.db"
+    conn = init_database(db_path)
+
+    now = datetime.now(timezone.utc)
+
+    for i in range(3):
+        session_id = f"pref_session_{i}"
+        timestamp = (now - timedelta(days=i)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, "proj_c", f"/path/{session_id}.jsonl", timestamp),
+        )
+        msg_id = 3000 + i
+        # User message containing preference signal matching the regex
+        conn.execute(
+            "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (msg_id, session_id, "user", "always use black for formatting", timestamp),
+        )
+
+    conn.commit()
+    conn.close()
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    pref_patterns = [p for p in patterns if p.pattern_type == PatternType.PREFERENCE_SIGNAL]
+    assert len(pref_patterns) >= 1
+
+    p = pref_patterns[0]
+    assert p.frequency >= 2
+    assert "signal" in p.metadata
+    assert "always use black for formatting" in p.metadata["signal"]
+    assert "Preference signal" in p.description
+    assert 0.0 <= p.score <= 1.0
+    assert "recency" in p.metadata
+    assert "cross_project" in p.metadata

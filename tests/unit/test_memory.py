@@ -1,12 +1,8 @@
 """Tests for the MemoryDiscovery pipeline."""
 
-import sqlite3
-from pathlib import Path
-
 import pytest
 
 from mem2skills.core.memory import MemoryDiscovery
-from mem2skills.db import init_database
 
 
 @pytest.fixture

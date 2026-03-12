@@ -1,14 +1,11 @@
 """Tests for the SkillUpdater lifecycle engine."""
 
 import hashlib
-import sqlite3
 from datetime import datetime, timezone, timedelta
-from pathlib import Path
 
 import pytest
 
 from mem2skills.core.updater import SkillUpdater
-from mem2skills.db import init_database
 
 
 @pytest.fixture
@@ -59,7 +56,7 @@ class TestDecayTiers:
         now = datetime.now(timezone.utc)
         _insert_active_skill(db_conn, "s1", "skill-fresh", tier="fresh",
                             promoted_at=now.isoformat())
-        stats = updater.update()
+        updater.update()
         row = db_conn.execute("SELECT tier FROM skills WHERE skill_id = 's1'").fetchone()
         assert row[0] == "fresh"
 

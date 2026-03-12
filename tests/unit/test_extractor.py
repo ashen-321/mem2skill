@@ -1,7 +1,6 @@
 """Unit tests for session extractor."""
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -87,8 +86,7 @@ class TestSessionExtractor:
         extractor = SessionExtractor(db_conn=db_conn, incremental=True)
 
         # First extraction
-        stats1 = extractor.extract_from_directory(projects_dir)
-        messages_count_1 = stats1["messages_extracted"]
+        extractor.extract_from_directory(projects_dir)
 
         # Append more entries
         dest.write_text("\n".join(lines))

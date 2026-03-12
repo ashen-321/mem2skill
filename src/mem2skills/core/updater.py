@@ -11,7 +11,6 @@ Manages the full lifecycle of skills after synthesis:
 """
 
 import hashlib
-import json
 import logging
 import re
 import shutil
@@ -24,6 +23,15 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from mem2skills.config import Config
 
 logger = logging.getLogger(__name__)
+
+
+def _utcnow_iso() -> str:
+    """Return current UTC time as naive ISO string (no +00:00 suffix).
+
+    SQLite datetime() returns naive strings like '2026-03-11 00:00:00'.
+    Using the same format ensures correct comparisons in WHERE clauses.
+    """
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 class SkillUpdater:
@@ -46,6 +54,7 @@ class SkillUpdater:
         self.max_active = config.get("synthesis.max_active_skills", 20)
         self.max_description_chars = config.get("synthesis.max_description_chars", 16000)
         self.auto_merge = config.get("lifecycle.auto_merge", True)
+        self.auto_retire_score = config.get("lifecycle.auto_retire_score", 0.3)
         self.staging_dir = Path(config.get("paths.staging", "~/.claude/mem2skills/staging")).expanduser()
 
     def update(self) -> Dict[str, Any]:
@@ -95,16 +104,9 @@ class SkillUpdater:
 
             # Archive the installed file if it exists
             if row["install_path"]:
-                src = Path(row["install_path"])
-                if src.exists():
-                    dest = self.archive_dir / skill_name
-                    dest.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(src), str(dest / "SKILL.md"))
-                    # Remove the now-empty skill directory
-                    if src.parent.exists() and not any(src.parent.iterdir()):
-                        src.parent.rmdir()
+                self._archive_skill_file(row["install_path"], skill_name)
 
-            now = datetime.now(timezone.utc).isoformat()
+            now = _utcnow_iso()
             self._log_transition(
                 conn, row["skill_id"], row["state"], "retired",
                 row["tier"], row["tier"], "manual retirement",
@@ -149,7 +151,7 @@ class SkillUpdater:
         Also checks if patterns have evolved (tool_sequence changed)
         and flags skills for regeneration.
         """
-        now = datetime.now(timezone.utc).isoformat()
+        now = _utcnow_iso()
         # Find active skills whose pattern was recently seen
         cursor = conn.execute(
             """
@@ -173,12 +175,17 @@ class SkillUpdater:
                     (now, row["skill_id"]),
                 )
                 count += 1
+                continue  # just refreshed — skip evolution check
 
-            # Check if pattern has evolved
+            # Check if pattern has evolved — move back to staged for re-synthesis
             if self._check_pattern_evolved(row["tool_sequence"], row["template_content"]):
                 self._log_transition(
-                    conn, row["skill_id"], "active", "active",
-                    row["tier"], "fresh", "pattern evolved - regeneration needed",
+                    conn, row["skill_id"], "active", "staged",
+                    row["tier"], "fresh", "pattern evolved - moved to staging for regeneration",
+                )
+                conn.execute(
+                    "UPDATE skills SET state = 'staged', tier = 'fresh' WHERE skill_id = ?",
+                    (row["skill_id"],),
                 )
                 self._regeneration_count += 1
 
@@ -199,12 +206,12 @@ class SkillUpdater:
         if not pattern_tool_sequence or not template_content:
             return False
 
-        # Check if the tool sequence appears in the template
-        # Tools are stored pipe-delimited; check each tool name
+        # Check if the tool sequence appears in the template.
+        # Use word-boundary regex to avoid false positives (e.g. "Read" matching "Reading").
         tools = pattern_tool_sequence.split("|")
         for tool in tools:
             tool = tool.strip()
-            if tool and tool not in template_content:
+            if tool and not re.search(r'\b' + re.escape(tool) + r'\b', template_content):
                 return True
         return False
 
@@ -254,27 +261,22 @@ class SkillUpdater:
             SELECT skill_id, skill_name, tier, score, install_path
             FROM skills
             WHERE state = 'active' AND tier = 'stale'
-              AND score < 0.3 AND pinned = 0
-            """
+              AND score < ? AND pinned = 0
+            """,
+            (self.auto_retire_score,),
         ).fetchall()
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = _utcnow_iso()
         count = 0
         for row in rows:
             # Archive if installed
             if row["install_path"]:
-                src = Path(row["install_path"])
-                if src.exists():
-                    dest = self.archive_dir / row["skill_name"]
-                    dest.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(src), str(dest / "SKILL.md"))
-                    if src.parent.exists() and not any(src.parent.iterdir()):
-                        src.parent.rmdir()
+                self._archive_skill_file(row["install_path"], row["skill_name"])
 
             self._log_transition(
                 conn, row["skill_id"], "active", "retired",
                 row["tier"], row["tier"],
-                f"auto-retire: stale + score {row['score']:.2f} < 0.3",
+                f"auto-retire: stale + score {row['score']:.2f} < {self.auto_retire_score}",
             )
             conn.execute(
                 "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
@@ -306,17 +308,11 @@ class SkillUpdater:
             (excess,),
         ).fetchall()
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = _utcnow_iso()
         count = 0
         for row in rows:
             if row["install_path"]:
-                src = Path(row["install_path"])
-                if src.exists():
-                    dest = self.archive_dir / row["skill_name"]
-                    dest.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(src), str(dest / "SKILL.md"))
-                    if src.parent.exists() and not any(src.parent.iterdir()):
-                        src.parent.rmdir()
+                self._archive_skill_file(row["install_path"], row["skill_name"])
 
             self._log_transition(
                 conn, row["skill_id"], "active", "retired",
@@ -358,9 +354,12 @@ class SkillUpdater:
                     existing = conn.execute(
                         """
                         SELECT 1 FROM skill_merge_proposals
-                        WHERE skill_a_id = ? AND skill_b_id = ? AND status = 'pending'
+                        WHERE ((skill_a_id = ? AND skill_b_id = ?)
+                           OR  (skill_a_id = ? AND skill_b_id = ?))
+                          AND status = 'pending'
                         """,
-                        (skills_seqs[i][0], skills_seqs[j][0]),
+                        (skills_seqs[i][0], skills_seqs[j][0],
+                         skills_seqs[j][0], skills_seqs[i][0]),
                     ).fetchone()
                     if not existing:
                         conn.execute(
@@ -395,7 +394,7 @@ class SkillUpdater:
         # 2. Build connected clusters via union-find
         clusters = self._cluster_proposals(proposals)
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = _utcnow_iso()
         merged_count = 0
 
         for cluster_ids in clusters:
@@ -437,26 +436,42 @@ class SkillUpdater:
 
             # 6. Update survivor with merged name and boosted score
             max_score = max(r["score"] for r in rows)
-            avg_freq = sum(1 for _ in rows)  # count of merged skills
-            new_desc = f"Merged skill ({avg_freq} patterns): {', '.join(sorted(all_tools))}"
-            conn.execute(
-                """
-                UPDATE skills SET skill_name = ?, description = ?, score = ?
-                WHERE skill_id = ?
-                """,
-                (merged_name, new_desc, min(1.0, max_score * 1.05), survivor["skill_id"]),
-            )
+            skill_count = len(rows)
+            new_desc = f"Merged skill ({skill_count} patterns): {', '.join(sorted(all_tools))}"
+            try:
+                conn.execute(
+                    """
+                    UPDATE skills SET skill_name = ?, description = ?, score = ?
+                    WHERE skill_id = ?
+                    """,
+                    (merged_name, new_desc, min(1.0, max_score * 1.05), survivor["skill_id"]),
+                )
+            except sqlite3.IntegrityError:
+                logger.warning(
+                    "Merged skill name '%s' collides with existing skill, skipping merge",
+                    merged_name,
+                )
+                continue
+
+            # 6b. Rename the on-disk skill directory and update install_path.
+            # install_path is like skills_dir/old_name/SKILL.md
+            old_path = survivor["install_path"]
+            if old_path:
+                old_file = Path(old_path)
+                old_dir = old_file.parent  # skills_dir/old_name
+                new_dir = old_dir.parent / merged_name  # skills_dir/merged_name
+                if old_dir.exists() and not new_dir.exists():
+                    old_dir.rename(new_dir)
+                    new_install = new_dir / old_file.name  # skills_dir/merged_name/SKILL.md
+                    conn.execute(
+                        "UPDATE skills SET install_path = ? WHERE skill_id = ?",
+                        (str(new_install), survivor["skill_id"]),
+                    )
 
             # 7. Retire the others
             for row in retired:
                 if row["install_path"]:
-                    src = Path(row["install_path"])
-                    if src.exists():
-                        dest = self.archive_dir / row["skill_name"]
-                        dest.mkdir(parents=True, exist_ok=True)
-                        shutil.move(str(src), str(dest / "SKILL.md"))
-                        if src.parent.exists() and not any(src.parent.iterdir()):
-                            src.parent.rmdir()
+                    self._archive_skill_file(row["install_path"], row["skill_name"])
                 self._log_transition(
                     conn, row["skill_id"], row["state"], "retired",
                     row["tier"], row["tier"],
@@ -617,6 +632,20 @@ class SkillUpdater:
         intersection = len(set_a & set_b)
         union = len(set_a | set_b)
         return intersection / union if union > 0 else 0.0
+
+    def _archive_skill_file(self, install_path: str, skill_name: str) -> None:
+        """Archive an installed skill file. Handles missing files and move errors."""
+        src = Path(install_path)
+        if not src.exists():
+            return
+        dest = self.archive_dir / skill_name
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest / "SKILL.md"))
+            if src.parent.exists() and not any(src.parent.iterdir()):
+                src.parent.rmdir()
+        except OSError as e:
+            logger.warning("Failed to archive skill '%s': %s", skill_name, e)
 
     @staticmethod
     def _hash_file(path: Path) -> str:

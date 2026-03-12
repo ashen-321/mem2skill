@@ -10,6 +10,7 @@ Implements:
 
 import hashlib
 import json
+import logging
 import math
 import re
 import sqlite3
@@ -17,9 +18,19 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Set, Tuple
 
 from mem2skills.db.models import Pattern, PatternType
+
+logger = logging.getLogger(__name__)
+
+
+def _utc_iso(dt: datetime) -> str:
+    """Format a datetime as naive UTC ISO string (no +00:00 suffix).
+
+    Matches SQLite's datetime() format for correct string comparisons.
+    """
+    return dt.strftime("%Y-%m-%dT%H:%M:%S")
 
 
 @dataclass
@@ -58,6 +69,30 @@ BASIC_TOOLS = {
     "Read", "Edit", "Write", "Bash", "Glob", "Grep",
     "TaskUpdate", "TaskCreate", "TaskGet", "TaskList", "TaskOutput",
     "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ToolSearch",
+}
+
+# Shell commands too trivial to ever become skills.
+# These are universal commands every developer uses — zero skill value.
+TRIVIAL_COMMANDS = {
+    # File viewing/manipulation
+    "cat", "head", "tail", "less", "more", "wc", "tee", "touch",
+    # Directory navigation/listing
+    "ls", "cd", "pwd", "tree",
+    # File operations
+    "cp", "mv", "rm", "mkdir", "rmdir", "ln", "chmod", "chown",
+    # Search (the tool itself is trivial; specific patterns might not be)
+    "find", "grep", "rg", "ag", "which", "where", "whereis", "locate",
+    # Text processing basics
+    "echo", "printf", "sort", "uniq", "cut", "tr", "sed", "awk",
+    # System info
+    "whoami", "hostname", "uname", "date", "env", "export", "set",
+    # Process management
+    "ps", "kill", "top", "htop", "sleep", "wait", "jobs", "fg", "bg",
+    # Interpreters / REPLs (bare invocations)
+    "python", "python3", "node", "ruby", "perl", "sh", "bash", "zsh",
+    # Common but trivial
+    "clear", "history", "man", "type", "file", "stat", "du", "df",
+    "xargs", "true", "false", "test",
 }
 
 # Error classifiers: (compiled regex, label) — first match wins
@@ -144,49 +179,79 @@ class PatternAnalyzer:
         """Extract tool sequences from sessions."""
         sequences = []
 
+        # Query tool uses ordered chronologically (by message_id, then rowid for
+        # within-message ordering). GROUP_CONCAT doesn't respect subquery ORDER BY
+        # in SQLite, so we build sequences in Python.
         query = """
         SELECT
             s.session_id,
             s.project_name as project,
             s.created_at,
-            GROUP_CONCAT(t.tool_name, '|') as tools
+            t.tool_name
         FROM sessions s
-        JOIN (
-            SELECT * FROM tool_uses ORDER BY tool_use_id
-        ) t ON t.session_id = s.session_id
-        GROUP BY s.session_id
+        JOIN tool_uses t ON t.session_id = s.session_id
+        ORDER BY s.session_id, t.message_id, t.rowid
         """
 
         cursor = conn.execute(query)
 
+        # Group rows by session in Python (preserving row order)
+        current_session = None
+        session_tools: List[str] = []
+        session_project = ""
+        session_timestamp = ""
+
+        def _flush_session():
+            if not current_session or not session_tools:
+                return
+            try:
+                timestamp = datetime.fromisoformat(session_timestamp).replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                logger.warning("Skipping session with invalid timestamp: %s", session_timestamp)
+                return
+            self._extract_ngrams(sequences, session_tools, current_session, session_project, timestamp)
+
         for row in cursor:
-            session_id = row["session_id"]
-            project = row["project"]
-            # Parse timestamp and make timezone-aware
-            timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
-            tools = row["tools"].split("|") if row["tools"] else []
+            sid = row["session_id"]
+            if sid != current_session:
+                _flush_session()
+                current_session = sid
+                session_project = row["project"]
+                session_timestamp = row["created_at"]
+                session_tools = []
+            session_tools.append(row["tool_name"])
 
-            # Extract n-grams of length sequence_length
-            for i in range(len(tools) - self.sequence_length + 1):
-                seq = tuple(tools[i:i + self.sequence_length])
-
-                # Filter: skip homogeneous sequences (all same tool)
-                if len(set(seq)) == 1:
-                    continue
-
-                # Filter: skip sequences composed entirely of basic tools.
-                # "Read → Edit → Bash" is just coding, not a distinctive skill.
-                if all(t in BASIC_TOOLS for t in seq):
-                    continue
-
-                sequences.append(ToolSequence(
-                    tools=seq,
-                    session_id=session_id,
-                    project=project,
-                    timestamp=timestamp,
-                ))
+        _flush_session()  # last session
 
         return sequences
+
+    def _extract_ngrams(
+        self,
+        sequences: List[ToolSequence],
+        tools: List[str],
+        session_id: str,
+        project: str,
+        timestamp: datetime,
+    ) -> None:
+        """Extract n-gram tool sequences from a session's tool list."""
+        for i in range(len(tools) - self.sequence_length + 1):
+            seq = tuple(tools[i:i + self.sequence_length])
+
+            # Filter: skip homogeneous sequences (all same tool)
+            if len(set(seq)) == 1:
+                continue
+
+            # Filter: skip sequences composed entirely of basic tools.
+            # "Read → Edit → Bash" is just coding, not a distinctive skill.
+            if all(t in BASIC_TOOLS for t in seq):
+                continue
+
+            sequences.append(ToolSequence(
+                tools=seq,
+                session_id=session_id,
+                project=project,
+                timestamp=timestamp,
+            ))
 
     def _extract_error_recoveries(self, conn: sqlite3.Connection) -> List[ErrorRecovery]:
         """Extract error-recovery patterns."""
@@ -197,6 +262,8 @@ class PatternAnalyzer:
             s.session_id,
             s.project_name as project,
             t.tool_use_id,
+            t.message_id,
+            t.rowid as tool_rowid,
             t.tool_name,
             t.output,
             t.timestamp as created_at
@@ -207,7 +274,7 @@ class PatternAnalyzer:
            OR t.output LIKE '%ERROR%'
            OR t.output LIKE '%failed%'
            OR t.output LIKE '%Failed%'
-        ORDER BY s.session_id, t.tool_use_id
+        ORDER BY s.session_id, t.message_id, t.rowid
         """
 
         cursor = conn.execute(query)
@@ -216,15 +283,19 @@ class PatternAnalyzer:
         # For each error, look for recovery actions
         for error_row in errors:
             session_id = error_row["session_id"]
-            error_tool_id = error_row["tool_use_id"]
+            error_rowid = error_row["tool_rowid"]
             error_tool = error_row["tool_name"]
             error_output = error_row["output"]
             if error_row["created_at"]:
-                timestamp = datetime.fromisoformat(error_row["created_at"]).replace(tzinfo=timezone.utc)
+                try:
+                    timestamp = datetime.fromisoformat(error_row["created_at"]).replace(tzinfo=timezone.utc)
+                except (ValueError, TypeError):
+                    logger.warning("Skipping error row with invalid timestamp: %s", error_row["created_at"])
+                    continue
             else:
                 timestamp = datetime.now(timezone.utc)
 
-            # Get next 3 tool uses after error
+            # Get next 3 tool uses after error (ordered by rowid for chronological order)
             recovery_query = """
             SELECT
                 s.project_name as project,
@@ -233,24 +304,25 @@ class PatternAnalyzer:
             FROM tool_uses t
             JOIN sessions s ON s.session_id = t.session_id
             WHERE t.session_id = ?
-              AND t.tool_use_id > ?
-            ORDER BY t.tool_use_id
+              AND t.rowid > ?
+            ORDER BY t.rowid
             LIMIT 3
             """
 
-            recovery_cursor = conn.execute(recovery_query, (session_id, error_tool_id))
+            recovery_cursor = conn.execute(recovery_query, (session_id, error_rowid))
             recovery_tools_list = []
-            success = False
+            last_output = ""
             project = error_row["project"]
 
             for rec in recovery_cursor:
                 project = rec["project"]
                 recovery_tools_list.append(rec["tool_name"])
+                last_output = rec["output"] or ""
 
-                # Check if recovery was successful (no more errors)
-                output = rec["output"] or ""
-                if "error" not in output.lower() and "failed" not in output.lower():
-                    success = True
+            # Success = last recovery tool's output has no error indicators
+            success = bool(recovery_tools_list) and (
+                "error" not in last_output.lower() and "failed" not in last_output.lower()
+            )
 
             if recovery_tools_list:
                 # Skip if recovery is just retrying the same tool
@@ -308,7 +380,7 @@ class PatternAnalyzer:
         isf_weights = {}
         for seq_tools, session_ids in sessions_per_seq.items():
             df = len(session_ids)
-            isf = math.log(total_sessions / df) if df > 0 else 0.0
+            isf = math.log(1 + total_sessions / df) if df > 0 else 0.0
             isf_weights[seq_tools] = isf
 
         return isf_weights
@@ -350,13 +422,37 @@ class PatternAnalyzer:
             projects = {inst.project for inst in instances}
             cross_project = min(1.0, math.log2(len(projects) + 1) / math.log2(6))
 
-            # Compute success rate from tool results
-            success_rate = 1.0  # Default to 1.0 if we can't determine
+            # Estimate success rate: for each instance, compute the ratio of
+            # non-error uses of the last tool in that session. This avoids
+            # penalizing a sequence just because the same tool errored elsewhere.
+            success_sum = 0.0
+            for inst in instances:
+                row = conn.execute(
+                    """
+                    SELECT
+                        COUNT(*) as total,
+                        SUM(CASE WHEN output LIKE '%error%' OR output LIKE '%failed%' THEN 1 ELSE 0 END) as err_count
+                    FROM tool_uses
+                    WHERE session_id = ? AND tool_name = ?
+                    """,
+                    (inst.session_id, inst.tools[-1]),
+                ).fetchone()
+                total = row["total"] or 1
+                errs = row["err_count"] or 0
+                success_sum += 1.0 - (errs / total)
+            success_rate = success_sum / len(instances) if instances else 1.0
 
-            # Composite score: 35% frequency, 25% recency, 20% complexity, 10% cross-project, 10% success
+            # Composite score weights by pattern type:
+            #   tool_sequence:      35% freq*ISF, 25% recency, 20% complexity, 10% cross-project, 10% success
+            #   error_recovery:     30% freq, 40% success, 20% recency, 10% cross-project
+            #   file_association:   40% freq, 30% recency, 30% cross-project
+            #   command_pattern:    40% freq, 30% recency, 30% cross-project
+            #   preference_signal:  40% freq, 30% recency, 30% cross-project
             frequency_score = min(1.0, freq / (2 * self.min_frequency))
+            # ISF-weighted frequency: distinctive sequences score higher
+            isf_weighted_freq = frequency_score * min(1.0, isf)
             score = (
-                0.35 * frequency_score +
+                0.35 * isf_weighted_freq +
                 0.25 * recency +
                 0.20 * complexity +
                 0.10 * cross_project +
@@ -486,11 +582,6 @@ class PatternAnalyzer:
 
         return patterns
 
-    def _count_projects(self, conn: sqlite3.Connection) -> int:
-        """Count unique projects."""
-        cursor = conn.execute("SELECT COUNT(DISTINCT project_name) as cnt FROM sessions")
-        return cursor.fetchone()["cnt"]
-
     def _build_file_association_patterns(
         self,
         conn: sqlite3.Connection,
@@ -520,7 +611,10 @@ class PatternAnalyzer:
         for row in conn.execute(query):
             session_id = row["session_id"]
             project = row["project"]
-            timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+            try:
+                timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                continue
             session_meta[session_id] = (project, timestamp)
 
             try:
@@ -604,14 +698,18 @@ class PatternAnalyzer:
           AND t.input_params IS NOT NULL
         """
 
-        # Normalize commands and count
+        # Normalize commands and count (deduplicated per session)
         command_sessions: Dict[str, List[Tuple[str, str, datetime]]] = defaultdict(list)
+        _seen_cmd_sessions: Set[Tuple[str, str]] = set()
         MODULE_PREFIXES = {"python", "npm", "pip", "cargo", "go", "docker", "git"}
 
         for row in conn.execute(query):
             session_id = row["session_id"]
             project = row["project"]
-            timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+            try:
+                timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                continue
 
             try:
                 params = json.loads(row["input_params"])
@@ -630,12 +728,22 @@ class PatternAnalyzer:
             else:
                 normalized = parts[0]
 
-            command_sessions[normalized].append((session_id, project, timestamp))
+            # Deduplicate per session — count sessions, not invocations
+            key = (normalized, session_id)
+            if key not in _seen_cmd_sessions:
+                _seen_cmd_sessions.add(key)
+                command_sessions[normalized].append((session_id, project, timestamp))
 
         patterns = []
         for cmd, occurrences in command_sessions.items():
-            freq = len(occurrences)
+            freq = len(occurrences)  # count of distinct sessions
             if freq < self.min_frequency:
+                continue
+
+            # Skip trivial shell commands — they carry zero skill value.
+            # Check base command (first word) against blocklist.
+            base_cmd = cmd.split()[0] if cmd.split() else cmd
+            if base_cmd in TRIVIAL_COMMANDS:
                 continue
 
             projects = {proj for _, proj, _ in occurrences}
@@ -705,7 +813,10 @@ class PatternAnalyzer:
             content = row["content"]
             session_id = row["session_id"]
             project = row["project"]
-            timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+            try:
+                timestamp = datetime.fromisoformat(row["created_at"]).replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                continue
 
             matches = PREFERENCE_RE.findall(content)
             for match in matches:
@@ -765,13 +876,14 @@ class PatternAnalyzer:
         Returns:
             Number of patterns stored
         """
+        new_count = 0
         with sqlite3.connect(self.db_path) as conn:
             cursor = conn.cursor()
 
             for pattern in patterns:
                 # Generate pattern_id and signature from tool_sequence
                 seq_str = pattern.tool_sequence or pattern.description
-                signature = hashlib.sha256(seq_str.encode()).hexdigest()[:16]
+                signature = hashlib.sha256(seq_str.encode()).hexdigest()[:32]
                 pattern_id = signature
 
                 # Check if pattern already exists (by signature)
@@ -795,8 +907,8 @@ class PatternAnalyzer:
                         (
                             pattern.frequency,
                             pattern.score,
-                            pattern.last_seen.isoformat(),
-                            datetime.now(timezone.utc).isoformat(),
+                            _utc_iso(pattern.last_seen),
+                            _utc_iso(datetime.now(timezone.utc)),
                             json.dumps(pattern.metadata) if pattern.metadata else None,
                             signature,
                         )
@@ -830,11 +942,12 @@ class PatternAnalyzer:
                             pattern.score,
                             "|".join(pattern.context_tags) if pattern.context_tags else None,
                             json.dumps(pattern.metadata) if pattern.metadata else None,
-                            pattern.created_at.isoformat(),
-                            pattern.last_seen.isoformat(),
-                            pattern.created_at.isoformat(),
+                            _utc_iso(pattern.created_at),
+                            _utc_iso(pattern.last_seen),
+                            _utc_iso(pattern.created_at),
                         )
                     )
+                    new_count += 1
 
             conn.commit()
-            return len(patterns)
+            return new_count

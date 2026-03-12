@@ -3,6 +3,7 @@
 Loads configuration from YAML files with sensible defaults.
 """
 
+import copy
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -43,6 +44,8 @@ DEFAULT_CONFIG = {
     "analysis": {
         "min_frequency": 2,
         "min_score": 0.3,
+        "sequence_length": 3,
+        "recency_days": 30,
         "novelty_filter": True,
         "include_memory": False,
         "min_cluster_size": 3,
@@ -62,6 +65,8 @@ DEFAULT_CONFIG = {
         "stale_days": 180,
         "merge_similarity_threshold": 0.8,
         "auto_retire": True,
+        "auto_retire_score": 0.3,
+        "auto_merge": True,
     },
     "logging": {
         "level": "INFO",
@@ -84,7 +89,7 @@ class Config:
         Args:
             config_path: Path to YAML config file. If None, uses defaults.
         """
-        self._config: Dict[str, Any] = DEFAULT_CONFIG.copy()
+        self._config: Dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
         self._config_path = config_path
 
         if config_path and config_path.exists():
@@ -123,11 +128,14 @@ class Config:
         for key, value in self._config["paths"].items():
             if isinstance(value, str):
                 expanded = Path(value).expanduser().resolve()
-                # If path doesn't exist and looks like a home-relative .claude path
-                # stored with a different user's home, rebase to current home
-                if not expanded.exists() and "/.claude/" in value and not value.startswith("~"):
-                    idx = value.index("/.claude/")
-                    expanded = (home / value[idx + 1:]).resolve()
+                # If path doesn't exist and looks like a home-relative path
+                # stored with a different user's home, rebase to current home.
+                # Match /home/<user>/... or /Users/<user>/... prefixes.
+                if not expanded.exists() and not value.startswith("~"):
+                    import re as _re
+                    m = _re.match(r"^(/(?:home|Users)/[^/]+)(/.+)$", value)
+                    if m and m.group(1) != str(home):
+                        expanded = (home / m.group(2).lstrip("/")).resolve()
                 self._config["paths"][key] = expanded
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -178,8 +186,7 @@ class Config:
 
         # Convert Path objects to ~-relative strings for portability across machines
         home = Path.home()
-        config_copy = self._config.copy()
-        config_copy["paths"] = dict(config_copy["paths"])
+        config_copy = copy.deepcopy(self._config)
         for key, value in config_copy["paths"].items():
             if isinstance(value, Path):
                 try:

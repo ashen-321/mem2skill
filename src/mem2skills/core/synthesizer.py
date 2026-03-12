@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from jinja2 import Environment, FileSystemLoader, PackageLoader
+from jinja2 import Environment, FileSystemLoader
 
 from mem2skills.config import Config
 
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 _TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 
 # Common multi-word command patterns
-MODULE_COMMANDS = {"python -m", "python3 -m", "npm run", "npx", "docker compose", "cargo"}
+MODULE_COMMANDS = {"python -m", "python3 -m", "npm run", "docker compose"}
 
 # Semantic mapping: tool name → (action, reasoning, capability, verification)
 TOOL_SEMANTICS = {
@@ -158,6 +158,12 @@ class SkillSynthesizer:
         self.max_active_skills = config.get(
             "synthesis.max_active_skills", 20
         )
+        self.max_description_chars = config.get(
+            "synthesis.max_description_chars", 16000
+        )
+        self.claude_projects_dir = Path(
+            config.get("paths.claude_projects", "~/.claude/projects")
+        ).expanduser()
 
         # Set up Jinja2 environment
         template_dir = config.get("synthesis.template_dir")
@@ -207,6 +213,15 @@ class SkillSynthesizer:
 
                     skill_name = self._generate_skill_name(pattern)
                     content = self._render_skill_md(skill_name, pattern)
+
+                    # Enforce Claude Code's skill description budget
+                    if len(content) > self.max_description_chars:
+                        logger.warning(
+                            "Skill %s exceeds %d char budget (%d chars), truncating",
+                            skill_name, self.max_description_chars, len(content),
+                        )
+                        content = self._truncate_skill_content(content, self.max_description_chars)
+
                     self._write_to_staging(skill_name, content)
                     self._register_skill(conn, skill_name, pattern, content)
                     stats["created"] += 1
@@ -217,8 +232,8 @@ class SkillSynthesizer:
                             self._promote_skill(conn, skill_name)
                             stats["auto_promoted"] += 1
 
-                except Exception:
-                    logger.exception("Failed to synthesize skill for pattern %s", pattern["pattern_id"])
+                except (ValueError, KeyError, IOError, json.JSONDecodeError) as exc:
+                    logger.exception("Failed to synthesize skill for pattern %s: %s", pattern["pattern_id"], exc)
                     stats["errors"] += 1
 
             conn.commit()
@@ -628,10 +643,10 @@ class SkillSynthesizer:
         if not parts:
             return None
         # Handle module-style: "python -m pytest ..." -> "python -m pytest *"
-        if len(parts) >= 3 and f"{parts[0]} {parts[1]}" in MODULE_COMMANDS:
-            return f"{parts[0]} {parts[1]} {parts[2]} *"
         if len(parts) >= 2 and f"{parts[0]} {parts[1]}" in MODULE_COMMANDS:
-            return f"{parts[0]} {parts[1]} *" if len(parts) == 2 else f"{parts[0]} {parts[1]} {parts[2]} *"
+            if len(parts) >= 3:
+                return f"{parts[0]} {parts[1]} {parts[2]} *"
+            return f"{parts[0]} {parts[1]} *"
         # Skip overly broad interpreters
         if parts[0] in ("python", "python3", "node", "ruby", "perl", "sh", "bash"):
             return None
@@ -647,38 +662,72 @@ class SkillSynthesizer:
         if not projects:
             return
 
-        claude_projects_dir = Path("~/.claude/projects").expanduser()
         description = pattern.get("description", "")
 
         for project in projects:
-            project_dir = claude_projects_dir / project
+            project_dir = (self.claude_projects_dir / project).resolve()
+            # Prevent path traversal outside projects dir
+            try:
+                project_dir.relative_to(self.claude_projects_dir.resolve())
+            except ValueError:
+                continue
             if not project_dir.is_dir():
                 continue
 
-            # Write to memory/preferences-m2s.md
-            mem_dir = project_dir / "memory"
-            mem_dir.mkdir(parents=True, exist_ok=True)
-            pref_file = mem_dir / "preferences-m2s.md"
+            try:
+                # Write to memory/preferences-m2s.md
+                mem_dir = project_dir / "memory"
+                mem_dir.mkdir(parents=True, exist_ok=True)
+                pref_file = mem_dir / "preferences-m2s.md"
 
-            entry = f"- {description} (score: {pattern.get('score', 0):.2f})\n"
+                entry = f"- {description} (score: {pattern.get('score', 0):.2f})\n"
 
-            # Append if not already present
-            existing = pref_file.read_text() if pref_file.exists() else ""
-            if description not in existing:
-                with open(pref_file, "a") as f:
-                    if not existing:
-                        f.write("# Auto-detected Preferences (mem2skills)\n\n")
-                    f.write(entry)
+                # Append if not already present
+                existing = pref_file.read_text() if pref_file.exists() else ""
+                if description not in existing:
+                    with open(pref_file, "a") as f:
+                        if not existing:
+                            f.write("# Auto-detected Preferences (mem2skills)\n\n")
+                        f.write(entry)
 
-            # Add reference in MEMORY.md if not present
-            memory_md = project_dir / "MEMORY.md"
-            mem_content = memory_md.read_text() if memory_md.exists() else ""
-            ref_line = "[preferences-m2s](memory/preferences-m2s.md)"
-            if ref_line not in mem_content:
-                with open(memory_md, "a") as f:
-                    if not mem_content:
-                        f.write("# Memory\n\n")
-                    f.write(f"\n- {ref_line}\n")
+                # Add reference in MEMORY.md if not present
+                memory_md = project_dir / "MEMORY.md"
+                mem_content = memory_md.read_text() if memory_md.exists() else ""
+                ref_line = "[preferences-m2s](memory/preferences-m2s.md)"
+                if ref_line not in mem_content:
+                    with open(memory_md, "a") as f:
+                        if not mem_content:
+                            f.write("# Memory\n\n")
+                        f.write(f"\n- {ref_line}\n")
+            except OSError as e:
+                logger.warning("Failed to route preference to %s: %s", project, e)
+
+    @staticmethod
+    def _truncate_skill_content(content: str, max_chars: int) -> str:
+        """Truncate skill content at a section boundary, preserving YAML frontmatter."""
+        # Always preserve YAML frontmatter (between --- delimiters)
+        frontmatter_end = 0
+        if content.startswith("---"):
+            second_fence = content.find("---", 3)
+            if second_fence != -1:
+                frontmatter_end = second_fence + 3
+                # If frontmatter alone exceeds budget, return just frontmatter
+                if frontmatter_end >= max_chars:
+                    return content[:frontmatter_end]
+
+        # Find the last section heading (## ) that fits within the budget
+        truncated = content[:max_chars]
+        last_heading = truncated.rfind("\n## ")
+        if last_heading > frontmatter_end:
+            return content[:last_heading].rstrip()
+
+        # No heading found — cut at last paragraph break
+        last_blank = truncated.rfind("\n\n")
+        if last_blank > frontmatter_end:
+            return content[:last_blank].rstrip()
+
+        # Fallback: hard cut (preserves frontmatter at minimum)
+        return truncated
 
     def _write_to_staging(self, skill_name: str, content: str) -> Path:
         """Write SKILL.md to staging directory."""
@@ -698,12 +747,12 @@ class SkillSynthesizer:
         """Insert skill record into the skills table."""
         skill_id = hashlib.sha256(pattern["pattern_id"].encode()).hexdigest()[:16]
         content_hash = hashlib.sha256(content.encode()).hexdigest()
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         allowed_tools = self._infer_allowed_tools(pattern)
         projects = [p for p in (pattern.get("context_tags") or "").split("|") if p]
         staging_path = str(self.staging_dir / skill_name / "SKILL.md")
         display_name = skill_name.replace("-", " ").title()
-        conn.execute(
+        cursor = conn.execute(
             """
             INSERT OR IGNORE INTO skills
                 (skill_id, skill_name, display_name, pattern_id, state, tier, score,
@@ -724,6 +773,11 @@ class SkillSynthesizer:
                 now,
             ),
         )
+        if cursor.rowcount == 0:
+            logger.warning(
+                "Skill name '%s' already exists (collision from pattern %s), skipped registration",
+                skill_name, pattern["pattern_id"],
+            )
 
     def _promote_skill(self, conn: sqlite3.Connection, skill_name: str) -> str:
         """Copy skill from staging to skills_dir and update DB state."""
@@ -734,7 +788,7 @@ class SkillSynthesizer:
         shutil.copy2(staged_path, install_path)
 
         content_hash = hashlib.sha256(install_path.read_bytes()).hexdigest()
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         conn.execute(
             """
             UPDATE skills

@@ -13,7 +13,7 @@ class PatternType(Enum):
     """Types of patterns that can be discovered."""
     TOOL_SEQUENCE = "tool_sequence"
     ERROR_RECOVERY = "error_recovery"
-    WORKFLOW = "workflow"
+    WORKFLOW = "workflow"  # Reserved — no builder yet; planned for multi-step workflow detection
     FILE_ASSOCIATION = "file_association"
     COMMAND_PATTERN = "command_pattern"
     PREFERENCE_SIGNAL = "preference_signal"
@@ -98,7 +98,7 @@ class Skill:
     skill_name: str
     display_name: Optional[str] = None
     pattern_id: Optional[str] = None
-    state: str = "staged"  # staged, promoted, active, stale, retired, rejected
+    state: str = "staged"  # staged, active, retired
     tier: str = "fresh"  # pinned, fresh, active, aging, stale
     pinned: bool = False
     score: float = 0.0

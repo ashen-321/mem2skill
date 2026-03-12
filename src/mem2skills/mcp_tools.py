@@ -21,9 +21,11 @@ def get_db_path() -> Path:
 
 
 def open_readonly(db_path: Path) -> sqlite3.Connection:
-    """Open database in read-only mode."""
+    """Open database in read-only mode for concurrent reads."""
     uri = f"file:{db_path}?mode=ro"
-    return sqlite3.connect(uri, uri=True)
+    conn = sqlite3.connect(uri, uri=True)
+    conn.execute("PRAGMA busy_timeout = 3000")
+    return conn
 
 
 def m2s_status(db_path: Path | None = None) -> str:
@@ -56,25 +58,33 @@ def m2s_search_sessions(
 
     conn = open_readonly(db_path)
     try:
-        results = search_tool_uses(conn, query, project=project or None, limit=limit)
+        results = search_tool_uses(conn, query, project=project or None, limit=min(limit, 500))
         return json.dumps({"count": len(results), "results": results}, default=str)
+    except sqlite3.OperationalError as e:
+        return json.dumps({"error": f"Search query error: {e}"})
     finally:
         conn.close()
 
 
 def m2s_run_pipeline(phases: str = "extract") -> str:
     """Run pipeline phases via subprocess."""
-    allowed = {"extract", "analyze", "synthesize", "run"}
+    allowed = {"extract", "analyze", "synthesize", "update", "run"}
     requested = [p.strip() for p in phases.split(",")]
     invalid = [p for p in requested if p not in allowed]
     if invalid:
         return json.dumps({"error": f"Invalid phases: {invalid}. Allowed: {sorted(allowed)}"})
 
+    # Forward config path so subprocesses use the same database
+    config_path = Path("~/.claude/mem2skills/config.yaml").expanduser()
+    base_cmd = [sys.executable, "-m", "mem2skills.cli"]
+    if config_path.exists():
+        base_cmd.extend(["--config", str(config_path)])
+
     results = {}
     for phase in requested:
         try:
             proc = subprocess.run(
-                [sys.executable, "-m", "mem2skills.cli", phase],
+                base_cmd + [phase],
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -84,7 +94,10 @@ def m2s_run_pipeline(phases: str = "extract") -> str:
                 "stdout": proc.stdout.strip(),
                 "stderr": proc.stderr.strip() if proc.returncode != 0 else "",
             }
+            if proc.returncode != 0:
+                break  # stop pipeline on failure
         except subprocess.TimeoutExpired:
             results[phase] = {"success": False, "error": "Timed out after 120s"}
+            break  # stop pipeline on timeout
 
     return json.dumps(results)

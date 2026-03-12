@@ -9,7 +9,7 @@ from typing import List, Pattern
 # Compile all patterns for performance
 SECRET_PATTERNS: List[Pattern] = [
     # API Keys and Tokens
-    re.compile(r"(?i)(api[_-]?key|apikey)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})", re.IGNORECASE),
+    re.compile(r"(api[_-]?key|apikey)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})", re.IGNORECASE),
     re.compile(r"(?i)(access[_-]?token|accesstoken)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})"),
     re.compile(r"(?i)(secret[_-]?key|secretkey)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})"),
     re.compile(r"(?i)(auth[_-]?token|authtoken)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})"),
@@ -29,8 +29,8 @@ SECRET_PATTERNS: List[Pattern] = [
     # Anthropic API Keys
     re.compile(r"sk-ant-api03-[a-zA-Z0-9_\-]{95}"),
 
-    # OpenAI API Keys
-    re.compile(r"sk-[a-zA-Z0-9]{48}"),
+    # OpenAI API Keys (classic sk-... and newer sk-proj-... formats)
+    re.compile(r"sk-(?:proj-)?[a-zA-Z0-9_\-]{20,}"),
 
     # Google API Keys
     re.compile(r"AIza[0-9A-Za-z_\-]{35}"),
@@ -51,16 +51,18 @@ SECRET_PATTERNS: List[Pattern] = [
     re.compile(r"(?i)Server=.*;Database=.*;User\s+Id=.*;Password=.*;"),
 
     # Email Addresses (PII)
-    re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b"),
+    re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
 
-    # Credit Card Numbers (simple pattern)
-    re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b"),
+    # Credit Card Numbers (require separator groups to reduce false positives)
+    # Matches: 4111-1111-1111-1111 or 4111 1111 1111 1111 (not bare 16-digit numbers)
+    re.compile(r"\b[3-6]\d{3}[- ]\d{4}[- ]\d{4}[- ]\d{4}\b"),
 
     # SSH URLs with credentials
     re.compile(r"(?i)ssh://[^:]+:[^@]+@"),
 
-    # Generic password patterns
-    re.compile(r"(?i)(password|passwd|pwd)\s*[:=]\s*['\"]?([^\s'\"]{8,})"),
+    # Generic password patterns (match quoted or unquoted values)
+    re.compile(r"(?i)(password|passwd|pwd)\s*[:=]\s*(['\"])(.{8,}?)\2"),  # quoted
+    re.compile(r"(?i)(password|passwd|pwd)\s*[:=]\s*(\S{8,})"),  # unquoted
 
     # OAuth Client Secrets
     re.compile(r"(?i)(client[_-]?secret|clientsecret)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})"),

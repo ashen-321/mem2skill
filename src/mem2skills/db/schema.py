@@ -9,7 +9,6 @@ This module defines the complete database schema with:
 
 import sqlite3
 from pathlib import Path
-from typing import Optional
 
 # Schema version for migrations
 SCHEMA_VERSION = 3
@@ -27,7 +26,7 @@ def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
         "ALTER TABLE patterns ADD COLUMN name TEXT",
         "ALTER TABLE patterns ADD COLUMN novelty_score REAL DEFAULT 0.0",
         "ALTER TABLE patterns ADD COLUMN source_type TEXT DEFAULT 'session'",
-        "ALTER TABLE patterns ADD COLUMN status TEXT DEFAULT 'active'",
+        "ALTER TABLE patterns ADD COLUMN status TEXT DEFAULT 'candidate'",
         "ALTER TABLE memory_entries ADD COLUMN content_hash TEXT",
         "ALTER TABLE memory_entries ADD COLUMN first_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
         "ALTER TABLE memory_entries ADD COLUMN last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
@@ -278,6 +277,23 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
         )
     """)
+
+    # Prevent duplicate messages on re-extraction
+    # First, deduplicate existing data so the unique index can be created
+    try:
+        conn.execute("""
+            DELETE FROM messages WHERE message_id NOT IN (
+                SELECT MIN(message_id) FROM messages
+                WHERE seq IS NOT NULL
+                GROUP BY session_id, seq
+            ) AND seq IS NOT NULL
+        """)
+        conn.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_session_seq
+            ON messages(session_id, seq) WHERE seq IS NOT NULL
+        """)
+    except sqlite3.IntegrityError:
+        pass
 
     # Tool uses table - tool invocations
     conn.execute("""
@@ -658,6 +674,10 @@ def _create_fts_tables(conn: sqlite3.Connection) -> None:
         END
     """)
 
+    # Rebuild FTS indexes to pick up any pre-existing data (e.g. after migration)
+    for fts_table in ("messages_fts", "tool_uses_fts", "patterns_fts", "memory_entries_fts"):
+        conn.execute(f"INSERT INTO {fts_table}({fts_table}) VALUES('rebuild')")
+
     conn.commit()
 
 
@@ -689,12 +709,12 @@ def get_database_stats(conn: sqlite3.Connection) -> dict:
     stats["patterns"] = cursor.fetchone()[0]
 
     # Skills by state
-    cursor = conn.execute("SELECT state, COUNT(*) FROM skills GROUP BY state")
-    stats["skills_by_state"] = dict(cursor.fetchall())
+    cursor = conn.execute("SELECT state, COUNT(*) as cnt FROM skills GROUP BY state")
+    stats["skills_by_state"] = {row[0]: row[1] for row in cursor.fetchall()}
 
     # Skills by tier (active only)
-    cursor = conn.execute("SELECT tier, COUNT(*) FROM skills WHERE state = 'active' GROUP BY tier")
-    stats["skills_by_tier"] = dict(cursor.fetchall())
+    cursor = conn.execute("SELECT tier, COUNT(*) as cnt FROM skills WHERE state = 'active' GROUP BY tier")
+    stats["skills_by_tier"] = {row[0]: row[1] for row in cursor.fetchall()}
 
     # Pinned count
     cursor = conn.execute("SELECT COUNT(*) FROM skills WHERE pinned = 1")

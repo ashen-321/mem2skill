@@ -86,9 +86,6 @@ def test_load_config_with_defaults():
 @pytest.mark.unit
 def test_config_merge():
     """Test configuration merging from file."""
-    config = Config()
-    original_frequency = config.get("analysis.min_frequency")
-
     # Create a config file with override
     import yaml
     import tempfile

@@ -8,7 +8,6 @@ Two-pass parser adapted from DataClaw pattern:
 import json
 import logging
 import sqlite3
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -41,11 +40,18 @@ class SessionExtractor:
         self.incremental = incremental
         self.batch_size = batch_size
 
-    def extract_from_directory(self, projects_dir: Path) -> Dict[str, Any]:
+    def extract_from_directory(
+        self,
+        projects_dir: Path,
+        max_sessions: Optional[int] = None,
+        since: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Extract sessions from all projects in directory.
 
         Args:
             projects_dir: Path to Claude projects directory
+            max_sessions: Maximum number of sessions to process (None = unlimited)
+            since: Only process files modified after this ISO 8601 date string
 
         Returns:
             Statistics about extraction
@@ -66,9 +72,22 @@ class SessionExtractor:
         session_files = list(projects_dir.glob("*/*.jsonl"))
         session_files.extend(projects_dir.glob("*/subagents/*.jsonl"))
 
+        # Filter by modification time if --since specified
+        if since:
+            from datetime import datetime as dt
+            try:
+                cutoff = dt.fromisoformat(since).timestamp()
+                session_files = [f for f in session_files if f.stat().st_mtime >= cutoff]
+            except ValueError:
+                logger.warning(f"Invalid --since date format: {since}, ignoring filter")
+
         logger.info(f"Found {len(session_files)} session files")
 
         for session_file in session_files:
+            if max_sessions and stats["sessions_processed"] >= max_sessions:
+                logger.info(f"Reached max_sessions limit ({max_sessions})")
+                break
+
             try:
                 if self._should_skip_file(session_file):
                     stats["sessions_skipped"] += 1
@@ -114,12 +133,13 @@ class SessionExtractor:
         current_mtime = stat.st_mtime
         current_size = stat.st_size
 
-        # Fast path: mtime and size both unchanged means no modification
-        if current_mtime == stored_mtime and current_size == stored_size:
+        # Fast path: mtime and size both unchanged means no modification.
+        # Use epsilon comparison for float mtime to avoid precision issues.
+        if abs(current_mtime - stored_mtime) < 0.001 and current_size == stored_size:
             return True
 
-        # Size unchanged (even if mtime differs) — content likely unchanged
-        if current_size == stored_size and current_size == stored_offset:
+        # Size unchanged and already fully processed — content unchanged
+        if current_size == stored_size and stored_offset >= current_size:
             return True
 
         # Size shrank — reset offset to reprocess
@@ -195,6 +215,13 @@ class SessionExtractor:
         with open(file_path, "r", encoding="utf-8") as f:
             if offset > 0:
                 f.seek(offset)
+                # If we landed mid-line (file was externally modified, not just
+                # appended), skip to the next complete line.
+                first_char = f.read(1)
+                if first_char and first_char != '{' and first_char != '\n':
+                    f.readline()  # discard remainder of partial line
+                elif first_char:
+                    f.seek(offset)  # rewind — we were at a line boundary
 
             for line in f:
                 line = line.strip()
@@ -455,12 +482,21 @@ class SessionExtractor:
         for m in messages:
             cursor = self.db_conn.execute(
                 """
-                INSERT INTO messages (session_id, role, content, thinking, has_thinking, seq, timestamp)
+                INSERT OR IGNORE INTO messages (session_id, role, content, thinking, has_thinking, seq, timestamp)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (m.session_id, m.role, m.content, m.thinking, 1 if m.has_thinking else 0, m.seq, m.timestamp),
             )
-            id_map[m.message_id] = cursor.lastrowid
+            assigned_id = cursor.lastrowid
+            # INSERT OR IGNORE returns lastrowid=0 on conflict — look up existing ID
+            if assigned_id == 0 and m.seq is not None:
+                row = self.db_conn.execute(
+                    "SELECT message_id FROM messages WHERE session_id = ? AND seq = ?",
+                    (m.session_id, m.seq),
+                ).fetchone()
+                if row:
+                    assigned_id = row[0]
+            id_map[m.message_id] = assigned_id
 
         self.db_conn.commit()
         return id_map
@@ -476,7 +512,7 @@ class SessionExtractor:
 
         self.db_conn.executemany(
             """
-            INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name,
+            INSERT OR IGNORE INTO tool_uses (tool_use_id, session_id, message_id, tool_name,
                                  input_params, output, success, timestamp)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
