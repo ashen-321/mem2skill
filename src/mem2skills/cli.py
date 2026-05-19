@@ -749,5 +749,171 @@ def run(ctx: click.Context, dry_run: bool) -> None:
     click.echo("\n✨ Pipeline complete!")
 
 
+# ---------------------------------------------------------------------------
+# v0.2 subcommands (Skill IR pipeline). The legacy commands above remain the
+# stable contract; these add the new five-stage path on top without altering
+# existing behaviour.
+# ---------------------------------------------------------------------------
+
+
+@cli.command()
+@click.option("--min-cluster-size", type=int, default=2,
+              help="Minimum episodes per cluster (cold-start floor; DESIGN.md §9.7)")
+@click.option("--out", type=click.Path(path_type=Path), default=None,
+              help="Write candidate IRs to this directory (YAML).")
+@click.pass_context
+def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> None:
+    """Stage 2: anti-unify episode clusters into candidate Skill IRs."""
+    from mem2skills.core.abstractor import abstract_cluster
+    from mem2skills.core.episode import EpisodeBundle
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+    conn = _open_db_readonly(db_path)
+    rows = conn.execute(
+        "SELECT bundle_json FROM episodes"
+    ).fetchall()
+    conn.close()
+
+    if not rows:
+        click.echo("No episodes found. Run `m2s extract` first.")
+        return
+
+    # Group by intent_cluster heuristic (project + first 3 tokens of intent)
+    import json
+    bundles: list[EpisodeBundle] = []
+    for (raw,) in rows:
+        try:
+            data = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            continue
+        bundles.append(EpisodeBundle.from_dict(data))
+
+    clusters: dict[str, list[EpisodeBundle]] = {}
+    for b in bundles:
+        key = " ".join((b.task_intent or "").lower().split()[:3])
+        clusters.setdefault(key, []).append(b)
+
+    irs = []
+    for key, members in clusters.items():
+        if len(members) < min_cluster_size:
+            continue
+        ir = abstract_cluster(members, cluster_id=key)
+        if ir is not None:
+            irs.append(ir)
+    click.echo(f"Induced {len(irs)} candidate Skill IRs from {len(bundles)} episodes.")
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+        for ir in irs:
+            (out / f"{ir.name}.yaml").write_text(ir.to_yaml())
+        click.echo(f"Wrote {len(irs)} IR files to {out}")
+
+
+@cli.command()
+@click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), required=True,
+              help="Directory of candidate Skill IR YAML files.")
+@click.option("--out", type=click.Path(path_type=Path), required=True,
+              help="Directory for verified IRs.")
+@click.option("--enable-game/--no-game", default=False, help="Enable Stage 4 (game).")
+@click.pass_context
+def verify(ctx: click.Context, ir_dir: Path, out: Path, enable_game: bool) -> None:
+    """Stages 3 & 4: RLVR + (optional) game verification."""
+    from mem2skills.core.skill_ir import SkillIR
+    from mem2skills.core.verifier_rlvr import verify_rlvr, passes
+    from mem2skills.core.verifier_game import verify_game
+
+    out.mkdir(parents=True, exist_ok=True)
+    n_in = 0
+    n_pass = 0
+    for p in sorted(ir_dir.glob("*.yaml")):
+        ir = SkillIR.from_yaml(p.read_text())
+        n_in += 1
+        ir = verify_rlvr(ir)
+        if enable_game:
+            ir = verify_game(ir)
+        (out / p.name).write_text(ir.to_yaml())
+        if passes(ir):
+            n_pass += 1
+    click.echo(f"Verified {n_in} IRs; {n_pass} passed RLVR threshold.")
+
+
+@cli.command()
+@click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), required=True)
+@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.option("--k", type=int, default=20, help="Maximum active skills.")
+@click.pass_context
+def curate(ctx: click.Context, ir_dir: Path, out: Path, k: int) -> None:
+    """Stage 5: MMR + cluster-dedupe curation."""
+    from mem2skills.core.curator import curate as _curate
+    from mem2skills.core.skill_ir import SkillIR
+
+    pool = [SkillIR.from_yaml(p.read_text()) for p in sorted(ir_dir.glob("*.yaml"))]
+    selected = _curate(pool, k=k)
+    out.mkdir(parents=True, exist_ok=True)
+    for ir in selected:
+        (out / f"{ir.name}.yaml").write_text(ir.to_yaml())
+    click.echo(f"Curated {len(selected)}/{len(pool)} skills into {out}")
+
+
+@cli.command(name="compile")
+@click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), required=True)
+@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.option("--framework",
+              type=click.Choice(["claude_code", "mcp", "langgraph", "crewai", "letta", "all"]),
+              default="claude_code")
+@click.pass_context
+def compile_cmd(ctx: click.Context, ir_dir: Path, out: Path, framework: str) -> None:
+    """Phase 6: emit framework-native artefacts from Skill IRs."""
+    from mem2skills.adapters import claude_code, crewai, langgraph, letta, mcp
+    from mem2skills.core.skill_ir import SkillIR
+
+    targets = {
+        "claude_code": claude_code, "mcp": mcp, "langgraph": langgraph,
+        "crewai": crewai, "letta": letta,
+    }
+    chosen = list(targets.values()) if framework == "all" else [targets[framework]]
+
+    out.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for p in sorted(ir_dir.glob("*.yaml")):
+        ir = SkillIR.from_yaml(p.read_text())
+        for mod in chosen:
+            art = mod.compile(ir)
+            target = out / mod.FRAMEWORK / art.filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(art.content)
+            n += 1
+    click.echo(f"Compiled {n} artefacts to {out}")
+
+
+@cli.group()
+def skill() -> None:
+    """Skill IR-level operations."""
+
+
+@skill.command("show")
+@click.argument("ir_path", type=click.Path(exists=True, path_type=Path))
+def skill_show(ir_path: Path) -> None:
+    """Show a Skill IR file with validation."""
+    from mem2skills.core.skill_ir import SkillIR
+    ir = SkillIR.from_yaml(ir_path.read_text())
+    click.echo(ir.to_yaml())
+    click.echo(f"# hash: {ir.hash()}")
+
+
+@skill.command("validate")
+@click.argument("ir_path", type=click.Path(exists=True, path_type=Path))
+def skill_validate(ir_path: Path) -> None:
+    """Validate a Skill IR YAML against the schema."""
+    from mem2skills.core.skill_ir import SkillIR, SkillIRValidationError
+    try:
+        SkillIR.from_yaml(ir_path.read_text())
+    except SkillIRValidationError as e:
+        click.echo(f"INVALID: {e}", err=True)
+        ctx = click.get_current_context()
+        ctx.exit(1)
+    click.echo("OK")
+
+
 if __name__ == "__main__":
     cli()

@@ -1,0 +1,74 @@
+"""Unit tests for Stage 3 (RLVR) and Stage 4 (Game) verifiers."""
+
+import pytest
+
+from mem2skills.core.skill_ir import (
+    Procedure,
+    Provenance,
+    SkillIR,
+)
+from mem2skills.core.verifier_game import GameConfig, disposition, verify_game
+from mem2skills.core.verifier_rlvr import RLVRConfig, passes, verify_rlvr
+
+
+def _ir(coverage: float = 0.9) -> SkillIR:
+    return SkillIR(
+        name="demo-skill",
+        description="Demo skill for verifier tests.",
+        procedure=Procedure(steps=[{"tool": "Bash", "args": {"command": "ls"}}]),
+        provenance=Provenance(
+            source_episodes=["ep-1", "ep-2"],
+            induction_method="anti-unification",
+            confidence=0.0,
+        ),
+        metadata={"intent_cluster": "demo", "coverage": coverage, "cluster_size": 5},
+    )
+
+
+class TestRLVR:
+    def test_populates_fields(self):
+        ir = verify_rlvr(_ir(coverage=0.95))
+        assert ir.verification.rlvr_pass_rate is not None
+        assert ir.verification.generalization_gap is not None
+        ir.validate()
+
+    def test_high_coverage_passes(self):
+        ir = verify_rlvr(_ir(coverage=0.95))
+        assert passes(ir, RLVRConfig(pass_threshold=0.5))
+
+    def test_low_coverage_fails(self):
+        ir = verify_rlvr(_ir(coverage=0.05))
+        assert ir.verification.rlvr_pass_rate < 0.5
+
+    def test_deterministic(self):
+        ir1 = verify_rlvr(_ir())
+        ir2 = verify_rlvr(_ir())
+        assert ir1.verification.rlvr_pass_rate == ir2.verification.rlvr_pass_rate
+
+
+class TestGame:
+    def test_panel_records_three_judges(self):
+        ir = verify_game(_ir())
+        assert len(ir.verification.judges) == 3
+        models = {j.model for j in ir.verification.judges}
+        assert "mock-claude" in models
+        assert "mock-gpt" in models
+        assert "mock-openweight" in models
+
+    def test_score_in_range(self):
+        ir = verify_game(_ir())
+        s = ir.verification.prover_verifier_score
+        assert 0.0 <= s <= 1.0
+
+    def test_disposition_admits_high(self):
+        ir = verify_game(_ir(coverage=0.95))
+        assert disposition(ir, GameConfig(admit_threshold=0.5)) == "admit"
+
+    def test_disposition_rejects_low(self):
+        ir = verify_game(_ir(coverage=0.0))
+        assert disposition(ir, GameConfig(refine_threshold=0.5)) == "reject"
+
+    def test_sgs_early_stop(self):
+        ir = verify_game(_ir(), config=GameConfig(proposer_rounds_max=20, sgs_guard=True))
+        # With sgs_guard the per-judge vote count should be < proposer_rounds_max
+        assert any(j.votes < 20 for j in ir.verification.judges)

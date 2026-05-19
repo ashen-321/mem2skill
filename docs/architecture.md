@@ -55,7 +55,7 @@ Discovers recurring patterns from session data:
 | Command Patterns | Recurring Bash commands and flags |
 | Preference Signals | User corrections and repeated instructions |
 
-Patterns are scored by frequency, recency, complexity, cross-project presence, and success rate. A novelty filter excludes default Claude Code behavior (e.g., `Read → Edit` is not novel).
+Patterns are scored by frequency, recency, complexity, cross-project presence, and success rate. Three novelty filters exclude low-value patterns: (1) `BASIC_TOOLS` gate for tool sequences (e.g., `Read → Edit` is not novel), (2) `TRIVIAL_COMMANDS` blocklist for command patterns (~50 universal shell commands like `ls`, `cat`, `grep` are excluded), and (3) ISF weighting to down-rank ubiquitous patterns.
 
 ### Synthesize
 

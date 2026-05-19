@@ -386,8 +386,9 @@ def analyze(db: SessionsDB, config: Config) -> list[Pattern]:
 **Noise filtering strategy**: Naive N-gram extraction produces hundreds of meaningless patterns (`Read → Edit → Bash` appears in nearly every session). We apply two filters:
 
 1. **Basic tools filter**: Any sequence composed entirely of basic tools (Read, Edit, Write, Bash, Glob, Grep, etc.) is skipped. These are just "coding" — every session uses them in various orders. Only sequences with at least one distinctive tool (Agent, WebFetch, NotebookEdit, etc.) survive as tool sequence skills.
-2. **Error classification filter**: Error-recovery patterns are classified by error type (test-failure, file-not-found, import-error, etc.) using regex matching on error output. Generic errors (unknown type + all basic tools) are filtered. Classified errors produce semantically named skills like `test-failure-bash-recovery` instead of `bash-error-read-edit-bash`.
-3. **Inverse session frequency (ISF)**: Weight surviving sequences by how distinctive they are. A pattern appearing in 90% of sessions is uninformative; one in 15% is interesting.
+2. **Trivial commands filter**: Command patterns are checked against a `TRIVIAL_COMMANDS` blocklist (~50 entries) of universal shell commands (`ls`, `cat`, `grep`, `find`, `mkdir`, `chmod`, `python3`, etc.). These carry zero skill value — every developer uses them constantly. Only specialized commands (`pytest`, `docker compose`, `terraform`, `kubectl`, etc.) survive as command pattern skills.
+3. **Error classification filter**: Error-recovery patterns are classified by error type (test-failure, file-not-found, import-error, etc.) using regex matching on error output. Generic errors (unknown type + all basic tools) are filtered. Classified errors produce semantically named skills like `test-failure-bash-recovery` instead of `bash-error-read-edit-bash`.
+4. **Inverse session frequency (ISF)**: Weight surviving sequences by how distinctive they are. A pattern appearing in 90% of sessions is uninformative; one in 15% is interesting.
 
 #### 4.2.3 Pattern Scoring
 
@@ -1465,7 +1466,7 @@ The Updater never overwrites an installed SKILL.md that the user may have hand-e
 
 ### 9.10 Novelty Over Frequency
 
-High-frequency patterns are not inherently valuable — `Read → Edit → Bash` appears constantly but teaches Claude nothing new. The analyzer applies inverse session frequency weighting and a novelty filter to prioritize patterns that represent *distinctive* user workflows over default Claude Code behavior.
+High-frequency patterns are not inherently valuable — `Read → Edit → Bash` appears constantly but teaches Claude nothing new. Similarly, trivial shell commands like `ls`, `cat`, and `grep` appear in nearly every session but carry zero skill value. The analyzer applies three layers of quality filtering: (1) `BASIC_TOOLS` gate for tool sequences, (2) `TRIVIAL_COMMANDS` blocklist for command patterns (~50 universal shell commands), and (3) ISF weighting to prioritize patterns that represent *distinctive* user workflows over default Claude Code behavior.
 
 ---
 

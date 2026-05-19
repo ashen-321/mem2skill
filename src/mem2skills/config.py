@@ -77,6 +77,58 @@ DEFAULT_CONFIG = {
         "verbose": False,
         "log_dir": "~/.claude/mem2skills/logs",
     },
+    # ----- v0.2 keys (Skill IR pipeline) ------------------------------
+    "pipeline": {
+        # Active stages, in order. Stages 3 & 4 are opt-in.
+        "stages": ["mine", "abstract", "curate"],
+        "default_off": ["rlvr", "game"],
+        "workers": 1,
+    },
+    "mine": {
+        "privacy_mode": "strict",          # strict | permissive
+        "amemguard_consensus": True,
+        "min_tool_calls_per_episode": 3,
+    },
+    "abstract": {
+        "intent_clusters_min_episodes": 5,  # cold-start floor (DESIGN.md §9.7)
+        "prefer_program_form": True,
+        "intent_similarity_tau": 0.55,
+    },
+    "verifier": {
+        "enabled": False,                   # global gate for stages 3 & 4
+        "rlvr": {
+            "group_size": 8,
+            "pass_threshold": 0.70,
+            "gap_threshold": 0.15,
+            "dcpo_clip_lo": 0.10,
+            "dcpo_clip_hi": 0.30,
+            "rollout_budget_seconds": 60,
+            "use_llm_judge": False,
+        },
+        "game": {
+            "proposer_rounds_max": 20,
+            "sgs_guard": True,
+            "epsilon_equilibrium": 0.05,
+            "admit_threshold": 0.80,
+            "refine_threshold": 0.60,
+            "judges": [
+                {"provider": "mock", "model": "mock-claude"},
+                {"provider": "mock", "model": "mock-gpt"},
+                {"provider": "mock", "model": "mock-openweight"},
+            ],
+        },
+    },
+    "curator": {
+        "mmr_lambda": 0.65,
+        "min_diversity_tau": 0.30,
+        "drift_window_invocations": 50,
+        "drift_alarm_threshold": 0.50,
+        "max_active_skills_per_cluster": 1,
+    },
+    "compilers": {
+        "enabled": ["claude_code"],
+        "output_root": "~/.claude/mem2skills/compiled",
+    },
 }
 
 

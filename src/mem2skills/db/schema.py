@@ -11,7 +11,7 @@ import sqlite3
 from pathlib import Path
 
 # Schema version for migrations
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
@@ -183,6 +183,110 @@ def _migrate_v2_to_v3(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v3_to_v4(conn: sqlite3.Connection) -> None:
+    """Migrate schema from v3 to v4 (mem2skills v0.2 — Skill IR pipeline).
+
+    Adds the four tables that back the Stage-2..Stage-5 pipeline:
+      - skill_ir            (one row per skill+version)
+      - verification        (per-run Stage 3 / Stage 4 results)
+      - drift_kpis          (rolling per-window pass-rates)
+      - skill_provenance    (episode → skill version mapping)
+      - episodes            (Stage-1 EpisodeBundle persistence)
+
+    Additive only: no v3 table is dropped or altered.
+    """
+    # Episodes — Stage 1 output
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS episodes (
+            episode_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            project_name TEXT NOT NULL,
+            task_intent TEXT NOT NULL DEFAULT '',
+            observable_outcome TEXT NOT NULL DEFAULT '',
+            success_signal TEXT NOT NULL DEFAULT 'unknown',
+            tool_call_count INTEGER NOT NULL DEFAULT 0,
+            bundle_json TEXT NOT NULL,
+            started_at TEXT,
+            ended_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # Skill IR records (one row per skill+version)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skill_ir (
+            skill_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            ir_yaml TEXT NOT NULL,
+            ir_hash TEXT NOT NULL,
+            intent_cluster TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL CHECK(status IN
+                ('candidate','rlvr_passed','admitted','quarantined','retired')),
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (skill_id, version)
+        )
+    """)
+
+    # Verification (Stage 3 + Stage 4 outputs)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS verification (
+            skill_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            stage TEXT NOT NULL CHECK(stage IN ('rlvr','game')),
+            rlvr_pass_rate REAL,
+            generalization_gap REAL,
+            prover_verifier_score REAL,
+            judges_json TEXT,
+            proposer_rounds INTEGER,
+            ran_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (skill_id, version, stage, ran_at)
+        )
+    """)
+
+    # Drift KPIs (Stage 5 monitor)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS drift_kpis (
+            skill_id TEXT NOT NULL,
+            window_started_at TEXT NOT NULL,
+            invocations INTEGER NOT NULL DEFAULT 0,
+            successes INTEGER NOT NULL DEFAULT 0,
+            pass_rate REAL,
+            alarm INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (skill_id, window_started_at)
+        )
+    """)
+
+    # Provenance: episodes → skill version
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS skill_provenance (
+            skill_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            episode_id TEXT NOT NULL,
+            PRIMARY KEY (skill_id, version, episode_id)
+        )
+    """)
+
+    # Indexes
+    for sql in [
+        "CREATE INDEX IF NOT EXISTS idx_skill_ir_status ON skill_ir(status)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_ir_cluster ON skill_ir(intent_cluster)",
+        "CREATE INDEX IF NOT EXISTS idx_episodes_session ON episodes(session_id)",
+        "CREATE INDEX IF NOT EXISTS idx_episodes_project ON episodes(project_name)",
+        "CREATE INDEX IF NOT EXISTS idx_episodes_signal ON episodes(success_signal)",
+        "CREATE INDEX IF NOT EXISTS idx_verification_skill ON verification(skill_id, version)",
+        "CREATE INDEX IF NOT EXISTS idx_drift_skill ON drift_kpis(skill_id)",
+        "CREATE INDEX IF NOT EXISTS idx_provenance_episode ON skill_provenance(episode_id)",
+    ]:
+        conn.execute(sql)
+
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)",
+        (4, "v0.2 Skill IR pipeline: episodes, skill_ir, verification, drift, provenance"),
+    )
+    conn.commit()
+
+
 def init_database(db_path: Path) -> sqlite3.Connection:
     """Initialize database with schema and configuration.
 
@@ -232,6 +336,8 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             _migrate_v1_to_v2(conn)
         if cv < 3:
             _migrate_v2_to_v3(conn)
+        if cv < 4:
+            _migrate_v3_to_v4(conn)
 
     # File tracking for incremental processing
     conn.execute("""
@@ -463,6 +569,9 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             FOREIGN KEY (merged_skill_id) REFERENCES skills(skill_id) ON DELETE SET NULL
         )
     """)
+
+    # v0.2 (schema v4) tables — idempotent, safe on fresh installs.
+    _migrate_v3_to_v4(conn)
 
     conn.commit()
 

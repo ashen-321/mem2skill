@@ -177,6 +177,39 @@ m2s export --target all
 
 ## Upgrading
 
+### From 0.1.1 to 0.2.0-dev
+
+v0.2 introduces the **Skill IR pipeline** — a five-stage, agent-agnostic chain
+(Mine → Abstract → Verify-RLVR → Verify-Game → Curate) that emits a typed
+intermediate representation and compiles it into the format of your target
+framework. Stages 3 and 4 are opt-in; the default profile is offline-deterministic.
+
+**Upgrade steps:**
+
+```bash
+cd mem2skills
+git pull
+pip install -e ".[dev]"
+
+# Migrate the database (additive: schema v3 → v4)
+m2s init    # idempotent; creates the v0.2 tables alongside v0.1.1's
+```
+
+**New CLI commands:**
+
+| Command | Stage | Purpose |
+|---------|-------|---------|
+| `m2s extract` | 1 | (existing) — episodes are derived from extracted sessions |
+| `m2s abstract` | 2 | Anti-unify episode clusters into candidate Skill IRs |
+| `m2s verify` | 3+4 | RLVR (deterministic by default) and optional game stage |
+| `m2s curate` | 5 | MMR + cluster-dedupe selection of the active set |
+| `m2s compile` | — | Emit framework-native artefacts (claude_code, mcp, langgraph, crewai, letta) |
+| `m2s skill show / validate` | — | Inspect or validate a Skill IR YAML file |
+
+The legacy `m2s analyze`, `m2s synthesize`, `m2s update` commands remain stable.
+
+For full details see `docs/new_mem2skills/DEPLOYMENT.md` and `OPERATIONS.md`.
+
 ### From 0.1.0 to 0.1.1
 
 **What changed:** The analyzer now filters out low-level tool sequence skills (e.g., `read-edit-bash`, `bash-read-read`) that were just mechanical permutations of basic tools. Error recovery skills are now classified by error type for meaningful naming.

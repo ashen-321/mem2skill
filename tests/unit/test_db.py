@@ -63,7 +63,7 @@ def test_schema_version(db_conn):
     """Test schema version tracking."""
     cursor = db_conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
     version = cursor.fetchone()[0]
-    assert version == 3
+    assert version == 4
 
 
 @pytest.mark.unit
@@ -262,8 +262,13 @@ def test_v2_columns_exist(db_conn):
 
 @pytest.mark.unit
 def test_v1_to_v3_migration(test_config):
-    """Test chained migration from v1 schema through v2 to v3."""
-    from mem2skills.db.schema import _migrate_v1_to_v2, _migrate_v2_to_v3, SCHEMA_VERSION
+    """Test chained migration from v1 schema through v2, v3, to v4."""
+    from mem2skills.db.schema import (
+        _migrate_v1_to_v2,
+        _migrate_v2_to_v3,
+        _migrate_v3_to_v4,
+        SCHEMA_VERSION,
+    )
     db_path = test_config.get("paths.database")
 
     # Create a v1-like database (without v2 columns)
@@ -376,12 +381,22 @@ def test_v1_to_v3_migration(test_config):
     assert "skill_merge_proposals" in tables
     assert "tracked_files" in tables
 
+    # Run v3→v4 migration (Skill IR pipeline tables)
+    _migrate_v3_to_v4(conn)
+    v4_tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert "episodes" in v4_tables
+    assert "skill_ir" in v4_tables
+    assert "verification" in v4_tables
+    assert "drift_kpis" in v4_tables
+    assert "skill_provenance" in v4_tables
+
     # Verify version updated
     version = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").fetchone()[0]
     assert version == SCHEMA_VERSION
 
-    # Migration is idempotent
+    # Migrations are idempotent
     _migrate_v2_to_v3(conn)
+    _migrate_v3_to_v4(conn)
     conn.close()
 
 

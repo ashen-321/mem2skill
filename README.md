@@ -48,6 +48,24 @@ m2s synthesize
 m2s status
 ```
 
+### v0.2 — Skill IR pipeline (preview)
+
+The v0.2 pipeline replaces the legacy `analyze → synthesize` flow with a five-stage,
+agent-agnostic chain that emits a typed **Skill IR** and compiles it into the format
+of your target framework. The legacy commands above remain stable; the new ones are
+additive.
+
+```bash
+m2s extract                    # Stage 1 — Mine episodes
+m2s abstract --out staging/    # Stage 2 — Anti-unify into Skill IRs
+m2s verify   --ir-dir staging/ --out verified/        # Stages 3+4 (opt-in)
+m2s curate   --ir-dir verified/ --out active/         # Stage 5 — MMR + dedupe
+m2s compile  --ir-dir active/  --out dist/ --framework claude_code
+```
+
+`m2s compile --framework all` emits artefacts for **claude_code, mcp, langgraph, crewai, letta**.
+See `docs/new_mem2skills/` for the full architecture, deployment plan, and ops runbook.
+
 ## How It Works
 
 ```
@@ -81,7 +99,7 @@ Discover meaningful patterns using:
 - **Tool sequence mining** — only sequences with distinctive tools (Agent, WebFetch, etc.) become skills; basic tool permutations (Read → Edit → Bash) are filtered out
 - **Error-recovery detection** — classified by error type (test-failure, import-error, file-not-found, etc.)
 - **File co-edit analysis** — files frequently modified together
-- **Command patterns** — frequently used Bash commands and flags
+- **Command patterns** — frequently used Bash commands and flags (with trivial command filtering — `ls`, `cat`, `grep`, etc. are excluded)
 - **Preference signals** — user corrections routed to memory
 
 ```bash
@@ -213,7 +231,7 @@ uv run mypy src/mem2skills
 
 - [x] Phase 0: Foundation (database, config, CLI)
 - [x] Phase 1: Extraction & Privacy (2-pass parser, 48 redaction patterns, entropy filter)
-- [x] Phase 2: Pattern Analysis (5 types, BASIC_TOOLS filter, error classification, ISF scoring)
+- [x] Phase 2: Pattern Analysis (5 types, BASIC_TOOLS filter, TRIVIAL_COMMANDS blocklist, error classification, ISF scoring)
 - [x] Phase 3: Skill Synthesis (4 Jinja2 templates with process codes/reasoning/self-learning, TOOL_SEMANTICS, intent classification, Bash scope parsing, preference routing)
 - [x] Phase 4: Memory Discovery (MEMORY.md scanning, deduplication)
 - [x] Phase 5: Lifecycle Management (decay tiers, merge detection, auto-retire)
