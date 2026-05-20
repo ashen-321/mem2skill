@@ -167,6 +167,17 @@ def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str
         if stats["errors"] > 0:
             click.echo(f"Encountered {stats['errors']} errors", err=True)
 
+        # v0.2 Stage 1 bridge: segment sessions into the episodes table that
+        # `m2s abstract` reads from. Always runs (even when extraction was a
+        # no-op) so previously-extracted sessions become available to Stage 2.
+        from mem2skills.core.episode_writer import build_episodes
+
+        ep_stats = build_episodes(conn)
+        click.echo(
+            f"  - Episodes: {ep_stats['episodes_written']} bundled "
+            f"from {ep_stats['sessions_seen']} sessions"
+        )
+
         # Memory discovery (configurable via --include-memory or config)
         run_memory = include_memory if include_memory is not None else config.get("analysis.include_memory", False)
         if run_memory:
@@ -894,11 +905,23 @@ def skill() -> None:
 @skill.command("show")
 @click.argument("ir_path", type=click.Path(exists=True, path_type=Path))
 def skill_show(ir_path: Path) -> None:
-    """Show a Skill IR file with validation."""
+    """Show a Skill IR file (or every *.yaml in a directory) with validation."""
     from mem2skills.core.skill_ir import SkillIR
-    ir = SkillIR.from_yaml(ir_path.read_text())
-    click.echo(ir.to_yaml())
-    click.echo(f"# hash: {ir.hash()}")
+
+    if ir_path.is_dir():
+        paths = sorted(ir_path.glob("*.yaml"))
+        if not paths:
+            click.echo(f"No *.yaml files in {ir_path}.")
+            return
+    else:
+        paths = [ir_path]
+
+    for i, p in enumerate(paths):
+        if i > 0:
+            click.echo("---")
+        ir = SkillIR.from_yaml(p.read_text())
+        click.echo(ir.to_yaml())
+        click.echo(f"# hash: {ir.hash()}")
 
 
 @skill.command("validate")
@@ -913,6 +936,85 @@ def skill_validate(ir_path: Path) -> None:
         ctx = click.get_current_context()
         ctx.exit(1)
     click.echo("OK")
+
+
+def _derive_ir_status(ir) -> str:  # type: ignore[no-untyped-def]
+    """Derive lifecycle status from the IR's verification field.
+
+    Mirrors the v0.2 state machine: candidate → rlvr_passed → admitted.
+    The IR YAML itself does not store status; it is computed from
+    verification thresholds (DESIGN.md §4.2/§4.3).
+    """
+    v = ir.verification
+    if v.prover_verifier_score is not None and v.prover_verifier_score >= 0.8:
+        return "admitted"
+    if (
+        v.rlvr_pass_rate is not None
+        and v.rlvr_pass_rate >= 0.70
+        and v.generalization_gap is not None
+        and v.generalization_gap <= 0.15
+    ):
+        return "rlvr_passed"
+    return "candidate"
+
+
+@skill.command("list")
+@click.option(
+    "--ir-dir",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Directory of Skill IR YAML files (default: paths.staging from config).",
+)
+@click.option(
+    "--status",
+    type=click.Choice(["candidate", "rlvr_passed", "admitted", "all"]),
+    default="all",
+    help="Filter by derived lifecycle status.",
+)
+@click.pass_context
+def skill_list(ctx: click.Context, ir_dir: Optional[Path], status: str) -> None:
+    """List Skill IR YAML files with derived lifecycle status."""
+    from mem2skills.core.skill_ir import SkillIR, SkillIRValidationError
+
+    if ir_dir is None:
+        config = ctx.obj["config"]
+        ir_dir = Path(config.get("paths.staging")).expanduser()
+    if not ir_dir.exists():
+        click.echo(f"No IR directory at {ir_dir}. Run `m2s abstract --out {ir_dir}` first.")
+        return
+
+    yaml_paths = sorted(ir_dir.glob("*.yaml"))
+    if not yaml_paths:
+        click.echo(
+            f"No Skill IR YAML files in {ir_dir}.\n"
+            f"  v0.2 IRs are produced by `m2s abstract --out {ir_dir}` "
+            f"(this dir may already contain v0.1 SKILL.md folders — those "
+            f"are listed by `m2s list`, not `m2s skill list`)."
+        )
+        return
+
+    rows: list[tuple[str, str, str]] = []
+    for p in yaml_paths:
+        try:
+            ir = SkillIR.from_yaml(p.read_text())
+        except SkillIRValidationError as e:
+            if status == "all":
+                rows.append((p.stem, "invalid", str(e)[:60]))
+            continue
+        st = _derive_ir_status(ir)
+        if status != "all" and st != status:
+            continue
+        rows.append((ir.name, st, ir.description[:60]))
+
+    if not rows:
+        click.echo(f"No skills matched (dir={ir_dir}, status={status}).")
+        return
+
+    name_w = max(len(r[0]) for r in rows)
+    click.echo(f"{'NAME'.ljust(name_w)}  STATUS        DESCRIPTION")
+    click.echo(f"{'-' * name_w}  ------------  -----------")
+    for name, st, desc in rows:
+        click.echo(f"{name.ljust(name_w)}  {st.ljust(12)}  {desc}")
 
 
 if __name__ == "__main__":

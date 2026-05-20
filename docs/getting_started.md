@@ -199,14 +199,21 @@ m2s init    # idempotent; creates the v0.2 tables alongside v0.1.1's
 
 | Command | Stage | Purpose |
 |---------|-------|---------|
-| `m2s extract` | 1 | (existing) — episodes are derived from extracted sessions |
-| `m2s abstract` | 2 | Anti-unify episode clusters into candidate Skill IRs |
-| `m2s verify` | 3+4 | RLVR (deterministic by default) and optional game stage |
-| `m2s curate` | 5 | MMR + cluster-dedupe selection of the active set |
-| `m2s compile` | — | Emit framework-native artefacts (claude_code, mcp, langgraph, crewai, letta) |
-| `m2s skill show / validate` | — | Inspect or validate a Skill IR YAML file |
+| `m2s extract` | 1 | Existing extractor + new bridge that writes the `episodes` table read by Stage 2 |
+| `m2s abstract --out <dir>` | 2 | Anti-unify episode clusters into candidate Skill IR YAMLs |
+| `m2s verify --ir-dir <in> --out <out> [--enable-game]` | 3+4 | RLVR (deterministic) and optional game stage |
+| `m2s curate --ir-dir <in> --out <out>` | 5 | MMR + cluster-dedupe selection of the active set |
+| `m2s compile --ir-dir <in> --out <dist> --framework <fw\|all>` | — | Emit framework-native artefacts (claude_code, mcp, langgraph, crewai, letta) |
+| `m2s skill list [--ir-dir <dir>] [--status candidate\|rlvr_passed\|admitted]` | — | List Skill IRs with derived lifecycle status |
+| `m2s skill show <path>` | — | Print one IR or every `*.yaml` in a directory |
+| `m2s skill validate <file>` | — | Validate a Skill IR YAML against the schema |
 
 The legacy `m2s analyze`, `m2s synthesize`, `m2s update` commands remain stable.
+
+> **Staging directory.** Pick a separate path for v0.2 IRs (e.g.
+> `~/.claude/mem2skills/ir/staging`) so v0.1 SKILL.md folders in
+> `paths.staging` don't get mixed in with the new `<name>.yaml` files.
+> `m2s list` covers v0.1 staged skills; `m2s skill list` covers v0.2 IRs.
 
 For full details see `docs/new_mem2skills/DEPLOYMENT.md` and `OPERATIONS.md`.
 

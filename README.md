@@ -56,12 +56,18 @@ of your target framework. The legacy commands above remain stable; the new ones 
 additive.
 
 ```bash
-m2s extract                    # Stage 1 — Mine episodes
-m2s abstract --out staging/    # Stage 2 — Anti-unify into Skill IRs
-m2s verify   --ir-dir staging/ --out verified/        # Stages 3+4 (opt-in)
-m2s curate   --ir-dir verified/ --out active/         # Stage 5 — MMR + dedupe
-m2s compile  --ir-dir active/  --out dist/ --framework claude_code
+m2s extract                    # Stage 1 — Mine episodes (also writes the v0.2 `episodes` table)
+m2s abstract --out ir/staging  # Stage 2 — Anti-unify into Skill IR YAMLs
+m2s skill list --ir-dir ir/staging                    # inspect candidates
+m2s verify   --ir-dir ir/staging  --out ir/verified   # Stages 3+4 (opt-in)
+m2s curate   --ir-dir ir/verified --out ir/active     # Stage 5 — MMR + dedupe
+m2s compile  --ir-dir ir/active   --out dist/ --framework claude_code
 ```
+
+> **Staging directory tip.** v0.1.x `m2s synthesize` writes `<name>/SKILL.md` folders into
+> `~/.claude/mem2skills/staging/`. v0.2 `m2s abstract --out` writes `<name>.yaml` Skill IR files.
+> Keep them in separate dirs (e.g. `ir/staging`) to avoid mixing the two formats; `m2s list`
+> shows v0.1 SKILL.md skills, `m2s skill list` shows v0.2 IRs.
 
 `m2s compile --framework all` emits artefacts for **claude_code, mcp, langgraph, crewai, letta**.
 See `docs/new_mem2skills/` for the full architecture, deployment plan, and ops runbook.
