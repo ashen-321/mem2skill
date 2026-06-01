@@ -160,6 +160,10 @@ verification:
   prover_verifier_score: <0..1>         # adversarial pass rate
   generalization_gap: <delta>           # train→OOD evaluation
   drift_alarms: <int>                   # rolling SkillLearnBench-style monitor
+examples:                               # ≤3 concrete sample values per parameter
+  <param_name>: [<value>, ...]
+resources: [<file_path>, ...]           # file paths referenced by source episodes
+observed_traces: [[<tool>, ...], ...]   # per-episode tool sequences (broader view)
 ```
 
 The body of the artefact (what Claude Code's progressive-disclosure system reads at Level 2) is rendered from `procedure` plus a short rationale block.
@@ -221,11 +225,14 @@ The body of the artefact (what Claude Code's progressive-disclosure system reads
 
 **Operations.**
 - **Anti-unification over traces.** Find the most-specific generalisation: the variable slots become `parameters`; constants that survive all traces become hardcoded. This is the classical inductive logic programming primitive applied to tool-call sequences.
+- **Union-of-tools recovery.** The LCS skeleton keeps only tools present in *every* episode. To avoid dropping unique-but-load-bearing calls (`WebFetch`, `Agent`, MCP invocations), tools that appear in only some episodes are emitted as `steps[*].optional: true` rather than discarded.
+- **Per-step concrete enrichment.** Every step also carries the captured content the placeholders hide: `examples` (≤3 sample values per varying arg), `exit_codes`, `error_excerpts`, `output_excerpt_sample`. This turns `${p0_command}` from an opaque slot into an executable starting point and unlocks meaningful error-recovery skills.
+- **Single-episode `trace2skill`.** Clusters of size 1 — a one-off rich session, the most concrete data we have — are no longer rejected. They produce an IR with literal args, zero parameters, and `provenance.induction_method = "trace2skill"`. Anti-unification still requires ≥ 2 episodes.
 - **Hybrid representation (Memp's winner).** Emit *both* a verbatim trajectory exemplar *and* a high-level script abstraction. Memp Table 1 demonstrates the combined form ("Proceduralization") dominates either alone.
-- **Program-of-thought induction.** For procedures with deterministic substructure (file ops, git, SQL), prefer compiled `program:` form over `steps:`. Following ASI (Wang et al., 2025), programs reduce token cost at execution and pin the procedure against prompt drift.
+- **Program-of-thought induction.** For procedures with deterministic substructure (file ops, git, SQL), prefer compiled `program:` form over `steps:`. Following ASI (Wang et al., 2025), programs reduce token cost at execution and pin the procedure against prompt drift. A degenerate program made entirely of `${param}` substitutions is rejected — the abstractor falls back to `steps:` so the per-step `examples` remain visible.
 - **Pre/post-condition synthesis.** Use an LLM-as-judge with a structured prompt to extract typed pre/post conditions from the contrast between starting and ending states across episodes.
 
-**Output.** A *candidate* Skill IR with empty verification fields and `confidence = 0`.
+**Output.** A *candidate* Skill IR with empty verification fields and `confidence = 0`. Top-level fields `examples` / `resources` / `observed_traces` carry the episode-grounded concrete content (see [SKILL_IR_SPEC §3](./SKILL_IR_SPEC.md#3-field-by-field-semantics)).
 
 ### 3.5 Stage 3 — Verify-RLVR (execution-grounded)
 

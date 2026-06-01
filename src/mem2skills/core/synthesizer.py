@@ -155,6 +155,12 @@ class SkillSynthesizer:
         self.auto_promote_threshold = config.get(
             "synthesis.auto_promote_threshold", 0.85
         )
+        # Default off: skills land in staging and require explicit
+        # `m2s promote <name>` confirmation. Set to true in config to
+        # restore the legacy auto-install behaviour.
+        self.auto_promote_enabled = bool(
+            config.get("synthesis.auto_promote", False)
+        )
         self.max_active_skills = config.get(
             "synthesis.max_active_skills", 20
         )
@@ -226,8 +232,13 @@ class SkillSynthesizer:
                     self._register_skill(conn, skill_name, pattern, content)
                     stats["created"] += 1
 
-                    # Auto-promote high-scoring patterns (with cap guard)
-                    if pattern["score"] >= self.auto_promote_threshold:
+                    # Auto-promote high-scoring patterns (with cap guard).
+                    # Off by default — the user reviews staged skills with
+                    # `m2s list` and installs with `m2s promote <name>`.
+                    if (
+                        self.auto_promote_enabled
+                        and pattern["score"] >= self.auto_promote_threshold
+                    ):
                         if self._can_promote(conn, pattern["score"]):
                             self._promote_skill(conn, skill_name)
                             stats["auto_promoted"] += 1

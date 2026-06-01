@@ -66,6 +66,69 @@ def test_claude_code_frontmatter_round_trip():
     assert "## Procedure" in a.content
 
 
+def test_claude_code_renders_first_class_examples_resources_traces():
+    """When the IR carries first-class examples / resources / observed_traces,
+    the SKILL.md must surface them as concrete content alongside the
+    abstract prompt."""
+    ir = _ir()
+    ir.examples = {
+        "p0_command": ["pytest tests/test_a.py", "pytest tests/test_b.py"]
+    }
+    ir.resources = ["/repo/test_a.py", "/repo/test_b.py"]
+    ir.observed_traces = [["Bash", "Read", "Bash"], ["Bash", "Bash"]]
+    a = claude_code.compile(ir)
+    assert "## Examples" in a.content
+    assert "pytest tests/test_a.py" in a.content
+    assert "## Resources" in a.content
+    assert "/repo/test_a.py" in a.content
+    assert "## Tools observed" in a.content
+    assert "Bash → Read → Bash" in a.content
+
+
+def test_claude_code_legacy_metadata_fallback():
+    """IRs synthesised before v0.20-dev still stash these fields in
+    metadata. The compiler must fall back so old artefacts keep rendering."""
+    ir = _ir()
+    ir.metadata["examples"] = {"p0_command": ["pytest tests/test_a.py"]}
+    ir.metadata["resources"] = ["/repo/test_a.py"]
+    ir.metadata["tool_inventory"] = [["Bash", "Read"]]
+    a = claude_code.compile(ir)
+    assert "pytest tests/test_a.py" in a.content
+    assert "/repo/test_a.py" in a.content
+    assert "Bash → Read" in a.content
+
+
+def test_claude_code_renders_per_step_enrichment():
+    """Per-step examples / exit codes / errors must appear under
+    ## Procedure so readers see concrete commands per step."""
+    ir = SkillIR(
+        name="lint-and-test",
+        description="Lint then run tests.",
+        procedure=Procedure(steps=[
+            {
+                "tool": "Bash",
+                "params": {"command": "p0_command"},
+                "examples": {"command": ["pytest tests/a.py", "pytest tests/b.py"]},
+                "exit_codes": [0, 0],
+            },
+            {
+                "tool": "WebFetch",
+                "optional": True,
+                "examples": {"url": ["https://example.com"]},
+            },
+        ]),
+        provenance=Provenance(
+            source_episodes=["ep-1", "ep-2"],
+            induction_method="anti-unification",
+            confidence=0.0,
+        ),
+    )
+    a = claude_code.compile(ir)
+    assert "pytest tests/a.py" in a.content
+    assert "exit codes observed" in a.content
+    assert "*(optional)*" in a.content
+
+
 def test_mcp_jsonschema_valid():
     a = mcp.compile(_ir())
     spec = json.loads(a.content)

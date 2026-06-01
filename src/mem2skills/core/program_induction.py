@@ -28,14 +28,23 @@ def maybe_induce_program(trace: AbstractedTrace) -> Optional[str]:
         return None
 
     lines = []
+    has_constant = False
     for step in trace.steps:
         # Bash steps: render `command` either as constant or as ${param}
         cmd_const = step.args.get("command")
         cmd_param = step.params.get("command")
         if cmd_const is not None:
             lines.append(str(cmd_const))
+            has_constant = True
         elif cmd_param is not None:
             lines.append("${" + cmd_param + "}")
         else:
             return None  # bash step without a command — cannot proceduralise
+    # Refuse to emit a degenerate program made entirely of parameter
+    # substitutions (e.g. just `${p0_command}`): it carries no captured
+    # content. Fall back to `steps:` so the tool + param mapping at
+    # least remains visible, and the per-episode `examples` metadata
+    # surfaces the concrete commands.
+    if not has_constant:
+        return None
     return "\n".join(lines)

@@ -32,7 +32,8 @@ def render_steps_as_markdown(ir: SkillIR) -> str:
         if not isinstance(step, dict):
             continue
         tool = step.get("tool", "?")
-        bits: List[str] = [f"{i}. **{tool}**"]
+        optional = " *(optional)*" if step.get("optional") else ""
+        bits: List[str] = [f"{i}. **{tool}**{optional}"]
         args = step.get("args") or {}
         params = step.get("params") or {}
         for k, v in args.items():
@@ -40,6 +41,24 @@ def render_steps_as_markdown(ir: SkillIR) -> str:
         for k, p in params.items():
             bits.append(f"`{k}=${{{p}}}`")
         lines.append(" ".join(bits))
+        # Per-step enrichment (v0.20-dev): concrete sample values, exit
+        # codes, error text — surfaces the captured content that bare
+        # ${pN_*} placeholders hide.
+        examples = step.get("examples") or {}
+        if isinstance(examples, dict):
+            for k, vs in examples.items():
+                if not isinstance(vs, list) or not vs:
+                    continue
+                shown = ", ".join(f"`{v!r}`" for v in vs)
+                lines.append(f"    - examples for `{k}`: {shown}")
+        exit_codes = step.get("exit_codes") or []
+        if isinstance(exit_codes, list) and exit_codes:
+            lines.append(f"    - exit codes observed: {exit_codes}")
+        errors = step.get("error_excerpts") or []
+        if isinstance(errors, list) and errors:
+            lines.append("    - errors observed:")
+            for e in errors:
+                lines.append(f"        - `{e}`")
     return "\n".join(lines)
 
 

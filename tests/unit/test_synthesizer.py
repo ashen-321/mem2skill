@@ -101,6 +101,8 @@ class TestSynthesize:
         assert row[1] == "staged"
 
     def test_auto_promote_high_score(self, synth, db_conn, test_config):
+        # Auto-promotion is opt-in (off by default); enable for this test.
+        synth.auto_promote_enabled = True
         _insert_pattern(db_conn, "pat-003", score=0.85)
         stats = synth.synthesize()
 
@@ -185,6 +187,7 @@ class TestPromote:
             synth.promote("nonexistent-skill")
 
     def test_promote_already_active_raises(self, synth, db_conn, test_config):
+        synth.auto_promote_enabled = True  # opt in for this test
         _insert_pattern(db_conn, "pat-006", score=0.85)
         synth.synthesize()  # auto-promotes
 
@@ -701,6 +704,7 @@ class TestGetBashScope:
 class TestCanPromoteAtCap:
     def test_at_cap_higher_score_can_promote(self, synth, db_conn, test_config):
         """When at max_active_skills, a higher score should still promote."""
+        synth.auto_promote_enabled = True
         synth.max_active_skills = 1
         # Create one active skill first
         _insert_pattern(db_conn, "pat-active-1", score=0.86)
@@ -713,6 +717,7 @@ class TestCanPromoteAtCap:
 
     def test_at_cap_lower_score_cannot_promote(self, synth, db_conn, test_config):
         """When at max_active_skills, a lower score should not promote."""
+        synth.auto_promote_enabled = True
         synth.max_active_skills = 1
         _insert_pattern(db_conn, "pat-active-2", score=0.90)
         synth.synthesize()  # auto-promotes

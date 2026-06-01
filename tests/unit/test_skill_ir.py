@@ -130,6 +130,46 @@ class TestSerialization:
         with pytest.raises(SkillIRValidationError):
             SkillIR.from_yaml("- not a mapping")
 
+    def test_first_class_concrete_fields_round_trip(self):
+        """examples / resources / observed_traces are first-class and must
+        survive a YAML round-trip."""
+        ir = _minimal_ir()
+        ir.examples = {"p0_command": ["pytest a", "pytest b"]}
+        ir.resources = ["/repo/a.py", "/repo/b.py"]
+        ir.observed_traces = [["Bash", "Read", "Bash"]]
+        text = ir.to_yaml()
+        assert "examples:" in text
+        assert "resources:" in text
+        assert "observed_traces:" in text
+        restored = SkillIR.from_yaml(text)
+        assert restored.examples == ir.examples
+        assert restored.resources == ir.resources
+        assert restored.observed_traces == ir.observed_traces
+
+    def test_legacy_metadata_fields_lifted_into_first_class(self):
+        """A legacy IR that stashes these under metadata must round-trip
+        with the values populated in the first-class slots."""
+        legacy = """\
+schema: skill-ir/v1
+name: legacy
+description: legacy IR with metadata stash
+procedure:
+  steps:
+    - tool: Bash
+      args: {command: 'ls'}
+provenance:
+  source_episodes: [ep-1]
+  induction_method: anti-unification
+metadata:
+  examples: {p0_command: ['ls', 'pwd']}
+  resources: ['/a']
+  tool_inventory: [['Bash']]
+"""
+        ir = SkillIR.from_yaml(legacy)
+        assert ir.examples == {"p0_command": ["ls", "pwd"]}
+        assert ir.resources == ["/a"]
+        assert ir.observed_traces == [["Bash"]]
+
     def test_program_form(self):
         ir = _minimal_ir(procedure=Procedure(program="print('hi')"))
         ir.validate()

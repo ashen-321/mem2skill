@@ -289,6 +289,12 @@ def synthesize(ctx: click.Context, min_score: float) -> None:
         click.echo(f"  Skipped {stats['skipped']} (already have skills)")
     if stats["errors"]:
         click.echo(f"⚠ {stats['errors']} errors during synthesis", err=True)
+    if stats["created"] and not stats["auto_promoted"]:
+        click.echo(
+            "  Review with `m2s list` and install with "
+            "`m2s promote <name>` (auto-promotion is off by default; "
+            "set synthesis.auto_promote: true in config to re-enable)."
+        )
 
 
 @cli.command()

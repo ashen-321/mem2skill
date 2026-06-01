@@ -136,6 +136,14 @@ class SkillIR:
     requires_network: bool = False
     verification: Verification = field(default_factory=Verification)
     metadata: Dict[str, Any] = field(default_factory=dict)
+    # First-class concrete content harvested from source episodes — these
+    # used to live in `metadata` but readers ignored them. Promoting to
+    # first-class fields lets ``m2s skill show`` and downstream consumers
+    # see real commands / file paths / tool sequences, not just the
+    # abstract prompt with ``${pN_*}`` placeholders.
+    examples: Dict[str, List[Any]] = field(default_factory=dict)
+    resources: List[str] = field(default_factory=list)
+    observed_traces: List[List[str]] = field(default_factory=list)
 
     # ---- validation ----------------------------------------------------
 
@@ -202,6 +210,12 @@ class SkillIR:
         }
         if verif:
             out["verification"] = verif
+        if self.examples:
+            out["examples"] = {k: list(v) for k, v in self.examples.items()}
+        if self.resources:
+            out["resources"] = list(self.resources)
+        if self.observed_traces:
+            out["observed_traces"] = [list(t) for t in self.observed_traces]
         if self.metadata:
             out["metadata"] = dict(self.metadata)
         return out
@@ -275,7 +289,30 @@ class SkillIR:
             provenance=prov,
             verification=verif,
             metadata=dict(data.get("metadata") or {}),
+            examples={
+                k: list(v) for k, v in (data.get("examples") or {}).items()
+                if isinstance(v, list)
+            },
+            resources=list(data.get("resources") or []),
+            observed_traces=[
+                list(t) for t in (data.get("observed_traces") or [])
+                if isinstance(t, list)
+            ],
         )
+        # Backward-compat: legacy IRs stashed these fields under metadata.
+        # Read them through if the first-class slots are empty.
+        legacy_meta = ir.metadata
+        if not ir.examples and isinstance(legacy_meta.get("examples"), dict):
+            ir.examples = {
+                k: list(v) for k, v in legacy_meta["examples"].items()
+                if isinstance(v, list)
+            }
+        if not ir.resources and isinstance(legacy_meta.get("resources"), list):
+            ir.resources = list(legacy_meta["resources"])
+        if not ir.observed_traces and isinstance(legacy_meta.get("tool_inventory"), list):
+            ir.observed_traces = [
+                list(t) for t in legacy_meta["tool_inventory"] if isinstance(t, list)
+            ]
         ir.validate()
         return ir
 

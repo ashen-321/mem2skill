@@ -134,7 +134,8 @@ Configuration lives at `~/.claude/mem2skills/config.yaml`. Edit it directly or u
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `synthesis.auto_promote_threshold` | `0.85` | Score threshold for automatic promotion |
+| `synthesis.auto_promote` | `false` | When `true`, install staged skills with score ≥ `auto_promote_threshold` automatically. Off by default — review with `m2s list` and install with `m2s promote <name>`. |
+| `synthesis.auto_promote_threshold` | `0.85` | Score threshold used only when `auto_promote: true`. |
 | `synthesis.max_active_skills` | `20` | Maximum simultaneously active skills |
 | `synthesis.max_description_chars` | `16000` | Claude Code skill description budget |
 

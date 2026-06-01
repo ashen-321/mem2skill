@@ -70,6 +70,16 @@ verification:
     - {provider: anthropic, model: claude-sonnet-4-6, votes: 17, conf_mean: 0.79}
     - {provider: openai, model: gpt-5, votes: 15, conf_mean: 0.71}
     - {provider: openweight, model: qwen3-32b-instruct, votes: 14, conf_mean: 0.66}
+examples:                                # concrete sample values per parameter
+  failing_test:
+    - "tests/checkout/test_payment.py::test_refund"
+    - "tests/billing/test_invoice.py::test_total"
+resources:                               # file paths referenced by source episodes
+  - "tests/checkout/test_payment.py"
+  - "tests/billing/test_invoice.py"
+observed_traces:                         # per-episode tool sequences (broader view)
+  - ["Bash", "Read", "Bash", "Edit", "Bash"]
+  - ["Bash", "Read", "Bash", "Bash"]
 metadata:
   ir_hash: sha256:9f1c…d4e2
   cost_estimate:
@@ -93,6 +103,9 @@ metadata:
 | `procedure` | object | yes | exactly one of `steps` or `program` |
 | `provenance` | object | yes | see §3.2 |
 | `verification` | object | no | populated by Stage 3 + Stage 4 |
+| `examples` | map[param → list[any]] | no | concrete sample values per parameter (≤3 each) — surfaces real commands / paths that `${pN_*}` placeholders hide |
+| `resources` | list[string] | no | distinct file paths read / edited / globbed by source episodes |
+| `observed_traces` | list[list[string]] | no | per-episode tool sequences (≤3) — broader than the anti-unified `procedure.steps` skeleton |
 | `metadata` | object | no | hash, cost estimates, free-form |
 
 ### 3.1 ParamSpec
@@ -135,6 +148,28 @@ verification:
 - `program`: a small program (Python-typed in v1) the executing agent can run. Preferred when substructure is deterministic; pins the procedure against prompt drift (ASI, Wang et al., 2025).
 
 A procedure must declare exactly one. Hybrid declarations (declarative `steps` with a `program` fallback for some steps) are allowed but only via nested IR (see §3.5).
+
+#### 3.4.1 Step shape (declarative `steps:`)
+
+Each step is a mapping. Required: `tool` (or `skill` for sub-skill calls). Optional enrichment fields (populated by the abstractor in v0.20+):
+
+```yaml
+- tool: Bash
+  args: {command: "git status"}              # constants — same across all source episodes
+  params: {command: p0_command}              # arg → parameter binding for varying values
+  optional: false                            # true for episode-unique tools recovered from the union
+  examples:                                  # ≤3 concrete sample values per varying arg
+    command:
+      - "ruff check src/"
+      - "mypy src/"
+      - "pytest tests/"
+  exit_codes: [0, 0, 0]                      # observed exit codes across source episodes (≤5)
+  error_excerpts:                            # observed stderr / error text (≤3, ≤200 chars each)
+    - "tests/test_x.py::test_foo FAILED"
+  output_excerpt_sample: "passed"            # one representative stdout excerpt
+```
+
+`optional: true` marks a step that appeared in **some** but not all source episodes — recovered from the *union* of tool sequences so episode-unique tools (e.g. `WebFetch`, `Agent`, MCP calls) survive instead of being dropped by the LCS skeleton.
 
 ### 3.5 Sub-skills
 
@@ -213,10 +248,21 @@ A complete JSON Schema lives in the repo at `src/mem2skills/core/skill_ir.schema
         "prover_verifier_score": {"type": "number", "minimum": 0, "maximum": 1},
         "drift_alarms": {"type": "integer", "minimum": 0}
       }
+    },
+    "examples": {
+      "type": "object",
+      "additionalProperties": {"type": "array"}
+    },
+    "resources": {"type": "array", "items": {"type": "string"}},
+    "observed_traces": {
+      "type": "array",
+      "items": {"type": "array", "items": {"type": "string"}}
     }
   }
 }
 ```
+
+> **Backward compatibility.** Pre-v0.20 IRs stashed `examples` / `resources` / `tool_inventory` under `metadata`. The deserializer (`SkillIR.from_dict`) lifts these into the first-class slots when the top-level keys are absent, so legacy YAMLs continue to render rich content through the v0.20+ compilers.
 
 ---
 

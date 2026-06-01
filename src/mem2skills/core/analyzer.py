@@ -746,6 +746,15 @@ class PatternAnalyzer:
             if base_cmd in TRIVIAL_COMMANDS:
                 continue
 
+            # Skip single-token command patterns (e.g. "tectonic", "which",
+            # "python3"). Without a sub-command they encode no actionable
+            # workflow — the generated SKILL.md ends up with empty Commands /
+            # Reasoning sections. Only multi-token forms produced via
+            # MODULE_PREFIXES (e.g. "git rebase", "docker build") carry
+            # enough specificity to merit a dedicated skill.
+            if len(cmd.split()) < 2:
+                continue
+
             projects = {proj for _, proj, _ in occurrences}
             most_recent = max(ts for _, _, ts in occurrences)
             delta_days = (now - most_recent).days

@@ -52,6 +52,7 @@ DEFAULT_CONFIG = {
         "lookback_days": 180,
     },
     "synthesis": {
+        "auto_promote": False,
         "auto_promote_threshold": 0.85,
         "max_active_skills": 20,
         "max_description_chars": 16000,

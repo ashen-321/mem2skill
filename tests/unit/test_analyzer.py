@@ -476,10 +476,12 @@ def test_command_patterns(temp_dir):
             "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
             (msg_id, session_id, "assistant", "msg", timestamp),
         )
-        # Same Bash command in each session
+        # Same Bash command in each session — uses MODULE_PREFIX form
+        # ("pip install …") so it normalises to a 2-token pattern, which is
+        # what the analyser now treats as actionable.
         conn.execute(
             "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (f"cmd_{i}", session_id, msg_id, "Bash", _json.dumps({"command": "pytest tests/ -xvs"}), "ok", timestamp),
+            (f"cmd_{i}", session_id, msg_id, "Bash", _json.dumps({"command": "pip install pytest"}), "ok", timestamp),
         )
 
     conn.commit()
@@ -494,7 +496,7 @@ def test_command_patterns(temp_dir):
     p = cmd_patterns[0]
     assert p.frequency >= 2
     assert "command" in p.metadata
-    assert p.metadata["command"] == "pytest"
+    assert p.metadata["command"] == "pip install"
     assert "Command pattern" in p.description
     assert 0.0 <= p.score <= 1.0
     assert "recency" in p.metadata
@@ -541,6 +543,52 @@ def test_trivial_commands_filtered(temp_dir):
     for p in cmd_patterns:
         base_cmd = p.metadata["command"].split()[0]
         assert base_cmd not in TRIVIAL_COMMANDS, f"Trivial command '{p.metadata['command']}' should be filtered"
+
+
+def test_single_token_commands_filtered(temp_dir):
+    """Single-word command patterns (e.g. 'tectonic', 'pytest' with no
+    MODULE_PREFIX) are not actionable enough to merit a skill — the
+    generated SKILL.md ends up with empty Commands / Reasoning sections.
+    They must be filtered before reaching synthesis.
+    """
+    import json as _json
+
+    db_path = temp_dir / "test_single_token_cmd.db"
+    conn = init_database(db_path)
+
+    now = datetime.now(timezone.utc)
+
+    # 'tectonic' is not in TRIVIAL_COMMANDS and not a MODULE_PREFIX,
+    # so it would have slipped through as a single-token pattern before
+    # this filter was added.
+    for i in range(3):
+        session_id = f"single_session_{i}"
+        timestamp = (now - timedelta(days=i)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, "proj_s", f"/path/{session_id}.jsonl", timestamp),
+        )
+        msg_id = 7000 + i
+        conn.execute(
+            "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (msg_id, session_id, "assistant", "msg", timestamp),
+        )
+        conn.execute(
+            "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (f"st_{i}", session_id, msg_id, "Bash", _json.dumps({"command": "tectonic paper.tex"}), "ok", timestamp),
+        )
+
+    conn.commit()
+    conn.close()
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    cmd_patterns = [p for p in patterns if p.pattern_type == PatternType.COMMAND_PATTERN]
+    for p in cmd_patterns:
+        assert len(p.metadata["command"].split()) >= 2, (
+            f"Single-token command '{p.metadata['command']}' should be filtered"
+        )
 
 
 def test_preference_signal_patterns(temp_dir):
