@@ -40,6 +40,8 @@ DEFAULT_CONFIG = {
         "entropy_threshold": 3.5,
         "custom_redact_strings": [],
         "patterns_file": None,
+        "project_roots": [],  # Extra non-home path roots to anonymize, e.g. ["/codes"]
+        "redact_episode_output": True,  # Redact EpisodeBundles before persistence
     },
     "analysis": {
         "min_frequency": 2,

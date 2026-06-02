@@ -216,3 +216,61 @@ class TestRedactor:
         path = "/home/johndoe/file.py"
         result = redactor.anonymize_path(path)
         assert result == path
+
+
+@pytest.mark.unit
+class TestUsernameFreeTextScrub:
+    """The username must be scrubbed from free text, not just path prefixes.
+
+    Regression: `ls -la` output ("rw-r--r-- alfred alfred ...") leaked the
+    username into stored episodes even though /home/<user> paths were handled.
+    """
+
+    def test_scrub_username_after_seeing_path(self):
+        redactor = Redactor()
+        # Seeing the path teaches the redactor the username.
+        redactor.anonymize_path("/home/alfred/project/main.py")
+        out = redactor.redact("-rw-r--r--. 1 alfred alfred 379531 paper.pdf")
+        assert "alfred" not in out
+
+    def test_scrub_is_idempotent_and_consistent(self):
+        redactor = Redactor()
+        redactor.anonymize_path("/home/alfred/x")
+        first = redactor.redact("owned by alfred")
+        second = redactor.redact("owned by alfred")
+        assert "alfred" not in first
+        assert first == second
+
+    def test_no_overscrub_of_substrings(self):
+        """A username must not be scrubbed out of unrelated longer words."""
+        redactor = Redactor()
+        redactor.anonymize_path("/home/al/x")  # short username 'al'
+        out = redactor.redact("the algorithm balances all values")
+        # 'al' should not nuke 'algorithm'/'balances'/'all'
+        assert "algorithm" in out and "balances" in out
+
+    def test_scrub_username_glued_to_marker(self):
+        """Username merged onto an anonymization marker must still be stripped.
+
+        Mirrors the `ls -la` column-collapse artifact `user-<hash>alfred`.
+        """
+        redactor = Redactor()
+        redactor.anonymize_path("/home/alfred/x")
+        out = redactor.redact("-rw-r--r--. 1 user-8bb893afalfred  4096 May 19 f")
+        assert "alfred" not in out
+
+
+@pytest.mark.unit
+class TestProjectRootAnonymization:
+    """Optional anonymization of non-home project roots (e.g. /codes)."""
+
+    def test_project_root_anonymized_when_configured(self):
+        redactor = Redactor(project_roots=["/codes"])
+        out = redactor.anonymize_path("/codes/agents/stem-agent/paper.tex")
+        assert "/codes/agents" not in out
+        assert "stem-agent" not in out
+
+    def test_project_root_off_by_default(self):
+        redactor = Redactor()
+        path = "/codes/agents/stem-agent/paper.tex"
+        assert redactor.anonymize_path(path) == path

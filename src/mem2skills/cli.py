@@ -139,6 +139,7 @@ def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str
         entropy_threshold=config.get("privacy.entropy_threshold", 3.5),
         anonymize_paths=config.get("privacy.anonymize_paths", True),
         redact_secrets=config.get("privacy.redact_secrets", True),
+        project_roots=config.get("privacy.project_roots", []),
     )
 
     # Initialize extractor
@@ -172,7 +173,7 @@ def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str
         # no-op) so previously-extracted sessions become available to Stage 2.
         from mem2skills.core.episode_writer import build_episodes
 
-        ep_stats = build_episodes(conn)
+        ep_stats = build_episodes(conn, redactor=redactor)
         click.echo(
             f"  - Episodes: {ep_stats['episodes_written']} bundled "
             f"from {ep_stats['sessions_seen']} sessions"
