@@ -139,7 +139,8 @@ def test_mcp_jsonschema_valid():
 
 def test_langgraph_module_parses():
     a = langgraph.compile(_ir())
-    assert "build_subgraph" in a.content
+    assert "build_graph" in a.content          # architecture contract
+    assert "build_subgraph" in a.content       # back-compat alias
     assert "StateGraph" in a.content
 
 
@@ -153,3 +154,97 @@ def test_letta_schema_emitted():
     a = letta.compile(_ir())
     assert "TOOL_SCHEMA" in a.content
     assert "CORE_MEMORY_BLOCK" in a.content
+
+
+# --- Behavioral tests: generated artefacts must actually run, not dump data ---
+
+
+def _exec_ir() -> SkillIR:
+    """An IR whose first command is benign (echo) and second is destructive."""
+    return SkillIR(
+        name="lint-and-test",
+        description="Echo then attempt a destructive op (must be refused).",
+        procedure=Procedure(steps=[
+            {"tool": "Bash", "args": {"command": "echo hello-from-skill"}},
+            {"tool": "Bash", "args": {"command": "rm -rf /tmp/m2s-should-not-run"}},
+        ]),
+        provenance=Provenance(
+            source_episodes=["e1", "e2"], induction_method="anti-unification"
+        ),
+    )
+
+
+def test_crewai_tool_executes_with_guards():
+    """The generated _run must run real commands (live) yet refuse destructive ones."""
+    pytest.importorskip("crewai")
+    art = crewai.compile(_exec_ir())
+    ns: dict = {}
+    exec(compile(art.content, "<t>", "exec"), ns)  # noqa: S102
+    from crewai.tools import BaseTool
+    cls = next(v for v in ns.values()
+               if isinstance(v, type) and issubclass(v, BaseTool) and v is not BaseTool)
+    tool = cls()
+    dry = tool._run(dry_run=True)
+    assert all(r["status"] in ("dry-run", "refused") for r in dry)
+    live = tool._run(dry_run=False)
+    assert live[0]["status"] == "ran" and "hello-from-skill" in live[0]["stdout"]
+    assert live[1]["status"] == "refused" and live[1]["reason"] == "destructive"
+
+
+def test_langgraph_graph_compiles_and_runs():
+    pytest.importorskip("langgraph")
+    art = langgraph.compile(_exec_ir())
+    ns: dict = {}
+    exec(compile(art.content, "<t>", "exec"), ns)  # noqa: S102
+    graph = ns["build_graph"]().compile()
+    out = graph.invoke({"dry_run": False})
+    results = out["results"]
+    assert results[0]["status"] == "ran" and "hello-from-skill" in results[0]["stdout"]
+    assert results[1]["status"] == "refused"
+
+
+def test_validate_rejects_noop_stub():
+    """A no-op body (the old behaviour) must FAIL validation now."""
+    art = langgraph.compile(_exec_ir())
+    stub = art.content.replace("results.append(", "_ = (").replace("_run_cmd(", "_noop(")
+    from mem2skills.adapters._common import CompiledArtefact
+    fake = CompiledArtefact("langgraph", "x.py", stub, {})
+    assert langgraph.validate(fake) is False
+
+
+def test_read_step_handles_binary_file(tmp_path):
+    """A Read step must not crash on binary/non-utf8 files (regression: PDFs)."""
+    pytest.importorskip("crewai")
+    binfile = tmp_path / "doc.pdf"
+    binfile.write_bytes(b"%PDF-1.4\xb5\x00\xff binary")
+    ir = SkillIR(
+        name="read-doc",
+        description="Read a document.",
+        procedure=Procedure(steps=[{"tool": "Read", "args": {"file_path": str(binfile)}}]),
+        provenance=Provenance(source_episodes=["e1", "e2"], induction_method="anti-unification"),
+    )
+    art = crewai.compile(ir)
+    ns: dict = {}
+    exec(compile(art.content, "<t>", "exec"), ns)  # noqa: S102
+    from crewai.tools import BaseTool
+    cls = next(v for v in ns.values()
+               if isinstance(v, type) and issubclass(v, BaseTool) and v is not BaseTool)
+    res = cls()._run(dry_run=False)
+    assert res[0]["tool"] == "Read"
+    assert res[0]["bytes"] == binfile.stat().st_size  # read succeeded, no crash
+
+
+def test_claude_code_emits_runnable_script_for_program():
+    """program-form skills must ship scripts/run.sh (architecture §6)."""
+    ir = SkillIR(
+        name="ci-check",
+        description="Run CI checks.",
+        procedure=Procedure(program="ruff check .\npytest -q"),
+        provenance=Provenance(
+            source_episodes=["e1", "e2"], induction_method="anti-unification"
+        ),
+    )
+    art = claude_code.compile(ir)
+    assert "scripts/run.sh" in art.extra_files
+    assert "pytest -q" in art.extra_files["scripts/run.sh"]
+    assert "bash scripts/run.sh" in art.content

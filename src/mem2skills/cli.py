@@ -901,6 +901,11 @@ def compile_cmd(ctx: click.Context, ir_dir: Path, out: Path, framework: str) -> 
             target = out / mod.FRAMEWORK / art.filename
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(art.content)
+            # Companion files (e.g. scripts/run.sh for program-form skills).
+            for rel, payload in getattr(art, "extra_files", {}).items():
+                companion = target.parent / rel
+                companion.parent.mkdir(parents=True, exist_ok=True)
+                companion.write_text(payload)
             n += 1
     click.echo(f"Compiled {n} artefacts to {out}")
 
