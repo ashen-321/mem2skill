@@ -95,6 +95,18 @@ TRIVIAL_COMMANDS = {
     "xargs", "true", "false", "test",
 }
 
+# File path fragments that mark test/scratch artefacts — co-edits among these
+# carry no transferable workflow signal.
+_SCRATCH_FILE_MARKERS = (
+    "test_", "_test", "/tests/", "conftest", ".ipynb_checkpoints",
+    "__pycache__", "/.git/", ".tmp", "/tmp/", "scratch",
+)
+
+
+def _is_scratch_file(path: str) -> bool:
+    p = path.lower()
+    return any(m in p for m in _SCRATCH_FILE_MARKERS)
+
 # Error classifiers: (compiled regex, label) — first match wins
 ERROR_CLASSIFIERS = [
     (re.compile(r"No such file|FileNotFoundError|ENOENT|not found|does not exist", re.I), "file-not-found"),
@@ -119,6 +131,7 @@ class PatternAnalyzer:
         min_score: float = 0.5,
         sequence_length: int = 3,
         recency_days: int = 30,
+        emit_file_associations: bool = False,
     ):
         """
         Initialize pattern analyzer.
@@ -129,12 +142,17 @@ class PatternAnalyzer:
             min_score: Minimum composite score threshold
             sequence_length: Length of tool sequences to extract
             recency_days: Days for recency decay calculation
+            emit_file_associations: Emit file_association patterns. Off by default —
+                it is the lowest-value pattern type (file co-edits rarely transfer
+                across projects) and floods the candidate pool with noise. When on,
+                only cross-project, non-scratch pairs survive.
         """
         self.db_path = db_path
         self.min_frequency = min_frequency
         self.min_score = min_score
         self.sequence_length = sequence_length
         self.recency_days = recency_days
+        self.emit_file_associations = emit_file_associations
 
     def analyze(self, include_memory: bool = False) -> List[Pattern]:
         """
@@ -163,7 +181,8 @@ class PatternAnalyzer:
             patterns = []
             patterns.extend(self._build_sequence_patterns(sequences, isf_weights, conn))
             patterns.extend(self._build_error_recovery_patterns(error_recoveries, conn))
-            patterns.extend(self._build_file_association_patterns(conn))
+            if self.emit_file_associations:
+                patterns.extend(self._build_file_association_patterns(conn))
             patterns.extend(self._build_command_patterns(conn))
             patterns.extend(self._build_preference_signal_patterns(conn))
 
@@ -640,7 +659,17 @@ class PatternAnalyzer:
             if freq < self.min_frequency:
                 continue
 
+            # Skip test/scratch co-edits — no transferable signal.
+            if _is_scratch_file(file_a) or _is_scratch_file(file_b):
+                continue
+
             projects = {session_meta[s][0] for s in sessions}
+            # A co-edit only generalizes if it recurs across >= 2 distinct
+            # projects. Same-project pairs are repo-specific trivia and were
+            # the dominant noise source (860/1006 patterns in production).
+            if len(projects) < 2:
+                continue
+
             most_recent = max(session_meta[s][1] for s in sessions)
             delta_days = (now - most_recent).days
 

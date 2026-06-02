@@ -386,8 +386,14 @@ def test_empty_database(temp_dir):
     assert patterns == []
 
 
-def _create_db_with_file_associations(temp_dir, num_sessions=2):
-    """Helper to create a DB with Edit tool uses containing file_path in input_params."""
+def _create_db_with_file_associations(
+    temp_dir, num_sessions=2, projects=None, files=("/src/foo.py", "/src/bar.py")
+):
+    """Helper to create a DB with Edit tool uses containing file_path in input_params.
+
+    `projects`: per-session project name (cycled). Default puts every session in a
+    distinct project so the cross-project filter keeps the pair.
+    """
     import json as _json
 
     db_path = temp_dir / "test_file_assoc.db"
@@ -398,9 +404,13 @@ def _create_db_with_file_associations(temp_dir, num_sessions=2):
     for i in range(num_sessions):
         session_id = f"file_session_{i}"
         timestamp = (now - timedelta(days=i)).isoformat()
+        if projects:
+            project = projects[i % len(projects)]
+        else:
+            project = f"proj_{i}"  # distinct project per session => cross-project
         conn.execute(
             "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
-            (session_id, "proj_a", f"/path/{session_id}.jsonl", timestamp),
+            (session_id, project, f"/path/{session_id}.jsonl", timestamp),
         )
         msg_id = 1000 + i
         conn.execute(
@@ -408,15 +418,11 @@ def _create_db_with_file_associations(temp_dir, num_sessions=2):
             (msg_id, session_id, "assistant", "msg", timestamp),
         )
 
-        # Two Edit tool uses per session for the same pair of files
-        conn.execute(
-            "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (f"fa_{i}_1", session_id, msg_id, "Edit", _json.dumps({"file_path": "/src/foo.py"}), "ok", timestamp),
-        )
-        conn.execute(
-            "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (f"fa_{i}_2", session_id, msg_id, "Edit", _json.dumps({"file_path": "/src/bar.py"}), "ok", timestamp),
-        )
+        for j, fpath in enumerate(files):
+            conn.execute(
+                "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"fa_{i}_{j}", session_id, msg_id, "Edit", _json.dumps({"file_path": fpath}), "ok", timestamp),
+            )
 
     conn.commit()
     conn.close()
@@ -424,10 +430,12 @@ def _create_db_with_file_associations(temp_dir, num_sessions=2):
 
 
 def test_file_association_patterns(temp_dir):
-    """Test that file pairs co-occurring in 2+ sessions produce file_association patterns."""
+    """Cross-project file pairs produce file_association patterns when enabled."""
     db_path = _create_db_with_file_associations(temp_dir, num_sessions=2)
 
-    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    analyzer = PatternAnalyzer(
+        db_path=db_path, min_frequency=2, min_score=0.0, emit_file_associations=True
+    )
     patterns = analyzer.analyze(include_memory=False)
 
     fa_patterns = [p for p in patterns if p.pattern_type == PatternType.FILE_ASSOCIATION]
@@ -445,14 +453,59 @@ def test_file_association_patterns(temp_dir):
 
 
 def test_file_association_below_threshold(temp_dir):
-    """Test that file pairs appearing only once don't create patterns (min_frequency=2)."""
+    """File pairs appearing only once don't create patterns (min_frequency=2)."""
     db_path = _create_db_with_file_associations(temp_dir, num_sessions=1)
+
+    analyzer = PatternAnalyzer(
+        db_path=db_path, min_frequency=2, min_score=0.0, emit_file_associations=True
+    )
+    patterns = analyzer.analyze(include_memory=False)
+
+    fa_patterns = [p for p in patterns if p.pattern_type == PatternType.FILE_ASSOCIATION]
+    assert len(fa_patterns) == 0
+
+
+def test_file_association_off_by_default(temp_dir):
+    """file_association is the lowest-value pattern type — off unless opted in."""
+    db_path = _create_db_with_file_associations(temp_dir, num_sessions=3)
 
     analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
     patterns = analyzer.analyze(include_memory=False)
 
     fa_patterns = [p for p in patterns if p.pattern_type == PatternType.FILE_ASSOCIATION]
-    assert len(fa_patterns) == 0
+    assert fa_patterns == []
+
+
+def test_file_association_same_project_suppressed(temp_dir):
+    """Same-project co-edits aren't transferable; require >=2 distinct projects."""
+    db_path = _create_db_with_file_associations(
+        temp_dir, num_sessions=3, projects=["proj_only"]
+    )
+
+    analyzer = PatternAnalyzer(
+        db_path=db_path, min_frequency=2, min_score=0.0, emit_file_associations=True
+    )
+    patterns = analyzer.analyze(include_memory=False)
+
+    fa_patterns = [p for p in patterns if p.pattern_type == PatternType.FILE_ASSOCIATION]
+    assert fa_patterns == []
+
+
+def test_file_association_skips_scratch_files(temp_dir):
+    """Test/scratch file pairs carry no transferable signal even cross-project."""
+    db_path = _create_db_with_file_associations(
+        temp_dir,
+        num_sessions=2,
+        files=("/proj/tests/test_foo.py", "/proj/tests/conftest.py"),
+    )
+
+    analyzer = PatternAnalyzer(
+        db_path=db_path, min_frequency=2, min_score=0.0, emit_file_associations=True
+    )
+    patterns = analyzer.analyze(include_memory=False)
+
+    fa_patterns = [p for p in patterns if p.pattern_type == PatternType.FILE_ASSOCIATION]
+    assert fa_patterns == []
 
 
 def test_command_patterns(temp_dir):

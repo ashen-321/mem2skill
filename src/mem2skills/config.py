@@ -52,6 +52,10 @@ DEFAULT_CONFIG = {
         "include_memory": False,
         "min_cluster_size": 3,
         "lookback_days": 180,
+        # file_association is the lowest-value pattern type and the dominant
+        # noise source; off by default. When on, only cross-project,
+        # non-scratch co-edits survive.
+        "emit_file_associations": False,
     },
     "synthesis": {
         "auto_promote": False,

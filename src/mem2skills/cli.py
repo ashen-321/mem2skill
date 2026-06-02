@@ -218,6 +218,7 @@ def analyze(ctx: click.Context, include_memory: bool, min_score: Optional[float]
         min_score=config.get("analysis.min_score", 0.3),
         sequence_length=config.get("analysis.sequence_length", 3),
         recency_days=config.get("analysis.recency_days", 30),
+        emit_file_associations=config.get("analysis.emit_file_associations", False),
     )
 
     # Discover patterns
