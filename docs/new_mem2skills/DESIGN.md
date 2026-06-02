@@ -444,9 +444,9 @@ The design has known weaknesses I want to flag:
 3. **Should the IR include explicit cost models?** Procedure execution cost (time, tokens, $) is known per episode but currently not in the IR. Adding it enables cost-aware dispatch but bloats the spec.
 4. **Lifecycle for deprecated skills.** Quarantine forever? Re-introduce after upstream changes (e.g. tool API revision)? Probably needs a "re-test on environment change" trigger.
 5. **Privacy posture for cross-user memory mining.** Out of scope for v1 (single-user only) but the redaction pipeline is the obvious anchor point.
-6. **Concrete redaction algorithm.** §3.3 describes redaction conceptually only; a v0.2 of this doc must specify the actual scrubber (entropy + regex + NER) and an evaluation harness for redaction recall/precision.
+6. **Concrete redaction algorithm.** §3.3 describes redaction conceptually only; a v0.3 of this doc must specify the actual scrubber (entropy + regex + NER) and an evaluation harness for redaction recall/precision.
 7. **Cold-start behaviour.** When MEMORY.md is fresh and the tool-call log holds <N episodes, mem2skills cannot produce useful skills. Default behaviour: **idle observe** until a per-intent-cluster minimum of ~5 successful episodes accumulates, then begin Stage 2. This is a practical bound, not a theoretical one — should be calibrated empirically.
-8. **Prover-verifier compute budget.** §3.6 is qualitative ("only invoke for skills above Stage 3 threshold"). v0.2 should set explicit per-skill compute caps (e.g. ≤20 Proposer rounds, ≤3 judge calls per round) and measure cost-per-admitted-skill in Phase β.
+8. **Prover-verifier compute budget.** §3.6 is qualitative ("only invoke for skills above Stage 3 threshold"). v0.3 should set explicit per-skill compute caps (e.g. ≤20 Proposer rounds, ≤3 judge calls per round) and measure cost-per-admitted-skill in Phase β.
 
 ---
 

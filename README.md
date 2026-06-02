@@ -48,15 +48,15 @@ m2s synthesize
 m2s status
 ```
 
-### v0.2 — Skill IR pipeline (preview)
+### v0.3 — Skill IR pipeline (preview)
 
-The v0.2 pipeline replaces the legacy `analyze → synthesize` flow with a five-stage,
+The v0.3 pipeline replaces the legacy `analyze → synthesize` flow with a five-stage,
 agent-agnostic chain that emits a typed **Skill IR** and compiles it into the format
 of your target framework. The legacy commands above remain stable; the new ones are
 additive.
 
 ```bash
-m2s extract                    # Stage 1 — Mine episodes (also writes the v0.2 `episodes` table)
+m2s extract                    # Stage 1 — Mine episodes (also writes the v0.3 `episodes` table)
 m2s abstract --out ir/staging  # Stage 2 — Anti-unify into Skill IR YAMLs
 m2s skill list --ir-dir ir/staging                    # inspect candidates
 m2s verify   --ir-dir ir/staging  --out ir/verified   # Stages 3+4 (opt-in)
@@ -65,9 +65,9 @@ m2s compile  --ir-dir ir/active   --out dist/ --framework claude_code
 ```
 
 > **Staging directory tip.** v0.1.x `m2s synthesize` writes `<name>/SKILL.md` folders into
-> `~/.claude/mem2skills/staging/`. v0.2 `m2s abstract --out` writes `<name>.yaml` Skill IR files.
+> `~/.claude/mem2skills/staging/`. v0.3 `m2s abstract --out` writes `<name>.yaml` Skill IR files.
 > Keep them in separate dirs (e.g. `ir/staging`) to avoid mixing the two formats; `m2s list`
-> shows v0.1 SKILL.md skills, `m2s skill list` shows v0.2 IRs.
+> shows v0.1 SKILL.md skills, `m2s skill list` shows v0.3 IRs.
 
 `m2s compile --framework all` emits artefacts for **claude_code, mcp, langgraph, crewai, letta**.
 See `docs/new_mem2skills/` for the full architecture, deployment plan, and ops runbook.

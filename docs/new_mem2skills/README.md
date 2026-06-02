@@ -1,7 +1,7 @@
-# mem2skills v0.2 — Deployment Documentation
+# mem2skills v0.3 — Deployment Documentation
 
 **Status:** deployment plan, pre-implementation
-**Target version:** `mem2skills==0.2.0`
+**Target version:** `mem2skills==0.3.0`
 **Builds on:** `mem2skills==0.1.1` (shipped)
 **Design source of truth:** [`DESIGN.md`](./DESIGN.md)
 
@@ -9,9 +9,9 @@
 
 ## What this directory is
 
-This is the deployment blueprint that turns the v0.2 design (`DESIGN.md`) into shippable code on top of the existing `mem2skills` v0.1.1 codebase.
+This is the deployment blueprint that turns the v0.3 design (`DESIGN.md`) into shippable code on top of the existing `mem2skills` v0.1.1 codebase.
 
-v0.1.1 already ships an offline pattern miner with redaction, a SQLite store, a synthesizer, a CLI (`m2s`), and an MCP server. v0.2 adds the parts that make those patterns into **verified, portable, drift-monitored skills**: a typed Skill IR, GRPO-RLVR verification, an adversarial prover-verifier game with a 3-judge debate panel, a correlated-equilibrium curator, and five framework compilers.
+v0.1.1 already ships an offline pattern miner with redaction, a SQLite store, a synthesizer, a CLI (`m2s`), and an MCP server. v0.3 adds the parts that make those patterns into **verified, portable, drift-monitored skills**: a typed Skill IR, GRPO-RLVR verification, an adversarial prover-verifier game with a 3-judge debate panel, a correlated-equilibrium curator, and five framework compilers.
 
 The five-stage pipeline:
 
@@ -31,9 +31,9 @@ Read in this order if you are new to the project:
 | # | Doc | Audience | What you get |
 |---|---|---|---|
 | 1 | [`README.md`](./README.md) | Everyone | This file. Orientation. |
-| 2 | [`getting_started.md`](./getting_started.md) | Operators / first-time users | Install, configure, run the v0.2 pipeline end to end. |
+| 2 | [`getting_started.md`](./getting_started.md) | Operators / first-time users | Install, configure, run the v0.3 pipeline end to end. |
 | 3 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | Engineers | How the five stages map onto Python modules and data stores. |
-| 4 | [`DEPLOYMENT.md`](./DEPLOYMENT.md) | Engineers shipping v0.2 | The phased implementation plan with every file path, schema migration, and acceptance gate. |
+| 4 | [`DEPLOYMENT.md`](./DEPLOYMENT.md) | Engineers shipping v0.3 | The phased implementation plan with every file path, schema migration, and acceptance gate. |
 | 5 | [`SKILL_IR_SPEC.md`](./SKILL_IR_SPEC.md) | Engineers + integrators | Formal Skill IR v1 spec, JSON Schema, and the five compiler contracts. |
 | 6 | [`QA_TESTING.md`](./QA_TESTING.md) | QA / SREs | Unit / integration / e2e / RLVR / adversarial tiers with success thresholds. |
 | 7 | [`BUSINESS_VALUE.md`](./BUSINESS_VALUE.md) | PMs / leadership | Why automatic skill abstraction is valuable, what the validity argument looks like, and how it differentiates from the crowded 2024–2026 literature. |
@@ -43,9 +43,9 @@ Read in this order if you are new to the project:
 
 ---
 
-## TL;DR — what changes between v0.1.1 and v0.2
+## TL;DR — what changes between v0.1.1 and v0.3
 
-| Concern | v0.1.1 (shipped) | v0.2 (this plan) |
+| Concern | v0.1.1 (shipped) | v0.3 (this plan) |
 |---|---|---|
 | Output | `SKILL.md` files in staging | Typed **Skill IR** + 5 compiler targets |
 | Verification | Offline scoring heuristic | **Stage 3 GRPO-RLVR** + **Stage 4 game** + 3-judge panel |
@@ -53,19 +53,19 @@ Read in this order if you are new to the project:
 | Library health | Static | **Drift monitor** with quarantine + re-test triggers |
 | Adversarial robustness | None | **SGS-guarded** Proposer + adversarial memory-injection defense (A-MemGuard) |
 | Portability | Claude Code only | Claude Code, LangGraph, CrewAI, Letta, MCP |
-| LLM dependency | Zero (offline) | Zero in v0.2-core; **opt-in** for the game stage and judge panel |
+| LLM dependency | Zero (offline) | Zero in v0.3-core; **opt-in** for the game stage and judge panel |
 
-The v0.2-core stays offline-deterministic: Stages 1–2 and Stage 5 require no LLM. Stages 3 and 4 are **opt-in**, gated by `m2s config set verifier.enabled true`.
+The v0.3-core stays offline-deterministic: Stages 1–2 and Stage 5 require no LLM. Stages 3 and 4 are **opt-in**, gated by `m2s config set verifier.enabled true`.
 
 ---
 
-## Repository layout (after v0.2)
+## Repository layout (after v0.3)
 
 ```
 mem2skills/
 ├── docs/
 │   ├── DESIGN.md                       # v0.1 design (shipped)
-│   └── new_mem2skills/                 # v0.2 deployment docs (this directory)
+│   └── new_mem2skills/                 # v0.3 deployment docs (this directory)
 ├── src/mem2skills/
 │   ├── core/
 │   │   ├── extractor.py                # Stage 1 (extends v0.1.1)
@@ -123,7 +123,7 @@ A stage is "deployment-ready" only when its gate is green. See [`DEPLOYMENT.md`]
 
 ## Quick links
 
-- Implement v0.2 today → [`DEPLOYMENT.md`](./DEPLOYMENT.md)
+- Implement v0.3 today → [`DEPLOYMENT.md`](./DEPLOYMENT.md)
 - Run it on your own memory → [`getting_started.md`](./getting_started.md)
 - Sell it internally → [`BUSINESS_VALUE.md`](./BUSINESS_VALUE.md)
 - Ship it safely → [`OPERATIONS.md`](./OPERATIONS.md)
