@@ -3,10 +3,33 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
 from mem2skills.core.skill_ir import SkillIR
+
+# Importable twin of the regex embedded in EXEC_PREAMBLE. Kept in sync so the
+# sandbox (core/rollout_sandbox) and any in-process caller share one definition
+# of "destructive". The preamble carries its own copy because generated
+# artefacts run standalone without importing this module.
+_DESTRUCTIVE_RE = re.compile(
+    r"""(?x)
+    (^|[\s;&|])(
+        rm | rmdir | mv | dd | mkfs\w* | shred | truncate |
+        kill | pkill | killall | reboot | shutdown | halt |
+        chown | chmod | sudo | su |
+        git\s+(reset|clean|checkout\s+--|push\s+.*--force|push\s+.*-f) |
+        npm\s+publish | pip\s+uninstall | docker\s+(rm|rmi|system\s+prune)
+    )([\s;&|]|$)
+    | >[^>]
+    """
+)
+
+
+def _is_destructive(cmd: str) -> bool:
+    """True if a shell command contains a destructive/irreversible operation."""
+    return bool(_DESTRUCTIVE_RE.search(cmd or ""))
 
 # Runtime preamble embedded verbatim into every executable artefact. It is the
 # "guarded execution" contract: emitted skills run real commands but default to

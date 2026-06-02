@@ -188,6 +188,27 @@ All settings in `~/.mem2skills/config.yaml`. Layered overrides:
 
 ## 5. Stage-by-stage internals
 
+> **Implementation status (be honest about what runs).** This section describes
+> the *target* design. The current code implements a deterministic, offline
+> backbone; several learning/adversarial components are placeholders. Quick map:
+>
+> | Capability | Status |
+> |---|---|
+> | Two-pass parse, segmentation, **PII redaction of episodes** | **real** |
+> | Anti-unification (LCS-based) | **real** |
+> | Program induction → executable `program:`/`steps:` + 5 compilers emitting **runnable, guarded** code | **real** |
+> | **RLVR sandbox rollout** (`core/rollout_sandbox.py`: tempdir + timeout + no-network, reward from real exit codes) | **real** (Stage 3) |
+> | MMR selection + drift monitor | **real** |
+> | DB-backed pipeline (`m2s run --v2`), deterministic verifier seeding | **real** |
+> | GRPO/DCPO advantage updates; noisy-verifier correction | **placeholder** (config keys exist; no learning loop) |
+> | Stage 4 game: real judge-model calls, SGS proposer, debate | **placeholder** (offline mock panel: coverage + family-bias + seeded noise) |
+> | HDBSCAN intent clustering | **placeholder** (first-3-tokens string key in `cli.py`) |
+> | Correlated-equilibrium LP dispatch | **placeholder** (per-cluster dedup, no solver) |
+>
+> The `judge/` and `proposer/` directories named below are **not present**; those
+> concepts are inlined as functions/config in `verifier_game.py`. Treat any
+> single-stage claim without a "real" above as roadmap.
+
 ### 5.1 Stage 1 — Mine
 
 **Inputs.** `~/.claude/projects/<proj>/*.jsonl`, `memory/MEMORY.md` history.
@@ -219,19 +240,29 @@ All settings in `~/.mem2skills/config.yaml`. Layered overrides:
 
 **Inputs.** Candidate IRs.
 
-**Algorithm.**
-1. Build held-out task set (70% in-distribution + 30% LLM-mutated OOD).
-2. Generate N=8 variants per task (parameter binding heuristics, step ordering, recovery branches).
-3. For each variant, run a sandbox rollout and collect reward `r ∈ {0, 1}`.
-4. Compute group-relative advantages with DCPO clipping.
-5. Apply noisy-verifier correction (Cai et al. 2025) when reward is judge-derived.
-6. Promote best variant as canonical `procedure`.
+**Algorithm (as implemented).**
+1. If the skill is shell-executable (`program:` form, or `steps:` whose Bash
+   commands are concrete), score it by a **real sandbox rollout** (below).
+   Otherwise fall back to a heuristic (coverage-derived) score. The chosen path
+   is recorded in `metadata['rlvr_method']` (`sandbox` | `heuristic`) so reports
+   never conflate the two.
+2. Derive `rlvr_pass_rate` (in-distribution) and `generalization_gap` from the
+   70/30 split; seeds are stable across processes (`skill_ir.stable_seed`).
+3. Status candidate → `rlvr_passed` when above threshold.
 
-**Sandbox.**
-- Ephemeral `git worktree add` per rollout, hard 60 s budget.
-- Tool calls go through a shim that records exit codes; refuses network unless `requires_network: true`.
+**Sandbox (`core/rollout_sandbox.py`, real).**
+- Ephemeral `tempfile.mkdtemp` per rollout (cleaned in `finally`), hard 60 s
+  timeout per command.
+- Commands run via `subprocess` with a no-network env unless
+  `requires_network: true`; **destructive commands are never executed** (the
+  skill defers to the heuristic instead).
+- Reward `r ∈ {0, 1}`: 1 iff every command exits 0 within budget.
 
-**Outputs.** `rlvr_pass_rate`, `generalization_gap`, best-variant IR.
+**Placeholder (roadmap).** Group-relative advantages, DCPO clipping, N=8 variant
+generation, and noisy-verifier correction are not implemented; the `dcpo_clip_*`
+config keys are inert.
+
+**Outputs.** `rlvr_pass_rate`, `generalization_gap`, `metadata['rlvr_method']`.
 
 ### 5.4 Stage 4 — Verify-Game
 
@@ -283,16 +314,23 @@ Each compiler is a pure function `compile(ir: SkillIR) -> CompiledArtefact` with
 
 ### 7.1 Privacy
 
-- All redaction happens **before** any data leaves Stage 1.
+- All redaction happens **before** any data is persisted — including the
+  `episodes` table: `episode_writer` redacts every bundle (paths, free-text
+  usernames, configurable project roots, secrets) prior to `bundle_json`, so no
+  PII reaches episodes or the compiled artefacts derived from them.
+- Compiler outputs inherit redacted IR content (no separate pass needed).
 - A-MemGuard consensus quarantines suspicious memory updates.
-- The judge panel sees IR + task only; never raw episode text. The compiler outputs go through the same redaction pass.
-- `verifier.judges` cloud calls log only IR hashes by default; raw judge prompts/responses live in `~/.mem2skills/logs/game.log` (chmod 0600) and rotate.
+- The mock judge panel sees IR + task only; never raw episode text.
 
 ### 7.2 Determinism
 
 - Stages 1, 2, 5 are deterministic given the same inputs and config.
-- Stage 3 fixes RNG seeds per skill; reruns are reproducible if the sandbox's underlying tools are deterministic.
-- Stage 4 depends on judge models (non-deterministic). The cache `(ir_hash, task_hash) → result` makes verifier reruns idempotent within a model version window.
+- Stage 3 seeds RNG via `skill_ir.stable_seed` (sha256-based, **not** the
+  per-process-salted builtin `hash()`), so reruns are reproducible across
+  processes; sandbox-scored skills are reproducible when their commands are.
+- Stage 4 (mock panel) is likewise stable-seeded. With real judge models it
+  would be non-deterministic; a `(ir_hash, task_hash) → result` cache is the
+  planned idempotency mechanism (not yet implemented).
 
 ### 7.3 Observability
 

@@ -33,12 +33,20 @@ class TestRLVR:
         ir.validate()
 
     def test_high_coverage_passes(self):
-        ir = verify_rlvr(_ir(coverage=0.95))
+        # Heuristic path: coverage drives the score (sandbox would just run `ls`).
+        ir = verify_rlvr(_ir(coverage=0.95), use_sandbox=False)
         assert passes(ir, RLVRConfig(pass_threshold=0.5))
 
     def test_low_coverage_fails(self):
-        ir = verify_rlvr(_ir(coverage=0.05))
+        ir = verify_rlvr(_ir(coverage=0.05), use_sandbox=False)
         assert ir.verification.rlvr_pass_rate < 0.5
+
+    def test_sandbox_overrides_coverage(self):
+        """With the sandbox on, a runnable skill passes regardless of coverage —
+        the score reflects real execution, not the heuristic."""
+        ir = verify_rlvr(_ir(coverage=0.05))  # low coverage, but `ls` exits 0
+        assert ir.metadata["rlvr_method"] == "sandbox"
+        assert ir.verification.rlvr_pass_rate == 1.0
 
     def test_deterministic(self):
         ir1 = verify_rlvr(_ir())

@@ -53,15 +53,37 @@ def verify_rlvr(
     *,
     config: Optional[RLVRConfig] = None,
     score_fn: ScoreFn = _default_score,
+    use_sandbox: bool = True,
 ) -> SkillIR:
-    """Populate verification.rlvr_pass_rate + generalization_gap."""
+    """Populate verification.rlvr_pass_rate + generalization_gap.
+
+    When `use_sandbox` is set and the skill is shell-executable, scores come
+    from real sandboxed rollouts (core/rollout_sandbox); otherwise the heuristic
+    `score_fn` is used. The scoring method is recorded in metadata['rlvr_method']
+    so downstream reporting never conflates real and heuristic scores.
+    """
     cfg = config or RLVRConfig()
+
+    method = "heuristic"
+    effective_score_fn = score_fn
+    if use_sandbox:
+        from mem2skills.core.rollout_sandbox import run_rollout
+
+        reward = run_rollout(ir)
+        if reward is not None:
+            method = "sandbox"
+            # Rollout reward is deterministic for the skill's concrete commands;
+            # every variant shares it (the sandbox executes the same program).
+            def effective_score_fn(_ir: SkillIR, _i: int, _r=reward) -> float:
+                return _r
+    ir.metadata["rlvr_method"] = method
+
     in_dist: List[float] = []
     ood: List[float] = []
     rng = random.Random(cfg.seed)
     n = max(1, cfg.group_size)
     for i in range(n):
-        s = score_fn(ir, i)
+        s = effective_score_fn(ir, i)
         # 70/30 split between in-distribution and OOD per DESIGN.md §4.3
         if rng.random() < 0.7:
             in_dist.append(s)
