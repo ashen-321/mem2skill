@@ -15,7 +15,7 @@ import random
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence
 
-from mem2skills.core.skill_ir import JudgeRecord, SkillIR, Verification
+from mem2skills.core.skill_ir import JudgeRecord, SkillIR, Verification, stable_seed
 
 
 @dataclass
@@ -36,8 +36,7 @@ def _mock_judge(family: str) -> JudgeFn:
     Family-specific bias guards against single-model collusion (DESIGN.md §6).
     """
     def _fn(ir: SkillIR, round_idx: int) -> float:
-        seed = hash((family, ir.name, round_idx)) & 0xFFFFFFFF
-        rng = random.Random(seed)
+        rng = random.Random(stable_seed(family, ir.name, round_idx))
         coverage = float(ir.metadata.get("coverage", 0.5))
         bias = {"anthropic": 0.0, "openai": -0.05, "openweight": 0.05, "mock": 0.0}.get(family, 0.0)
         return max(0.0, min(1.0, coverage + bias + rng.uniform(-0.1, 0.1)))

@@ -45,6 +45,33 @@ class TestRLVR:
         ir2 = verify_rlvr(_ir())
         assert ir1.verification.rlvr_pass_rate == ir2.verification.rlvr_pass_rate
 
+    def test_deterministic_across_processes(self):
+        """The real bug: builtin hash() is salted per-process (PYTHONHASHSEED),
+        so reruns in fresh interpreters diverged. stable_seed() must fix it."""
+        import os
+        import subprocess
+        import sys
+
+        snippet = (
+            "from mem2skills.core.verifier_rlvr import verify_rlvr;"
+            "from mem2skills.core.verifier_game import verify_game;"
+            "from mem2skills.core.skill_ir import SkillIR, Procedure, Provenance;"
+            "ir=SkillIR(name='x',description='d',"
+            "procedure=Procedure(steps=[{'tool':'Bash','args':{'command':'ls'}}]),"
+            "provenance=Provenance(source_episodes=['e'],induction_method='anti-unification'),"
+            "metadata={'coverage':0.8});"
+            "ir=verify_game(verify_rlvr(ir));"
+            "print(ir.verification.rlvr_pass_rate, ir.verification.prover_verifier_score)"
+        )
+
+        def _run():
+            env = dict(os.environ, PYTHONHASHSEED="random")
+            return subprocess.run(
+                [sys.executable, "-c", snippet], capture_output=True, text=True, env=env
+            ).stdout.strip()
+
+        assert _run() == _run()
+
 
 class TestGame:
     def test_panel_records_three_judges(self):

@@ -20,7 +20,7 @@ import random
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
-from mem2skills.core.skill_ir import SkillIR, Verification
+from mem2skills.core.skill_ir import SkillIR, Verification, stable_seed
 
 
 @dataclass
@@ -44,7 +44,7 @@ def _default_score(ir: SkillIR, variant_idx: int) -> float:
     coverage = float(ir.metadata.get("coverage", 0.5))
     n_params = max(1, len(ir.parameters))
     base = max(0.0, min(1.0, coverage * (1.0 - 0.05 * (n_params - 1))))
-    rng = random.Random(hash((ir.name, variant_idx)) & 0xFFFFFFFF)
+    rng = random.Random(stable_seed(ir.name, variant_idx))
     return max(0.0, min(1.0, base + rng.uniform(-0.1, 0.1)))
 
 

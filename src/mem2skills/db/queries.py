@@ -4,6 +4,7 @@ Shared between CLI and MCP server. All functions take a sqlite3.Connection
 and return plain dicts/lists — no ORM, no side effects.
 """
 
+import json
 import sqlite3
 from typing import Optional
 
@@ -136,3 +137,93 @@ def get_top_tools(
     cursor = conn.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
     return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
+# ---------------------------------------------------------------------------
+# Skill IR persistence (v0.2 pipeline). Makes skill_ir / verification tables
+# live so `m2s abstract|verify|curate` can run DB-backed, not only file-based.
+# ---------------------------------------------------------------------------
+
+
+def upsert_skill_ir(
+    conn: sqlite3.Connection,
+    *,
+    skill_id: str,
+    version: int,
+    ir_yaml: str,
+    ir_hash: str,
+    intent_cluster: str = "",
+    status: str = "candidate",
+) -> None:
+    """Insert or replace one skill_ir row (keyed by skill_id+version)."""
+    conn.execute(
+        """
+        INSERT INTO skill_ir (skill_id, version, ir_yaml, ir_hash, intent_cluster, status)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(skill_id, version) DO UPDATE SET
+            ir_yaml=excluded.ir_yaml, ir_hash=excluded.ir_hash,
+            intent_cluster=excluded.intent_cluster, status=excluded.status,
+            updated_at=CURRENT_TIMESTAMP
+        """,
+        (skill_id, version, ir_yaml, ir_hash, intent_cluster, status),
+    )
+    conn.commit()
+
+
+def get_skill_irs(
+    conn: sqlite3.Connection, status: Optional[str] = None
+) -> list[dict]:
+    """Return latest-version skill_ir rows, optionally filtered by status."""
+    sql = """
+        SELECT skill_id, version, ir_yaml, ir_hash, intent_cluster, status
+        FROM skill_ir
+    """
+    params: tuple = ()
+    if status:
+        sql += " WHERE status = ?"
+        params = (status,)
+    sql += " ORDER BY skill_id, version DESC"
+    cursor = conn.execute(sql, params)
+    columns = [desc[0] for desc in cursor.description]
+    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
+def set_skill_ir_status(
+    conn: sqlite3.Connection, skill_id: str, version: int, status: str
+) -> None:
+    conn.execute(
+        "UPDATE skill_ir SET status=?, updated_at=CURRENT_TIMESTAMP "
+        "WHERE skill_id=? AND version=?",
+        (status, skill_id, version),
+    )
+    conn.commit()
+
+
+def record_verification(
+    conn: sqlite3.Connection,
+    *,
+    skill_id: str,
+    version: int,
+    stage: str,
+    rlvr_pass_rate: Optional[float] = None,
+    generalization_gap: Optional[float] = None,
+    prover_verifier_score: Optional[float] = None,
+    judges: Optional[list] = None,
+    proposer_rounds: Optional[int] = None,
+) -> None:
+    """Persist one Stage-3/4 verification result."""
+    conn.execute(
+        """
+        INSERT INTO verification
+            (skill_id, version, stage, rlvr_pass_rate, generalization_gap,
+             prover_verifier_score, judges_json, proposer_rounds)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            skill_id, version, stage, rlvr_pass_rate, generalization_gap,
+            prover_verifier_score,
+            json.dumps(judges) if judges is not None else None,
+            proposer_rounds,
+        ),
+    )
+    conn.commit()
