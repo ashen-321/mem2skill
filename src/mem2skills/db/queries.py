@@ -6,13 +6,12 @@ and return plain dicts/lists — no ORM, no side effects.
 
 import json
 import sqlite3
-from typing import Optional
 
 
 def search_tool_uses(
     conn: sqlite3.Connection,
     query: str,
-    project: Optional[str] = None,
+    project: str | None = None,
     limit: int = 20,
 ) -> list[dict]:
     """Full-text search over tool_uses via FTS5.
@@ -37,7 +36,7 @@ def search_tool_uses(
             ORDER BY fts.rank
             LIMIT ?
         """
-        params = (query, project, limit)
+        params: tuple[object, ...] = (query, project, limit)
     else:
         sql = """
             SELECT tu.tool_use_id, tu.tool_name, tu.input_params, tu.output,
@@ -53,12 +52,12 @@ def search_tool_uses(
 
     cursor = conn.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
 def get_sessions_summary(
     conn: sqlite3.Connection,
-    project: Optional[str] = None,
+    project: str | None = None,
     limit: int = 10,
 ) -> list[dict]:
     """Get recent sessions with basic stats.
@@ -80,7 +79,7 @@ def get_sessions_summary(
             ORDER BY start_time DESC
             LIMIT ?
         """
-        params = (project, limit)
+        params: tuple[object, ...] = (project, limit)
     else:
         sql = """
             SELECT session_id, project_name, model, git_branch,
@@ -93,12 +92,12 @@ def get_sessions_summary(
 
     cursor = conn.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
 def get_top_tools(
     conn: sqlite3.Connection,
-    project: Optional[str] = None,
+    project: str | None = None,
     limit: int = 10,
 ) -> list[dict]:
     """Get most-used tools by invocation count.
@@ -122,7 +121,7 @@ def get_top_tools(
             ORDER BY count DESC
             LIMIT ?
         """
-        params = (project, limit)
+        params: tuple[object, ...] = (project, limit)
     else:
         sql = """
             SELECT tool_name, COUNT(*) as count,
@@ -136,7 +135,7 @@ def get_top_tools(
 
     cursor = conn.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
 # ---------------------------------------------------------------------------
@@ -171,21 +170,21 @@ def upsert_skill_ir(
 
 
 def get_skill_irs(
-    conn: sqlite3.Connection, status: Optional[str] = None
+    conn: sqlite3.Connection, status: str | None = None
 ) -> list[dict]:
     """Return latest-version skill_ir rows, optionally filtered by status."""
     sql = """
         SELECT skill_id, version, ir_yaml, ir_hash, intent_cluster, status
         FROM skill_ir
     """
-    params: tuple = ()
+    params: tuple[object, ...] = ()
     if status:
         sql += " WHERE status = ?"
         params = (status,)
     sql += " ORDER BY skill_id, version DESC"
     cursor = conn.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
 def set_skill_ir_status(
@@ -205,11 +204,11 @@ def record_verification(
     skill_id: str,
     version: int,
     stage: str,
-    rlvr_pass_rate: Optional[float] = None,
-    generalization_gap: Optional[float] = None,
-    prover_verifier_score: Optional[float] = None,
-    judges: Optional[list] = None,
-    proposer_rounds: Optional[int] = None,
+    rlvr_pass_rate: float | None = None,
+    generalization_gap: float | None = None,
+    prover_verifier_score: float | None = None,
+    judges: list | None = None,
+    proposer_rounds: int | None = None,
 ) -> None:
     """Persist one Stage-3/4 verification result."""
     conn.execute(

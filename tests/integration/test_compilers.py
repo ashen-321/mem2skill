@@ -234,6 +234,59 @@ def test_read_step_handles_binary_file(tmp_path):
     assert res[0]["bytes"] == binfile.stat().st_size  # read succeeded, no crash
 
 
+def test_letta_edit_step_applies_text_patch(tmp_path):
+    target = tmp_path / "settings.py"
+    target.write_text("TIMEOUT = 1\n")
+    ir = SkillIR(
+        name="patch-config",
+        description="Patch a config value.",
+        procedure=Procedure(steps=[{
+            "tool": "Edit",
+            "args": {
+                "file_path": str(target),
+                "old_string": "TIMEOUT = 1",
+                "new_string": "TIMEOUT = 5",
+            },
+        }]),
+        provenance=Provenance(source_episodes=["e1", "e2"], induction_method="anti-unification"),
+    )
+    art = letta.compile(ir)
+    ns: dict = {}
+    exec(compile(art.content, "<letta-edit>", "exec"), ns)  # noqa: S102
+
+    dry = ns["patch_config"](dry_run=True)
+    assert dry[0]["status"] == "dry-run"
+    assert target.read_text() == "TIMEOUT = 1\n"
+
+    live = ns["patch_config"](dry_run=False)
+    assert live[0]["status"] == "edited"
+    assert target.read_text() == "TIMEOUT = 5\n"
+
+
+def test_letta_write_step_writes_file_when_live(tmp_path):
+    target = tmp_path / "generated.txt"
+    ir = SkillIR(
+        name="write-note",
+        description="Write a note.",
+        procedure=Procedure(steps=[{
+            "tool": "Write",
+            "args": {"file_path": str(target), "content": "hello\n"},
+        }]),
+        provenance=Provenance(source_episodes=["e1", "e2"], induction_method="anti-unification"),
+    )
+    art = letta.compile(ir)
+    ns: dict = {}
+    exec(compile(art.content, "<letta-write>", "exec"), ns)  # noqa: S102
+
+    dry = ns["write_note"](dry_run=True)
+    assert dry[0]["status"] == "dry-run"
+    assert not target.exists()
+
+    live = ns["write_note"](dry_run=False)
+    assert live[0]["status"] == "written"
+    assert target.read_text() == "hello\n"
+
+
 def test_claude_code_emits_runnable_script_for_program():
     """program-form skills must ship scripts/run.sh (architecture §6)."""
     ir = SkillIR(

@@ -7,7 +7,6 @@ import hashlib
 import math
 import re
 from collections import Counter
-from typing import Dict
 
 from .patterns import (
     SECRET_PATTERNS,
@@ -39,7 +38,7 @@ class Redactor:
         self.anonymize_paths = anonymize_paths
         self.redact_secrets = redact_secrets
         self.project_roots = list(project_roots or [])
-        self.username_cache: Dict[str, str] = {}
+        self.username_cache: dict[str, str] = {}
 
     def redact(self, text: str | None) -> str | None:
         """Redact secrets from text.
@@ -64,7 +63,7 @@ class Redactor:
 
         # Scrub any usernames learned from paths out of free text (e.g. the
         # "alfred alfred" owner/group columns in `ls -la` output).
-        result = self.scrub_username_text(result)
+        result = self.scrub_username_text(result) or ""
 
         return result
 
@@ -215,7 +214,7 @@ class Redactor:
         token_pattern = re.compile(r"\b[a-zA-Z0-9_\-]{32,}\b")
 
         def replace_if_high_entropy(match: re.Match) -> str:
-            token = match.group(0)
+            token = str(match.group(0))
             if self._calculate_entropy(token) >= self.entropy_threshold:
                 return "[REDACTED]"
             return token

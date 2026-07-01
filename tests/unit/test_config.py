@@ -87,8 +87,9 @@ def test_load_config_with_defaults():
 def test_config_merge():
     """Test configuration merging from file."""
     # Create a config file with override
-    import yaml
     import tempfile
+
+    import yaml
 
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
         yaml.dump(

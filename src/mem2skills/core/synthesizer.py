@@ -9,9 +9,10 @@ import json
 import logging
 import shutil
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from jinja2 import Environment, FileSystemLoader
 
@@ -180,7 +181,7 @@ class SkillSynthesizer:
             loader = FileSystemLoader(str(_TEMPLATES_DIR))
         self.jinja_env = Environment(loader=loader, keep_trailing_newline=True)
 
-    def synthesize(self, min_score: float = 0.0) -> Dict[str, Any]:
+    def synthesize(self, min_score: float = 0.0) -> dict[str, Any]:
         """Generate SKILL.md files from patterns that don't already have skills.
 
         Args:
@@ -191,7 +192,7 @@ class SkillSynthesizer:
         """
         stats = {"created": 0, "skipped": 0, "auto_promoted": 0, "errors": 0, "preferences_routed": 0}
 
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn:
             conn.row_factory = sqlite3.Row
 
             # Get patterns without existing skills
@@ -234,7 +235,9 @@ class SkillSynthesizer:
                         stats["skipped"] += 1
                         continue
 
-                    skill_name = self._generate_skill_name(pattern)
+                    skill_name = self._dedupe_skill_name(
+                        conn, self._generate_skill_name(pattern), pattern["pattern_id"]
+                    )
                     content = self._render_skill_md(skill_name, pattern)
 
                     # Enforce Claude Code's skill description budget
@@ -246,8 +249,11 @@ class SkillSynthesizer:
                         content = self._truncate_skill_content(content, self.max_description_chars)
 
                     self._write_to_staging(skill_name, content)
-                    self._register_skill(conn, skill_name, pattern, content)
-                    stats["created"] += 1
+                    if self._register_skill(conn, skill_name, pattern, content):
+                        stats["created"] += 1
+                    else:
+                        stats["skipped"] += 1
+                        continue
 
                     # Auto-promote high-scoring patterns (with cap guard).
                     # Off by default — the user reviews staged skills with
@@ -260,7 +266,7 @@ class SkillSynthesizer:
                             self._promote_skill(conn, skill_name)
                             stats["auto_promoted"] += 1
 
-                except (ValueError, KeyError, IOError, json.JSONDecodeError) as exc:
+                except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
                     logger.exception("Failed to synthesize skill for pattern %s: %s", pattern["pattern_id"], exc)
                     stats["errors"] += 1
 
@@ -285,7 +291,7 @@ class SkillSynthesizer:
         if not staged_path.exists():
             raise FileNotFoundError(f"Staged skill not found: {staged_path}")
 
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
                 "SELECT state FROM skills WHERE skill_name = ?", (skill_name,)
@@ -325,9 +331,9 @@ class SkillSynthesizer:
         ).fetchone()
         if lowest is None:
             return False  # All pinned, can't evict
-        return new_score > lowest["score"]
+        return new_score > float(lowest["score"] or 0.0)
 
-    def _generate_skill_name(self, pattern: Dict[str, Any]) -> str:
+    def _generate_skill_name(self, pattern: dict[str, Any]) -> str:
         """Generate kebab-case skill name from pattern.
 
         Tool sequence "Read|Grep|Edit" → "read-grep-edit"
@@ -390,12 +396,36 @@ class SkillSynthesizer:
 
         return name or "unknown-pattern"
 
+    def _dedupe_skill_name(
+        self, conn: sqlite3.Connection, base_name: str, pattern_id: str
+    ) -> str:
+        """Return a skill name that will not overwrite an existing staged skill."""
+        candidates = [base_name]
+        for n in (4, 6, 8):
+            candidates.append(f"{base_name}-{pattern_id[:n].lower()}")
+        for candidate in candidates:
+            exists = conn.execute(
+                "SELECT 1 FROM skills WHERE skill_name = ? LIMIT 1", (candidate,)
+            ).fetchone()
+            if exists is None and not (self.staging_dir / candidate).exists():
+                return candidate
+
+        i = 2
+        while True:
+            candidate = f"{base_name}-{i}"
+            exists = conn.execute(
+                "SELECT 1 FROM skills WHERE skill_name = ? LIMIT 1", (candidate,)
+            ).fetchone()
+            if exists is None and not (self.staging_dir / candidate).exists():
+                return candidate
+            i += 1
+
     # ------------------------------------------------------------------
     # Process code / capabilities / reasoning generation
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _generate_process_code(pattern: Dict[str, Any]) -> str:
+    def _generate_process_code(pattern: dict[str, Any]) -> str:
         """Generate a structured process code like WF-A3F2."""
         ptype = pattern["pattern_type"]
         prefix = {"tool_sequence": "WF", "error_recovery": "ER",
@@ -405,7 +435,7 @@ class SkillSynthesizer:
         return f"{prefix}-{suffix}"
 
     @staticmethod
-    def _classify_intent(tools: List[str]) -> str:
+    def _classify_intent(tools: list[str]) -> str:
         """Classify workflow intent from the tools used."""
         tool_set = set(tools)
         if any(t.startswith("mcp__") for t in tool_set):
@@ -421,7 +451,7 @@ class SkillSynthesizer:
         return "automated-workflow"
 
     @staticmethod
-    def _compute_capabilities(tools: List[str]) -> List[str]:
+    def _compute_capabilities(tools: list[str]) -> list[str]:
         """Compute capability tags from tools used."""
         caps = {"reasoning", "self-learning"}
         for tool in tools:
@@ -433,7 +463,7 @@ class SkillSynthesizer:
         return sorted(caps)
 
     @staticmethod
-    def _build_process_steps(tools: List[str]) -> List[Dict[str, str]]:
+    def _build_process_steps(tools: list[str]) -> list[dict[str, str]]:
         """Convert tool list to semantic process steps."""
         steps = []
         for i, tool in enumerate(tools, 1):
@@ -465,7 +495,7 @@ class SkillSynthesizer:
         return steps
 
     @staticmethod
-    def _build_trigger_conditions(tools: List[str], intent: str, pattern: Dict[str, Any]) -> List[str]:
+    def _build_trigger_conditions(tools: list[str], intent: str, pattern: dict[str, Any]) -> list[str]:
         """Generate trigger conditions for when to activate this skill."""
         conditions = []
         tool_set = set(tools)
@@ -488,7 +518,7 @@ class SkillSynthesizer:
         return conditions
 
     @staticmethod
-    def _build_reasoning_guidelines(tools: List[str], intent: str) -> List[str]:
+    def _build_reasoning_guidelines(tools: list[str], intent: str) -> list[str]:
         """Generate reasoning guidelines for the skill."""
         guidelines = [
             "Assess whether this workflow fits the current task before starting",
@@ -506,7 +536,7 @@ class SkillSynthesizer:
         return guidelines
 
     @staticmethod
-    def _build_verification_checks(tools: List[str]) -> List[str]:
+    def _build_verification_checks(tools: list[str]) -> list[str]:
         """Generate verification checklist."""
         checks = ["Primary goal achieved"]
         tool_set = set(tools)
@@ -520,7 +550,7 @@ class SkillSynthesizer:
         return checks
 
     @staticmethod
-    def _build_diagnostic_steps(error_type: str, error_tool: str) -> List[str]:
+    def _build_diagnostic_steps(error_type: str, error_tool: str) -> list[str]:
         """Generate diagnostic reasoning steps for error recovery."""
         steps = [
             f"Classify the error — confirm this is a {error_type}",
@@ -537,7 +567,7 @@ class SkillSynthesizer:
     # Skill rendering
     # ------------------------------------------------------------------
 
-    def _render_skill_md(self, skill_name: str, pattern: Dict[str, Any]) -> str:
+    def _render_skill_md(self, skill_name: str, pattern: dict[str, Any]) -> str:
         """Render a SKILL.md from the appropriate Jinja2 template."""
         allowed_tools = self._infer_allowed_tools(pattern)
         tools = [t for t in (pattern.get("tool_sequence") or "").split("|") if t]
@@ -548,20 +578,20 @@ class SkillSynthesizer:
         capabilities = self._compute_capabilities(tools)
 
         # Common template variables
-        common = dict(
-            skill_name=skill_name,
-            description=pattern["description"],
-            allowed_tools=allowed_tools,
-            score=pattern["score"],
-            frequency=pattern["frequency"],
-            project_count=len(projects),
-            projects=projects,
-            pattern_id=pattern["pattern_id"],
-            last_seen=pattern.get("last_seen", ""),
-            process_code=process_code,
-            intent=intent,
-            capabilities=capabilities,
-        )
+        common = {
+            "skill_name": skill_name,
+            "description": pattern["description"],
+            "allowed_tools": allowed_tools,
+            "score": pattern["score"],
+            "frequency": pattern["frequency"],
+            "project_count": len(projects),
+            "projects": projects,
+            "pattern_id": pattern["pattern_id"],
+            "last_seen": pattern.get("last_seen", ""),
+            "process_code": process_code,
+            "intent": intent,
+            "capabilities": capabilities,
+        }
 
         ptype = pattern["pattern_type"]
 
@@ -622,7 +652,7 @@ class SkillSynthesizer:
             )
 
     @staticmethod
-    def _parse_metadata(pattern: Dict[str, Any]) -> Dict[str, Any]:
+    def _parse_metadata(pattern: dict[str, Any]) -> dict[str, Any]:
         """Parse the pattern's stored metadata JSON into a dict."""
         raw = pattern.get("metadata")
         if not raw:
@@ -633,12 +663,12 @@ class SkillSynthesizer:
         except (json.JSONDecodeError, TypeError):
             return {}
 
-    def _get_metadata_field(self, pattern: Dict[str, Any], field: str, default: Any = None) -> Any:
+    def _get_metadata_field(self, pattern: dict[str, Any], field: str, default: Any = None) -> Any:
         """Extract a field from the pattern's stored metadata JSON."""
         meta = self._parse_metadata(pattern)
         return meta.get(field, default) if meta else default
 
-    def _infer_allowed_tools(self, pattern: Dict[str, Any]) -> List[str]:
+    def _infer_allowed_tools(self, pattern: dict[str, Any]) -> list[str]:
         """Extract unique tool names with smart Bash scope parsing."""
         tool_seq = pattern.get("tool_sequence") or ""
         seen = set()
@@ -658,7 +688,7 @@ class SkillSynthesizer:
                 result.append(tool_entry)
         return result
 
-    def _get_bash_scope(self, pattern: Dict[str, Any]) -> Optional[str]:
+    def _get_bash_scope(self, pattern: dict[str, Any]) -> str | None:
         """Extract Bash scope from pattern metadata commands."""
         commands = self._get_metadata_field(pattern, "commands", [])
         if not commands:
@@ -671,7 +701,7 @@ class SkillSynthesizer:
         return None
 
     @staticmethod
-    def _parse_bash_scope(cmd: str) -> Optional[str]:
+    def _parse_bash_scope(cmd: str) -> str | None:
         """Extract scoped Bash permission from a command string."""
         parts = cmd.split()
         if not parts:
@@ -686,7 +716,7 @@ class SkillSynthesizer:
             return None
         return f"{parts[0]} *"
 
-    def _route_preferences_to_memory(self, pattern: Dict[str, Any]) -> None:
+    def _route_preferences_to_memory(self, pattern: dict[str, Any]) -> None:
         """Route preference_signal patterns to memory instead of skills.
 
         Writes to memory/preferences-m2s.md topic file and adds a reference
@@ -775,9 +805,9 @@ class SkillSynthesizer:
         self,
         conn: sqlite3.Connection,
         skill_name: str,
-        pattern: Dict[str, Any],
+        pattern: dict[str, Any],
         content: str,
-    ) -> None:
+    ) -> bool:
         """Insert skill record into the skills table."""
         skill_id = hashlib.sha256(pattern["pattern_id"].encode()).hexdigest()[:16]
         content_hash = hashlib.sha256(content.encode()).hexdigest()
@@ -812,6 +842,8 @@ class SkillSynthesizer:
                 "Skill name '%s' already exists (collision from pattern %s), skipped registration",
                 skill_name, pattern["pattern_id"],
             )
+            return False
+        return True
 
     def _promote_skill(self, conn: sqlite3.Connection, skill_name: str) -> str:
         """Copy skill from staging to skills_dir and update DB state."""

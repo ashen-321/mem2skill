@@ -11,11 +11,10 @@ quarantine when the rolling pass-rate falls below a threshold.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Deque, Dict, List, Sequence
 
 from mem2skills.core.skill_ir import SkillIR, signature
-
 
 # ---- MMR ------------------------------------------------------------------
 
@@ -28,7 +27,7 @@ def _jaccard(a: SkillIR, b: SkillIR) -> float:
     return len(sa & sb) / len(sa | sb)
 
 
-def _tokens(ir: SkillIR) -> List[str]:
+def _tokens(ir: SkillIR) -> list[str]:
     out = list(ir.parameters.keys())
     out.extend(p for p in ir.preconditions)
     out.extend(p for p in ir.postconditions)
@@ -53,10 +52,10 @@ def mmr_select(
     k: int = 20,
     lam: float = 0.65,
     min_diversity_tau: float = 0.30,
-) -> List[SkillIR]:
+) -> list[SkillIR]:
     """Maximal Marginal Relevance selection."""
-    selected: List[SkillIR] = []
-    remaining: List[SkillIR] = list(pool)
+    selected: list[SkillIR] = []
+    remaining: list[SkillIR] = list(pool)
 
     while remaining and len(selected) < k:
         best = None
@@ -81,9 +80,9 @@ def mmr_select(
     return selected
 
 
-def cluster_dedupe(skills: Sequence[SkillIR]) -> List[SkillIR]:
+def cluster_dedupe(skills: Sequence[SkillIR]) -> list[SkillIR]:
     """Keep at most one skill per intent_cluster (correlated equilibrium)."""
-    by_sig: Dict[tuple, SkillIR] = {}
+    by_sig: dict[tuple, SkillIR] = {}
     for ir in skills:
         sig = signature(ir)
         existing = by_sig.get(sig)
@@ -98,7 +97,7 @@ def curate(
     k: int = 20,
     lam: float = 0.65,
     min_diversity_tau: float = 0.30,
-) -> List[SkillIR]:
+) -> list[SkillIR]:
     """End-to-end curation: dedupe by cluster, then MMR-select up to k."""
     deduped = cluster_dedupe(pool)
     return mmr_select(deduped, k=k, lam=lam, min_diversity_tau=min_diversity_tau)
@@ -115,8 +114,8 @@ class DriftMonitor:
     """
     window: int = 50
     alarm_threshold: float = 0.50
-    _signals: Dict[str, Deque[int]] = field(default_factory=dict)
-    _alarms: Dict[str, int] = field(default_factory=dict)
+    _signals: dict[str, deque[int]] = field(default_factory=dict)
+    _alarms: dict[str, int] = field(default_factory=dict)
 
     def record(self, skill_id: str, success: bool) -> None:
         q = self._signals.setdefault(skill_id, deque(maxlen=self.window))

@@ -1,4 +1,4 @@
-# mem2skills v0.3 — Architecture
+# mem2skills v0.4 — Architecture
 
 This document maps the design (`DESIGN.md`) onto code. Read [`DESIGN.md`](./DESIGN.md) for *why*; this document covers *how*.
 
@@ -51,7 +51,7 @@ src/mem2skills/
 │   ├── queries.py
 │   └── migrations/
 │       ├── 0001_initial.sql        # v0.1.1
-│       ├── 0002_skill_ir.sql       # v0.3 — adds 4 tables
+│       ├── 0002_skill_ir.sql       # v0.4 — adds 4 tables
 │       ├── 0002_skill_ir.down.sql
 │       └── ...
 ├── templates/                  # Jinja2 templates per compiler
@@ -120,7 +120,7 @@ src/mem2skills/
 
 Single SQLite database at `~/.mem2skills/mem2skills.db` (WAL mode). Schema-versioned migrations live in `db/migrations/`.
 
-### v0.3 schema additions
+### v0.4 schema additions
 
 | Table | Purpose | Key columns |
 |---|---|---|

@@ -7,6 +7,7 @@ import json
 
 import pytest
 
+import mem2skills.mcp_server as mcp_server
 from mem2skills.mcp_tools import m2s_run_pipeline, m2s_search_sessions, m2s_status
 
 
@@ -78,3 +79,24 @@ class TestMcpRunPipeline:
         result = json.loads(m2s_run_pipeline("bad1,bad2"))
         assert "error" in result
         assert "bad1" in str(result["error"])
+
+
+@pytest.mark.unit
+class TestMcpWrapper:
+    def test_wrapper_functions_delegate(self, monkeypatch):
+        monkeypatch.setattr(mcp_server, "_status", lambda: "status-json")
+        monkeypatch.setattr(
+            mcp_server,
+            "_search_sessions",
+            lambda query, project="", limit=20: f"{query}:{project}:{limit}",
+        )
+        monkeypatch.setattr(mcp_server, "_run_pipeline", lambda phases="extract": phases)
+
+        assert mcp_server.m2s_status() == "status-json"
+        assert mcp_server.status_resource() == "status-json"
+        assert mcp_server.m2s_search_sessions("Read", project="p", limit=3) == "Read:p:3"
+        assert mcp_server.m2s_run_pipeline("extract,analyze") == "extract,analyze"
+
+    def test_fallback_registers_tools_without_fastmcp(self):
+        assert len(getattr(mcp_server.mcp, "tools", [])) >= 3
+        assert len(getattr(mcp_server.mcp, "resources", [])) >= 1

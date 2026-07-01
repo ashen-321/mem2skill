@@ -16,9 +16,10 @@ import re
 import shutil
 import sqlite3
 from collections import defaultdict
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from mem2skills.config import Config
 
@@ -57,7 +58,7 @@ class SkillUpdater:
         self.auto_retire_score = config.get("lifecycle.auto_retire_score", 0.3)
         self.staging_dir = Path(config.get("paths.staging", "~/.claude/mem2skills/staging")).expanduser()
 
-    def update(self) -> Dict[str, Any]:
+    def update(self) -> dict[str, Any]:
         """Run full lifecycle update. Returns stats dict."""
         stats = {
             "user_edits_detected": 0,
@@ -74,7 +75,7 @@ class SkillUpdater:
 
         self._regeneration_count = 0
 
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn:
             conn.row_factory = sqlite3.Row
             stats["user_edits_detected"] = self._detect_user_edits(conn)
             stats["low_value_retired"] = self._retire_low_value(conn)
@@ -93,7 +94,7 @@ class SkillUpdater:
 
     def retire_skill(self, skill_name: str) -> None:
         """Retire a skill by name: archive the file and update DB."""
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(
                 "SELECT skill_id, state, tier, install_path FROM skills WHERE skill_name = ?",
@@ -207,7 +208,7 @@ class SkillUpdater:
         return count
 
     @staticmethod
-    def _parse_skill_description(description: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    def _parse_skill_description(description: str | None) -> tuple[str | None, str | None]:
         """Recover (pattern_type, tool_sequence) from a synthesized skill's
         description (e.g. "Tool sequence: Read → Edit → Bash",
         "Command pattern: ls"). Returns (None, None) when unrecognized."""
@@ -268,7 +269,7 @@ class SkillUpdater:
         return count
 
     def _check_pattern_evolved(
-        self, pattern_tool_sequence: Optional[str], template_content: Optional[str],
+        self, pattern_tool_sequence: str | None, template_content: str | None,
     ) -> bool:
         """Check if a pattern's tool_sequence differs from what's in the skill template.
 
@@ -416,7 +417,7 @@ class SkillUpdater:
             return 0
 
         # Parse tool sequences
-        skills_seqs: List[Tuple[str, str, List[str]]] = []
+        skills_seqs: list[tuple[str, str, list[str]]] = []
         for row in rows:
             tools = row["tool_sequence"].split("|")
             skills_seqs.append((row["skill_id"], row["skill_name"], tools))
@@ -500,7 +501,7 @@ class SkillUpdater:
             retired = rows_sorted[1:]
 
             # 5. Compute merged name from union of all tool sequences
-            all_tools: Set[str] = set()
+            all_tools: set[str] = set()
             for row in rows:
                 pattern = conn.execute(
                     "SELECT tool_sequence FROM patterns WHERE pattern_id = ?",
@@ -586,9 +587,9 @@ class SkillUpdater:
         return merged_count
 
     @staticmethod
-    def _cluster_proposals(proposals) -> List[Set[str]]:
+    def _cluster_proposals(proposals: list[dict[str, Any]]) -> list[set[str]]:
         """Group merge proposals into connected clusters using union-find."""
-        parent: Dict[str, str] = {}
+        parent: dict[str, str] = {}
 
         def find(x: str) -> str:
             while parent.get(x, x) != x:
@@ -604,7 +605,7 @@ class SkillUpdater:
         for p in proposals:
             union(p["skill_a_id"], p["skill_b_id"])
 
-        groups: Dict[str, Set[str]] = defaultdict(set)
+        groups: dict[str, set[str]] = defaultdict(set)
         all_ids = set()
         for p in proposals:
             all_ids.add(p["skill_a_id"])
@@ -615,7 +616,7 @@ class SkillUpdater:
         return list(groups.values())
 
     @staticmethod
-    def _generate_merged_name(all_tools: Set[str], survivor) -> str:
+    def _generate_merged_name(all_tools: set[str], survivor: sqlite3.Row) -> str:
         """Generate a name for the merged skill reflecting combined capabilities."""
         from mem2skills.core.analyzer import BASIC_TOOLS
 
@@ -686,8 +687,8 @@ class SkillUpdater:
         skill_id: str,
         from_state: str,
         to_state: str,
-        from_tier: Optional[str],
-        to_tier: Optional[str],
+        from_tier: str | None,
+        to_tier: str | None,
         reason: str,
     ) -> None:
         """Write to skill_transitions audit table."""
@@ -701,7 +702,7 @@ class SkillUpdater:
         )
 
     @staticmethod
-    def _jaccard_similarity(seq_a: List[str], seq_b: List[str]) -> float:
+    def _jaccard_similarity(seq_a: list[str], seq_b: list[str]) -> float:
         """Compute Jaccard similarity between two tool sequences."""
         set_a = set(seq_a)
         set_b = set(seq_b)

@@ -4,10 +4,10 @@ Comprehensive regex patterns for detecting secrets, credentials, tokens, and PII
 """
 
 import re
-from typing import List, Pattern
+from re import Pattern
 
 # Compile all patterns for performance
-SECRET_PATTERNS: List[Pattern] = [
+SECRET_PATTERNS: list[Pattern] = [
     # API Keys and Tokens
     re.compile(r"(api[_-]?key|apikey)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})", re.IGNORECASE),
     re.compile(r"(?i)(access[_-]?token|accesstoken)\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{20,})"),
@@ -87,7 +87,7 @@ SECRET_PATTERNS: List[Pattern] = [
 ]
 
 # Paths that commonly contain secrets
-SECRET_FILE_PATTERNS: List[Pattern] = [
+SECRET_FILE_PATTERNS: list[Pattern] = [
     re.compile(r"\.env$", re.IGNORECASE),
     re.compile(r"\.env\.\w+$", re.IGNORECASE),
     re.compile(r"credentials?\.json$", re.IGNORECASE),
@@ -103,7 +103,7 @@ SECRET_FILE_PATTERNS: List[Pattern] = [
 ]
 
 # Username patterns for hashing
-USERNAME_PATTERNS: List[Pattern] = [
+USERNAME_PATTERNS: list[Pattern] = [
     re.compile(r"/home/([^/]+)"),
     re.compile(r"/Users/([^/]+)"),
     re.compile(r"C:\\Users\\([^\\]+)"),

@@ -73,7 +73,7 @@ The active backend ("live DB" vs "sample snapshot") is shown in the header.
 cd ..                 # the mem2skills repo root
 uv run m2s init
 uv run m2s run        # extract → analyze → synthesize → update
-# (or the v0.3 path:)  uv run m2s run --v2
+# (or the v0.4 path:)  uv run m2s run --v2
 ```
 
 …then restart the demo. To refresh the bundled snapshot from your live DB:

@@ -6,8 +6,8 @@ import ast
 import json
 
 from mem2skills.adapters._common import (
-    CompiledArtefact,
     EXEC_PREAMBLE,
+    CompiledArtefact,
     parameters_to_jsonschema,
     render_executable_steps,
     safe_filename,

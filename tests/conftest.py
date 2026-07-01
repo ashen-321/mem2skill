@@ -5,8 +5,8 @@ Provides common test fixtures including in-memory database, config, and sample d
 
 import sqlite3
 import tempfile
+from collections.abc import Generator
 from pathlib import Path
-from typing import Generator
 
 import pytest
 

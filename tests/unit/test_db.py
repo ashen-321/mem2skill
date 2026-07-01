@@ -264,10 +264,10 @@ def test_v2_columns_exist(db_conn):
 def test_v1_to_v3_migration(test_config):
     """Test chained migration from v1 schema through v2, v3, to v4."""
     from mem2skills.db.schema import (
+        SCHEMA_VERSION,
         _migrate_v1_to_v2,
         _migrate_v2_to_v3,
         _migrate_v3_to_v4,
-        SCHEMA_VERSION,
     )
     db_path = test_config.get("paths.database")
 

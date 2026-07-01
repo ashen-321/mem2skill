@@ -1,7 +1,7 @@
 """Tests for the SkillUpdater lifecycle engine."""
 
 import hashlib
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -362,7 +362,7 @@ class TestClusterProposals:
         ]
         clusters = SkillUpdater._cluster_proposals(proposals)
         assert len(clusters) == 2
-        ids = [c for c in clusters]
+        ids = list(clusters)
         assert {"s1", "s2"} in ids
         assert {"s3", "s4"} in ids
 

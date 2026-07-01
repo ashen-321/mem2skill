@@ -1,7 +1,7 @@
 # Skill Intermediate Representation (Skill IR) — v1 Specification
 
 **Version:** `skill-ir/v1`
-**Status:** binding for `mem2skills` v0.3 and the five v0.3 compilers.
+**Status:** binding for `mem2skills` v0.4 and the five v0.4 compilers.
 **Reference:** [`DESIGN.md §3.1`](./DESIGN.md), [`ARCHITECTURE.md §5`](./ARCHITECTURE.md).
 
 ---

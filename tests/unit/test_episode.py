@@ -1,6 +1,5 @@
 """Unit tests for episode segmentation (Stage 1)."""
 
-import pytest
 
 from mem2skills.core.episode import EpisodeBundle, ToolCallRecord, best_signal, is_success
 from mem2skills.core.segmenter import SessionEvent, segment_session

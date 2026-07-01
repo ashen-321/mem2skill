@@ -4,29 +4,29 @@ import pytest
 
 from mem2skills.core.skill_ir import (
     SCHEMA_ID,
+    JudgeRecord,
+    ParamSpec,
     Procedure,
     Provenance,
     SkillIR,
     SkillIRValidationError,
+    Verification,
     canonical_name,
     signature,
-    Verification,
-    JudgeRecord,
-    ParamSpec,
 )
 
 
 def _minimal_ir(**overrides):
-    base = dict(
-        name="incident-bisect",
-        description="Bisect to a regressing commit.",
-        procedure=Procedure(steps=[{"tool": "Bash", "args": {"command": "git status"}}]),
-        provenance=Provenance(
+    base = {
+        "name": "incident-bisect",
+        "description": "Bisect to a regressing commit.",
+        "procedure": Procedure(steps=[{"tool": "Bash", "args": {"command": "git status"}}]),
+        "provenance": Provenance(
             source_episodes=["ep-1"],
             induction_method="anti-unification",
             confidence=0.5,
         ),
-    )
+    }
     base.update(overrides)
     return SkillIR(**base)
 

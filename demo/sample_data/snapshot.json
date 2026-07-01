@@ -11573,7 +11573,7 @@
         },
         {
           "tool": "Bash",
-          "command": "cd /codes/mem2skills\n# Files to edit (exclude ipynb checkpoints)\nFILES=$(grep -rln \"0\\.2\\|v0\\.2\" --include=\"*.md\" . | grep -v ipynb_checkpoints)\necho \"Editing: $(echo \"$FILES\" | wc -l) files\"\n\nfor f in $FILES; do\n  # Order matters: longest/most-specific first.\n  #   v0.2.0-dev -> v0.3.0-dev ; 0.2.0-dev -> 0.3.0-dev\n  #   v0.2.0 -> v0.3.0\n  #   v0.2 (not followed by a digit) -> v0.3   [avoids touching v0.2.x already handled]\n  #   \"version 0.2...\" and \"mem2skills 0.2...\" -> 0.3\n  # Guard: \\b before 0.2 so 0.20/0.25 in \"0.20\" won't match the \"0.2.0\" rules,\n  # and the bare-v0.2 rule requires the char after \"0.2\" to NOT be a digit.\n  sed -i -E \\\n    -e 's/v0\\.2\\.0-dev/v0.3.0-dev/g' \\\n    -e 's/([^v0-9.])0\\.2\\.0-dev/\\10.3.0-dev/g' \\\n    -e 's/^0\\.2\\.0-dev/0.3.0-dev/g' \\\n    -e 's/v0\\.2\\.0/v0.3.0/g' \\\n    -e 's/(version |mem2skills )0\\.2\\.0/\\10.3.0/g' \\\n    -e 's/v0\\.2([^.0-9])/v0.3\\1/g' \\\n    -e 's/v0\\.2$/v0.3/g' \\\n    \"$f\"\ndone\necho \"done\"",
+          "command": "cd /codes/mem2skills\n# Files to edit (exclude ipynb checkpoints)\nFILES=$(grep -rln \"0\\.2\\|v0\\.2\" --include=\"*.md\" . | grep -v ipynb_checkpoints)\necho \"Editing: $(echo \"$FILES\" | wc -l) files\"\n\nfor f in $FILES; do\n  # Order matters: longest/most-specific first.\n  #   v0.2.0-dev -> v0.4.0-dev ; 0.2.0-dev -> 0.4.0-dev\n  #   v0.2.0 -> v0.4.0\n  #   v0.2 (not followed by a digit) -> v0.4   [avoids touching v0.2.x already handled]\n  #   \"version 0.2...\" and \"mem2skills 0.2...\" -> 0.3\n  # Guard: \\b before 0.2 so 0.20/0.25 in \"0.20\" won't match the \"0.2.0\" rules,\n  # and the bare-v0.2 rule requires the char after \"0.2\" to NOT be a digit.\n  sed -i -E \\\n    -e 's/v0\\.2\\.0-dev/v0.4.0-dev/g' \\\n    -e 's/([^v0-9.])0\\.2\\.0-dev/\\10.4.0-dev/g' \\\n    -e 's/^0\\.2\\.0-dev/0.4.0-dev/g' \\\n    -e 's/v0\\.2\\.0/v0.4.0/g' \\\n    -e 's/(version |mem2skills )0\\.2\\.0/\\10.4.0/g' \\\n    -e 's/v0\\.2([^.0-9])/v0.4\\1/g' \\\n    -e 's/v0\\.2$/v0.4/g' \\\n    \"$f\"\ndone\necho \"done\"",
           "description": "Bump version labels in markdown files",
           "exit_code": 0,
           "error": null,
@@ -11593,7 +11593,7 @@
           "description": "Verify version bump and that coefficients survived",
           "exit_code": 0,
           "error": null,
-          "excerpt": "=== m2s --version (need reinstall? check importable version) ===\nmem2skills 0.3.0-dev\nmem2skills, version 0.3.0-dev\n\n=== SAFETY: coefficients / weights / ruff pin must be UNCHANGED ===\nDESIGN.md score"
+          "excerpt": "=== m2s --version (need reinstall? check importable version) ===\nmem2skills 0.4.0-dev\nmem2skills, version 0.4.0-dev\n\n=== SAFETY: coefficients / weights / ruff pin must be UNCHANGED ===\nDESIGN.md score"
         },
         {
           "tool": "Bash",
@@ -11689,7 +11689,7 @@
           "description": null,
           "exit_code": 0,
           "error": null,
-          "excerpt": "1\t# mem2skills v0.3 \u2014 Deployment Documentation\n2\t\n3\t**Status:** deployment plan, pre-implementation\n4\t**Target version:** `mem2skills==0.2.0`\n5\t**Builds on:** `mem2skills==0.1.1` (shipped)\n6\t**Design "
+          "excerpt": "1\t# mem2skills v0.4 \u2014 Deployment Documentation\n2\t\n3\t**Status:** deployment plan, pre-implementation\n4\t**Target version:** `mem2skills==0.2.0`\n5\t**Builds on:** `mem2skills==0.1.1` (shipped)\n6\t**Design "
         },
         {
           "tool": "Edit",
@@ -11713,7 +11713,7 @@
           "description": null,
           "exit_code": 0,
           "error": null,
-          "excerpt": "242\t- [ ] `m2s --version` reports `0.2.0`, not `0.3.0-dev`"
+          "excerpt": "242\t- [ ] `m2s --version` reports `0.2.0`, not `0.4.0-dev`"
         },
         {
           "tool": "Bash",
@@ -11737,7 +11737,7 @@
           "description": null,
           "exit_code": 0,
           "error": null,
-          "excerpt": "398\t5. Cut `0.2.0` release; tag `v0.3.0`; publish wheels."
+          "excerpt": "398\t5. Cut `0.2.0` release; tag `v0.4.0`; publish wheels."
         },
         {
           "tool": "Bash",
@@ -11817,7 +11817,7 @@
           "description": "Final confirmation: version, tests, changed files",
           "exit_code": 0,
           "error": null,
-          "excerpt": "=== m2s --version ===\nmem2skills, version 0.3.0-dev\n\n=== tests ===\n============================================================================================================== 404 passed, 1 warning "
+          "excerpt": "=== m2s --version ===\nmem2skills, version 0.4.0-dev\n\n=== tests ===\n============================================================================================================== 404 passed, 1 warning "
         },
         {
           "tool": "Bash",

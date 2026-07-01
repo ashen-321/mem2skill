@@ -1,6 +1,5 @@
 """Unit tests for Stage 5 curator + drift monitor."""
 
-import pytest
 
 from mem2skills.core.curator import DriftMonitor, cluster_dedupe, curate, mmr_select
 from mem2skills.core.skill_ir import (

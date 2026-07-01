@@ -14,14 +14,12 @@ returns None and the caller falls back to `steps:`.
 
 from __future__ import annotations
 
-from typing import Optional
-
 from mem2skills.core.anti_unify import AbstractedTrace, AbstractStep
 
 _SHELL_TOOLS = {"Bash"}
 
 
-def _command_for_step(step: AbstractStep) -> Optional[str]:
+def _command_for_step(step: AbstractStep) -> str | None:
     """Best command for a Bash step, or None if none is recoverable.
 
     Preference: constant arg > ``${param}`` placeholder > captured example.
@@ -45,7 +43,7 @@ def _command_for_step(step: AbstractStep) -> Optional[str]:
     return None
 
 
-def maybe_induce_program(trace: AbstractedTrace) -> Optional[str]:
+def maybe_induce_program(trace: AbstractedTrace) -> str | None:
     """Return a newline-joined shell program, or None if `steps:` is preferable.
 
     Emits a program only when *every* step (required and optional) is a shell

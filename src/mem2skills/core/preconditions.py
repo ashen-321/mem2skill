@@ -8,15 +8,13 @@ state inference.
 
 from __future__ import annotations
 
-from typing import List, Tuple
-
 from mem2skills.core.episode import EpisodeBundle, is_success
 
 
-def synthesize_pre_post(bundles: List[EpisodeBundle]) -> Tuple[List[str], List[str]]:
+def synthesize_pre_post(bundles: list[EpisodeBundle]) -> tuple[list[str], list[str]]:
     """Return (preconditions, postconditions)."""
-    pre: List[str] = []
-    post: List[str] = []
+    pre: list[str] = []
+    post: list[str] = []
 
     tools_seen = set()
     for b in bundles:

@@ -6,9 +6,9 @@ Loads configuration from YAML files with sensible defaults.
 import copy
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
 
@@ -147,13 +147,13 @@ DEFAULT_CONFIG = {
 class Config:
     """Configuration manager with defaults and file loading."""
 
-    def __init__(self, config_path: Optional[Path] = None):
+    def __init__(self, config_path: Path | None = None):
         """Initialize configuration.
 
         Args:
             config_path: Path to YAML config file. If None, uses defaults.
         """
-        self._config: Dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
+        self._config: dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
         self._config_path = config_path
 
         if config_path and config_path.exists():
@@ -165,7 +165,7 @@ class Config:
     def _load_from_file(self, path: Path) -> None:
         """Load configuration from YAML file."""
         try:
-            with open(path, "r") as f:
+            with open(path) as f:
                 user_config = yaml.safe_load(f)
 
             if user_config:
@@ -174,7 +174,7 @@ class Config:
         except Exception as e:
             logger.warning(f"Failed to load config from {path}: {e}. Using defaults.")
 
-    def _merge_config(self, base: Dict, override: Dict) -> None:
+    def _merge_config(self, base: dict, override: dict) -> None:
         """Recursively merge override config into base config."""
         for key, value in override.items():
             if key in base and isinstance(base[key], dict) and isinstance(value, dict):
@@ -236,7 +236,7 @@ class Config:
             config = config[part]
         config[parts[-1]] = value
 
-    def save(self, path: Optional[Path] = None) -> None:
+    def save(self, path: Path | None = None) -> None:
         """Save configuration to YAML file.
 
         Args:
@@ -264,12 +264,12 @@ class Config:
         logger.info(f"Saved configuration to {output_path}")
 
     @property
-    def config(self) -> Dict[str, Any]:
+    def config(self) -> dict[str, Any]:
         """Get the full configuration dictionary."""
         return self._config
 
 
-def load_config(config_path: Optional[Path] = None) -> Config:
+def load_config(config_path: Path | None = None) -> Config:
     """Load configuration from file or use defaults.
 
     Args:

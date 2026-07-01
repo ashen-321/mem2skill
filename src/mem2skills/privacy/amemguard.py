@@ -14,15 +14,15 @@ line under monotonic append/edit semantics.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import List, Sequence
 
 
 @dataclass
 class ConsensusReport:
-    accepted_lines: List[str] = field(default_factory=list)
-    rejected_lines: List[str] = field(default_factory=list)
+    accepted_lines: list[str] = field(default_factory=list)
+    rejected_lines: list[str] = field(default_factory=list)
     snapshots_consulted: int = 0
     consensus_threshold: int = 0
 
@@ -31,7 +31,7 @@ class ConsensusReport:
         return bool(self.rejected_lines)
 
 
-def _added_lines(prev: Sequence[str], curr: Sequence[str]) -> List[str]:
+def _added_lines(prev: Sequence[str], curr: Sequence[str]) -> list[str]:
     """Lines present in `curr` but not in `prev` (set diff, order preserved)."""
     prev_set = set(prev)
     return [ln for ln in curr if ln not in prev_set]
@@ -94,8 +94,8 @@ def consensus_check(
     # Lines unchanged from latest are accepted unconditionally.
     unchanged = [ln for ln in candidate_lines if ln not in new_lines]
 
-    accepted: List[str] = list(unchanged)
-    rejected: List[str] = []
+    accepted: list[str] = list(unchanged)
+    rejected: list[str] = []
     snapshot_lines = [
         [s for s in snap.splitlines() if s.strip()] for snap in history
     ]

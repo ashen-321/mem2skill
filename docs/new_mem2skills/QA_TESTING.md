@@ -1,4 +1,4 @@
-# mem2skills v0.3 — QA & Testing Strategy
+# mem2skills v0.4 — QA & Testing Strategy
 
 **Audience:** engineers writing code, reviewers approving PRs, SREs gating releases.
 **Pre-reads:** [`DEPLOYMENT.md`](./DEPLOYMENT.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`SKILL_IR_SPEC.md`](./SKILL_IR_SPEC.md).
@@ -37,7 +37,7 @@ Every PR runs unit + integration + e2e. RLVR/adversarial tiers run nightly. Benc
 
 Per-module, fast (≤ 5 s each), deterministic, no I/O outside the temp dir.
 
-**Mandatory unit suites for v0.3.**
+**Mandatory unit suites for v0.4.**
 
 | File | Coverage target |
 |---|---|
@@ -72,7 +72,7 @@ Multi-module, still no network. Uses fixture sessions and IR.
 | `test_abstract_to_curate.py` | Candidate IR → curated library (Stage 3/4 mocked) |
 | `test_compilers.py` | Each golden IR compiles through all 5 targets and `validate()` passes |
 | `test_drift_quarantine.py` | Seeded drift events trigger quarantine within window |
-| `test_migration.py` | v0.1.1 db → v0.3 db with no data loss |
+| `test_migration.py` | v0.1.1 db → v0.4 db with no data loss |
 | `test_mcp_server.py` | MCP tool registration / invocation round-trip |
 
 ### 2.3 RLVR tier (`tests/rlvr/`) — Stage 3 verification under realistic rollouts
@@ -186,7 +186,7 @@ PR gate = green PR column. Pre-release gate = green pre-release column **and** O
 | `m2s verify --game` per skill (mock judges) | ≤ 5 s |
 | `m2s curate` on 200-skill library | ≤ 5 s |
 | `m2s compile claude_code` per skill | ≤ 200 ms |
-| Schema migration v0.1.1 → v0.3 (1k skills) | ≤ 2 s |
+| Schema migration v0.1.1 → v0.4 (1k skills) | ≤ 2 s |
 
 Regression > 20% from baseline is a CI failure. Track with `pytest-benchmark`.
 
@@ -228,7 +228,7 @@ Each negative case has an integration test that asserts the *failure mode is exe
 
 ## 9. Manual QA — pre-release checklist
 
-Before tagging `v0.3.0`:
+Before tagging `v0.4.0`:
 
 - [ ] All CI tiers green on Python 3.10, 3.11, 3.12 × Linux, macOS
 - [ ] Coverage ≥ 85% on `core/`, `adapters/`, `judge/`, `proposer/`
@@ -239,13 +239,13 @@ Before tagging `v0.3.0`:
 - [ ] MIGRATION.md verified by upgrading a real v0.1.1 install
 - [ ] All five worked-example skills are in the shipped library
 - [ ] Cost meter reports projected and actual spend correctly on a sample run with budget cap
-- [ ] `m2s --version` reports `0.3.0`, not `0.3.0-dev`
+- [ ] `m2s --version` reports `0.4.0`, not `0.4.0-dev`
 
 ---
 
 ## 10. Bug intake & triage
 
-- Bugs filed against v0.3 must include `m2s status --json`, the relevant log under `~/.mem2skills/logs/`, and the affected `skill_id` if any.
+- Bugs filed against v0.4 must include `m2s status --json`, the relevant log under `~/.mem2skills/logs/`, and the affected `skill_id` if any.
 - Severity:
   - **S1**: data loss, secret leak, sandbox escape, judge-panel API key exposure. Patch within 24 h.
   - **S2**: correctness in admit/reject/quarantine. Patch within 1 week.

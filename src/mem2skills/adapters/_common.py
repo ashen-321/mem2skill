@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 from mem2skills.core.skill_ir import SkillIR
 
@@ -109,7 +108,7 @@ class CompiledArtefact:
 
 def render_steps_as_markdown(ir: SkillIR) -> str:
     """Render `procedure.steps` as a numbered Markdown list."""
-    lines: List[str] = []
+    lines: list[str] = []
     if ir.procedure.program:
         lines.append("```")
         lines.append(ir.procedure.program)
@@ -122,7 +121,7 @@ def render_steps_as_markdown(ir: SkillIR) -> str:
             continue
         tool = step.get("tool", "?")
         optional = " *(optional)*" if step.get("optional") else ""
-        bits: List[str] = [f"{i}. **{tool}**{optional}"]
+        bits: list[str] = [f"{i}. **{tool}**{optional}"]
         args = step.get("args") or {}
         params = step.get("params") or {}
         for k, v in args.items():
@@ -151,18 +150,23 @@ def render_steps_as_markdown(ir: SkillIR) -> str:
     return "\n".join(lines)
 
 
-def _step_commands(ir: SkillIR) -> List[dict]:
+def _step_commands(ir: SkillIR) -> list[dict]:
     """Flatten an IR procedure into an ordered list of executable directives.
 
     Each directive is one of:
       {"kind": "shell", "cmd": <str>, "param": <param-name|None>, "optional": bool}
-      {"kind": "read",  "path": <str>, "param": <param-name|None>, "optional": bool}
+      {"kind": "read",  "path": <str>, "path_param": <param-name|None>, "optional": bool}
+      {"kind": "write", "path": <str>, "path_param": <param-name|None>,
+       "content": <str>, "content_param": <param-name|None>, "optional": bool}
+      {"kind": "edit",  "path": <str>, "path_param": <param-name|None>,
+       "old": <str>, "old_param": <param-name|None>, "new": <str>,
+       "new_param": <param-name|None>, "optional": bool}
       {"kind": "manual","tool": <str>, "note": <str>, "optional": bool}
 
     Concrete values come from constant args first, then captured examples, then a
     ``${param}`` placeholder resolved at runtime from the function's kwargs.
     """
-    directives: List[dict] = []
+    directives: list[dict] = []
 
     # program: form — a ready shell script, one command per line.
     if ir.procedure.program:
@@ -181,7 +185,13 @@ def _step_commands(ir: SkillIR) -> List[dict]:
         params = step.get("params") or {}
         examples = step.get("examples") or {}
 
-        def _concrete(key):
+        def _concrete(
+            key: str,
+            *,
+            args: dict = args,
+            params: dict = params,
+            examples: dict = examples,
+        ) -> tuple[str | None, str | None]:
             if key in args:
                 return str(args[key]), None
             if key in params:
@@ -199,11 +209,44 @@ def _step_commands(ir: SkillIR) -> List[dict]:
             if cmd is not None or param is not None:
                 directives.append({"kind": "shell", "cmd": cmd, "param": param, "optional": optional})
                 continue
-        if tool in ("Read", "Write", "Edit", "NotebookEdit"):
-            key = "notebook_path" if tool == "NotebookEdit" else "file_path"
-            path, param = _concrete(key)
+        if tool == "Read":
+            path, param = _concrete("file_path")
             if path is not None or param is not None:
-                directives.append({"kind": "read", "path": path, "param": param, "optional": optional})
+                directives.append({
+                    "kind": "read",
+                    "path": path,
+                    "path_param": param,
+                    "optional": optional,
+                })
+                continue
+        if tool == "Write":
+            path, path_param = _concrete("file_path")
+            content, content_param = _concrete("content")
+            if path is not None or path_param is not None:
+                directives.append({
+                    "kind": "write",
+                    "path": path,
+                    "path_param": path_param,
+                    "content": content or "",
+                    "content_param": content_param,
+                    "optional": optional,
+                })
+                continue
+        if tool == "Edit":
+            path, path_param = _concrete("file_path")
+            old, old_param = _concrete("old_string")
+            new, new_param = _concrete("new_string")
+            if path is not None or path_param is not None:
+                directives.append({
+                    "kind": "edit",
+                    "path": path,
+                    "path_param": path_param,
+                    "old": old,
+                    "old_param": old_param,
+                    "new": new or "",
+                    "new_param": new_param,
+                    "optional": optional,
+                })
                 continue
         # Anything we can't safely execute is recorded honestly as a manual step.
         directives.append({
@@ -222,15 +265,14 @@ def render_executable_steps(ir: SkillIR, indent: str = "    ") -> str:
     Shell steps run through the guard; Read steps read files; manual steps are
     recorded. The block is real, side-effect-bearing code — not a literal dump.
     """
-    lines: List[str] = []
+    lines: list[str] = []
     directives = _step_commands(ir)
     if not directives:
         lines.append(f"{indent}pass  # no executable directives")
         return "\n".join(lines)
 
-    for i, d in enumerate(directives):
+    for d in directives:
         kind = d["kind"]
-        opt = d.get("optional")
         param = d.get("param")
         if kind == "shell":
             base = json.dumps(d["cmd"]) if d["cmd"] is not None else "None"
@@ -245,7 +287,8 @@ def render_executable_steps(ir: SkillIR, indent: str = "    ") -> str:
             )
         elif kind == "read":
             base = json.dumps(d["path"]) if d["path"] is not None else "None"
-            src = f"{param} if {param} is not None else {base}" if param else base
+            path_param = d.get("path_param")
+            src = f"{path_param} if {path_param} is not None else {base}" if path_param else base
             lines.append(f"{indent}_path = {src}")
             lines.append(f"{indent}try:")
             lines.append(
@@ -257,6 +300,85 @@ def render_executable_steps(ir: SkillIR, indent: str = "    ") -> str:
             lines.append(f"{indent}except OSError as _e:")
             lines.append(
                 f"{indent}    results.append({{'tool': 'Read', 'path': _path, 'error': str(_e)}})"
+            )
+        elif kind == "write":
+            path_base = json.dumps(d["path"]) if d["path"] is not None else "None"
+            content_base = json.dumps(d.get("content", ""))
+            path_param = d.get("path_param")
+            content_param = d.get("content_param")
+            path_src = (
+                f"{path_param} if {path_param} is not None else {path_base}"
+                if path_param
+                else path_base
+            )
+            content_src = (
+                f"{content_param} if {content_param} is not None else {content_base}"
+                if content_param
+                else content_base
+            )
+            lines.append(f"{indent}_path = {path_src}")
+            lines.append(f"{indent}_content = {content_src}")
+            lines.append(f"{indent}if dry_run:")
+            lines.append(
+                f"{indent}    results.append({{'tool': 'Write', 'path': _path, 'status': 'dry-run', 'bytes': len(str(_content).encode())}})"
+            )
+            lines.append(f"{indent}else:")
+            lines.append(f"{indent}    try:")
+            lines.append(f"{indent}        _parent = os.path.dirname(_path) if _path else ''")
+            lines.append(f"{indent}        if _parent:")
+            lines.append(f"{indent}            os.makedirs(_parent, exist_ok=True)")
+            lines.append(f"{indent}        with open(_path, 'w', encoding='utf-8') as _fh:")
+            lines.append(f"{indent}            _written = _fh.write(str(_content))")
+            lines.append(
+                f"{indent}        results.append({{'tool': 'Write', 'path': _path, 'status': 'written', 'chars': _written}})"
+            )
+            lines.append(f"{indent}    except OSError as _e:")
+            lines.append(
+                f"{indent}        results.append({{'tool': 'Write', 'path': _path, 'status': 'error', 'error': str(_e)}})"
+            )
+        elif kind == "edit":
+            path_base = json.dumps(d["path"]) if d["path"] is not None else "None"
+            old_base = json.dumps(d["old"]) if d.get("old") is not None else "None"
+            new_base = json.dumps(d.get("new", ""))
+            path_param = d.get("path_param")
+            old_param = d.get("old_param")
+            new_param = d.get("new_param")
+            path_src = (
+                f"{path_param} if {path_param} is not None else {path_base}"
+                if path_param
+                else path_base
+            )
+            old_src = f"{old_param} if {old_param} is not None else {old_base}" if old_param else old_base
+            new_src = f"{new_param} if {new_param} is not None else {new_base}" if new_param else new_base
+            lines.append(f"{indent}_path = {path_src}")
+            lines.append(f"{indent}_old = {old_src}")
+            lines.append(f"{indent}_new = {new_src}")
+            lines.append(f"{indent}if dry_run:")
+            lines.append(
+                f"{indent}    results.append({{'tool': 'Edit', 'path': _path, 'status': 'dry-run'}})"
+            )
+            lines.append(f"{indent}else:")
+            lines.append(f"{indent}    try:")
+            lines.append(f"{indent}        with open(_path, 'r', encoding='utf-8') as _fh:")
+            lines.append(f"{indent}            _text = _fh.read()")
+            lines.append(f"{indent}        if _old is None:")
+            lines.append(
+                f"{indent}            results.append({{'tool': 'Edit', 'path': _path, 'status': 'error', 'error': 'old_string is required'}})"
+            )
+            lines.append(f"{indent}        elif str(_old) not in _text:")
+            lines.append(
+                f"{indent}            results.append({{'tool': 'Edit', 'path': _path, 'status': 'no-match'}})"
+            )
+            lines.append(f"{indent}        else:")
+            lines.append(f"{indent}            _updated = _text.replace(str(_old), str(_new), 1)")
+            lines.append(f"{indent}            with open(_path, 'w', encoding='utf-8') as _fh:")
+            lines.append(f"{indent}                _fh.write(_updated)")
+            lines.append(
+                f"{indent}            results.append({{'tool': 'Edit', 'path': _path, 'status': 'edited', 'replacements': 1}})"
+            )
+            lines.append(f"{indent}    except (OSError, UnicodeError) as _e:")
+            lines.append(
+                f"{indent}        results.append({{'tool': 'Edit', 'path': _path, 'status': 'error', 'error': str(_e)}})"
             )
         else:  # manual
             note = json.dumps(d.get("note", ""))
@@ -279,7 +401,7 @@ def parameters_to_jsonschema(ir: SkillIR) -> dict:
         "enum": "string",
     }
     properties: dict = {}
-    required: List[str] = []
+    required: list[str] = []
     for name, spec in ir.parameters.items():
         prop: dict = {"type": type_map.get(spec.type, "string")}
         if spec.description:

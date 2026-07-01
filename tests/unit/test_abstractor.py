@@ -1,7 +1,7 @@
 """Unit tests for Stage 2 (Abstract): anti-unification -> SkillIR."""
 
 
-from mem2skills.core.abstractor import abstract_cluster, cluster_label
+from mem2skills.core.abstractor import abstract_cluster, abstract_memory_pattern, cluster_label
 from mem2skills.core.anti_unify import anti_unify
 from mem2skills.core.episode import EpisodeBundle, ToolCallRecord
 from mem2skills.core.program_induction import maybe_induce_program
@@ -111,6 +111,21 @@ class TestProgramInduction:
 
 
 class TestAbstractCluster:
+    def test_memory_pattern_emits_valid_ir(self):
+        ir = abstract_memory_pattern(
+            pattern_id="abc123",
+            description="## Flaky pytest workflow\n\nWhen tests are flaky, reproduce with pytest --maxfail=1 before editing.",
+            memory_entry_ids=["1", "2"],
+            score=0.82,
+            frequency=2,
+        )
+
+        ir.validate()
+        assert ir.metadata["source_type"] == "memory"
+        assert ir.provenance.source_episodes == ["1", "2"]
+        assert ir.procedure.steps[0]["tool"] == "Memory"
+        assert "pytest --maxfail=1" in ir.description
+
     def test_emits_valid_skill_ir(self):
         b1 = _bundle("e1", "investigate failing test in checkout flow", [
             ToolCallRecord(tool="Bash", args={"command": "git status"}, seq=0),

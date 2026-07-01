@@ -17,7 +17,7 @@ from mem2skills.db.schema import get_database_stats
 def get_db_path() -> Path:
     """Resolve database path from config."""
     config = load_config()
-    return config.get("paths.database")
+    return Path(config.get("paths.database"))
 
 
 def open_readonly(db_path: Path) -> sqlite3.Connection:

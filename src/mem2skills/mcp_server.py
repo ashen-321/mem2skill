@@ -6,11 +6,42 @@ so it can be tested without the fastmcp dependency.
 Run: python -m mem2skills.mcp_server
 """
 
-from fastmcp import FastMCP
+from collections.abc import Callable
+
+try:
+    from fastmcp import FastMCP  # type: ignore[import-not-found]
+except ImportError:
+    class FastMCP:  # type: ignore[no-redef]
+        """Tiny decorator-compatible fallback when fastmcp is not installed."""
+
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            self.tools: list[object] = []
+            self.resources: list[object] = []
+
+        def tool(self) -> Callable[[Callable[..., str]], Callable[..., str]]:
+            def decorator(fn: Callable[..., str]) -> Callable[..., str]:
+                self.tools.append(fn)
+                return fn
+
+            return decorator
+
+        def resource(self, _uri: str) -> Callable[[Callable[..., str]], Callable[..., str]]:
+            def decorator(fn: Callable[..., str]) -> Callable[..., str]:
+                self.resources.append(fn)
+                return fn
+
+            return decorator
+
+        def run(self) -> None:
+            raise RuntimeError("fastmcp is required to run the MCP server")
 
 from mem2skills.mcp_tools import (
     m2s_run_pipeline as _run_pipeline,
+)
+from mem2skills.mcp_tools import (
     m2s_search_sessions as _search_sessions,
+)
+from mem2skills.mcp_tools import (
     m2s_status as _status,
 )
 

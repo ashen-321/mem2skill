@@ -1,14 +1,14 @@
-# mem2skills v0.3 — Deployment Plan
+# mem2skills v0.4 — Deployment Plan
 
-**Audience:** engineers shipping v0.3 on top of v0.1.1.
-**Authority:** binding. Every change in v0.3 lands as one of the phases below; no out-of-band edits.
+**Audience:** engineers shipping v0.4 on top of v0.1.1.
+**Authority:** binding. Every change in v0.4 lands as one of the phases below; no out-of-band edits.
 **Pre-reads:** [`DESIGN.md`](./DESIGN.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`SKILL_IR_SPEC.md`](./SKILL_IR_SPEC.md).
 
 ---
 
 ## 0. Why a deployment plan, not a wish list
 
-v0.1.1 already ships a working extractor, analyzer, synthesizer, updater, SQLite store, CLI, and MCP server. The novel parts of v0.3 — the **Skill IR**, the **two-stage verifier**, the **drift-monitored curator**, and the **five framework compilers** — must graft onto that working substrate without breaking it. This plan is structured so:
+v0.1.1 already ships a working extractor, analyzer, synthesizer, updater, SQLite store, CLI, and MCP server. The novel parts of v0.4 — the **Skill IR**, the **two-stage verifier**, the **drift-monitored curator**, and the **five framework compilers** — must graft onto that working substrate without breaking it. This plan is structured so:
 
 1. Each phase ships a vertical slice that is independently useful.
 2. No phase touches code that a later phase will rewrite.
@@ -59,7 +59,7 @@ Six phases, each landing a vertical slice. You can ship after any phase and have
 
 ### Phase 0 — Foundations (preconditions for everything else)
 
-**Deliverable.** A clean v0.3-track branch with the Skill IR data model, schema migration, and a feature-flag scaffold.
+**Deliverable.** A clean v0.4-track branch with the Skill IR data model, schema migration, and a feature-flag scaffold.
 
 **Files added.**
 ```
@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS skill_provenance (
 ```yaml
 pipeline:
   stages: [mine, abstract, rlvr, game, curate]
-  default_off: [rlvr, game]            # opt-in for v0.3.0
+  default_off: [rlvr, game]            # opt-in for v0.4.0
 mine:
   privacy_mode: strict                  # strict | permissive
   amemguard_consensus: true             # cross-snapshot validation
@@ -166,7 +166,7 @@ compilers:
 **Acceptance gate.**
 - `pytest tests/unit/test_skill_ir.py -xvs` is green.
 - `m2s init --upgrade` migrates an existing v0.1.1 db without data loss (covered in `tests/integration/test_migration.py`).
-- `m2s --version` reports `0.3.0-dev`.
+- `m2s --version` reports `0.4.0-dev`.
 - All v0.1.1 tests still pass.
 
 **Rollback.** Revert migration via `0002_skill_ir.down.sql`; feature-flagged code paths are gated by `pipeline.stages`.
@@ -388,14 +388,14 @@ tests/e2e/test_cross_framework_parity.py
 
 ### Phase 7 — Hardening, benchmarks, GA
 
-**Deliverable.** v0.3.0 GA cut.
+**Deliverable.** v0.4.0 GA cut.
 
 **Tasks.**
 1. Run the full pipeline against `tests/fixtures/sessions/golden/` (a curated 200-episode corpus), persist a snapshot in `tests/fixtures/golden_skills/`.
 2. Terminal-Bench 2.0 replay harness (`scripts/bench/terminal_bench.py`) — target uplift ≥ +5 pp over no-skill baseline (DESIGN.md §7 Phase δ; Liu et al., 2026 reports +7.8 pp).
 3. AMA-Bench replay harness for memory regression.
 4. Operations runbook ([`OPERATIONS.md`](./OPERATIONS.md)) populated with real numbers from the golden corpus.
-5. Cut `0.3.0` release; tag `v0.3.0`; publish wheels.
+5. Cut `0.4.0` release; tag `v0.4.0`; publish wheels.
 
 **Acceptance gate.** Terminal-Bench uplift ≥ +5 pp; AMA-Bench no regressions vs v0.1.1; all CI tiers green; OPERATIONS.md drift dashboard reports zero unexpected quarantines on the golden corpus.
 
@@ -420,7 +420,7 @@ The only real fork is Phase 6 (compilers) which depends only on the Skill IR sha
 
 ## 4. CLI surface (extended)
 
-v0.1.1 commands stay backwards compatible. New v0.3 commands:
+v0.1.1 commands stay backwards compatible. New v0.4 commands:
 
 ```
 m2s init [--upgrade]                    # initialise / migrate db + config
@@ -471,9 +471,9 @@ All commands respect `--dry-run`, `--json`, and `--config <path>`.
 
 ---
 
-## 7. Definition of Done for v0.3.0
+## 7. Definition of Done for v0.4.0
 
-A v0.3.0 release ships when **all** of these hold:
+A v0.4.0 release ships when **all** of these hold:
 
 1. All seven phase gates above are green.
 2. CI matrix passes on Python 3.10, 3.11, 3.12 and Linux + macOS.
@@ -484,4 +484,4 @@ A v0.3.0 release ships when **all** of these hold:
 7. [`MIGRATION.md`](./MIGRATION.md) verified by upgrading a v0.1.1 install with at least 50 staged skills.
 8. The five worked-example skills from DESIGN.md §5 are all in the shipped library.
 
-If any item slips, we ship a `0.3.0-rc.N` with a clear gap list and re-run the gate.
+If any item slips, we ship a `0.4.0-rc.N` with a clear gap list and re-run the gate.

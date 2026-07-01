@@ -9,10 +9,11 @@ not an inert data dump. Exports `build_graph()` per the architecture contract
 from __future__ import annotations
 
 import ast
+from types import CodeType
 
 from mem2skills.adapters._common import (
-    CompiledArtefact,
     EXEC_PREAMBLE,
+    CompiledArtefact,
     render_executable_steps,
     safe_filename,
 )
@@ -25,9 +26,6 @@ def compile(ir: SkillIR) -> CompiledArtefact:
     ir.validate()
     fn_name = ir.name.replace("-", "_")
     params = list(ir.parameters.keys())
-    # Node signature: state first, then skill params + execution guards.
-    extra = params + ["dry_run", "allow_network"]
-    kw_defaults = [f"{p}=None" for p in params] + ["dry_run=True", "allow_network=False"]
     body = render_executable_steps(ir, indent="    ")
     upper = fn_name.upper()
     requires_net = "True" if ir.requires_network else "False"
@@ -73,7 +71,7 @@ def validate(artefact: CompiledArtefact) -> bool:
     """Validate the artefact: it must parse, expose build_graph, carry a real
     executable body, and — when langgraph is installed — compile the graph."""
     try:
-        tree = ast.parse(artefact.content)
+        ast.parse(artefact.content)
     except SyntaxError:
         return False
     if "def build_graph" not in artefact.content:
@@ -82,7 +80,7 @@ def validate(artefact: CompiledArtefact) -> bool:
     if "_run_cmd(" not in artefact.content and "results.append(" not in artefact.content:
         return False
     try:  # Strong check when the framework is available.
-        import langgraph  # noqa: F401
+        import langgraph  # type: ignore[import-not-found]  # noqa: F401
     except ImportError:
         return True
     ns: dict = {}
@@ -94,7 +92,7 @@ def validate(artefact: CompiledArtefact) -> bool:
     return True
 
 
-def compile_src(src: str):
+def compile_src(src: str) -> CodeType:
     """Compile source to a code object (indirection keeps `compile` name clear)."""
     import builtins
 

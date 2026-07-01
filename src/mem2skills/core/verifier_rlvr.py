@@ -17,8 +17,8 @@ own scorer via the `score_fn` argument.
 from __future__ import annotations
 
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, List, Optional
 
 from mem2skills.core.skill_ir import SkillIR, Verification, stable_seed
 
@@ -51,7 +51,7 @@ def _default_score(ir: SkillIR, variant_idx: int) -> float:
 def verify_rlvr(
     ir: SkillIR,
     *,
-    config: Optional[RLVRConfig] = None,
+    config: RLVRConfig | None = None,
     score_fn: ScoreFn = _default_score,
     use_sandbox: bool = True,
 ) -> SkillIR:
@@ -67,19 +67,27 @@ def verify_rlvr(
     method = "heuristic"
     effective_score_fn = score_fn
     if use_sandbox:
-        from mem2skills.core.rollout_sandbox import run_rollout
+        from mem2skills.core.rollout_sandbox import run_rollout, trace_replay_score
 
         reward = run_rollout(ir)
-        if reward is not None:
+        trace_reward = trace_replay_score(ir)
+        if trace_reward is not None and (reward is None or trace_reward > reward):
+            method = "trace_replay"
+            trace_value = float(trace_reward)
+
+            def effective_score_fn(_ir: SkillIR, _i: int, _r: float = trace_value) -> float:
+                return _r
+        elif reward is not None:
             method = "sandbox"
+            reward_value = float(reward)
             # Rollout reward is deterministic for the skill's concrete commands;
             # every variant shares it (the sandbox executes the same program).
-            def effective_score_fn(_ir: SkillIR, _i: int, _r=reward) -> float:
+            def effective_score_fn(_ir: SkillIR, _i: int, _r: float = reward_value) -> float:
                 return _r
     ir.metadata["rlvr_method"] = method
 
-    in_dist: List[float] = []
-    ood: List[float] = []
+    in_dist: list[float] = []
+    ood: list[float] = []
     rng = random.Random(cfg.seed)
     n = max(1, cfg.group_size)
     for i in range(n):
@@ -107,7 +115,7 @@ def verify_rlvr(
     return ir
 
 
-def passes(ir: SkillIR, config: Optional[RLVRConfig] = None) -> bool:
+def passes(ir: SkillIR, config: RLVRConfig | None = None) -> bool:
     cfg = config or RLVRConfig()
     v = ir.verification
     if v.rlvr_pass_rate is None:

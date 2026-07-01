@@ -8,13 +8,14 @@ recorded as 'anti-unification'; if a deterministic program form is preferable
 
 from __future__ import annotations
 
+import re
 from collections import Counter
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from mem2skills.core.anti_unify import AbstractedTrace, anti_unify
 from mem2skills.core.episode import EpisodeBundle
-from mem2skills.core.program_induction import maybe_induce_program
 from mem2skills.core.preconditions import synthesize_pre_post
+from mem2skills.core.program_induction import maybe_induce_program
 from mem2skills.core.skill_ir import (
     ParamSpec,
     Procedure,
@@ -25,7 +26,7 @@ from mem2skills.core.skill_ir import (
 from mem2skills.core.skill_value import cluster_skill_value, is_high_value_cluster
 
 
-def cluster_label(bundles: List[EpisodeBundle]) -> str:
+def cluster_label(bundles: list[EpisodeBundle]) -> str:
     """Short, kebab-case identifier inferred from the cluster's most common tokens."""
     tokens: Counter = Counter()
     for b in bundles:
@@ -37,19 +38,19 @@ def cluster_label(bundles: List[EpisodeBundle]) -> str:
     return canonical_name("-".join(top) or "candidate-skill")
 
 
-def _description(bundles: List[EpisodeBundle], n_chars: int = 240) -> str:
+def _description(bundles: list[EpisodeBundle], n_chars: int = 240) -> str:
     intents = [b.task_intent for b in bundles if b.task_intent]
     base = intents[0] if intents else "Induced skill from session episodes."
     return base[:n_chars]
 
 
 def abstract_cluster(
-    bundles: List[EpisodeBundle],
+    bundles: list[EpisodeBundle],
     *,
-    cluster_id: Optional[str] = None,
+    cluster_id: str | None = None,
     prefer_program_form: bool = True,
     min_cluster_value: float = 0.55,
-) -> Optional[SkillIR]:
+) -> SkillIR | None:
     """Anti-unify a cluster and emit a candidate SkillIR.
 
     Returns None when the cluster has insufficient structure to abstract.
@@ -68,7 +69,7 @@ def abstract_cluster(
 
     # Decide between program: and steps:
     procedure: Procedure
-    program: Optional[str] = None
+    program: str | None = None
     if prefer_program_form:
         program = maybe_induce_program(trace)
     if program is not None:
@@ -76,7 +77,7 @@ def abstract_cluster(
     else:
         procedure = Procedure(steps=_steps_from_trace(trace))
 
-    metadata: Dict[str, Any] = {
+    metadata: dict[str, Any] = {
         "intent_cluster": cluster_id or name,
         "cluster_size": len(bundles),
         "coverage": trace.coverage,
@@ -113,9 +114,74 @@ def abstract_cluster(
     return ir
 
 
-def _build_param_specs(trace: AbstractedTrace) -> Dict[str, ParamSpec]:
+def abstract_memory_pattern(
+    *,
+    pattern_id: str,
+    description: str,
+    memory_entry_ids: list[str] | None = None,
+    score: float = 0.0,
+    frequency: int = 1,
+) -> SkillIR:
+    """Convert a recurring MEMORY.md pattern into a candidate Skill IR.
+
+    Memory-derived skills are instruction/procedure artefacts rather than
+    executable trace replays. They still carry provenance, confidence, and a
+    manual procedure step so the same verification/curation/compilation path
+    can handle them.
+    """
+    desc = _memory_description(description)
+    tokens = [
+        tok
+        for tok in re.findall(r"[a-z0-9]+", desc.lower())
+        if len(tok) >= 4 and tok not in {"when", "then", "this", "that", "with"}
+    ]
+    name_seed = "-".join(tokens[:5]) or f"memory-{pattern_id[:8]}"
+    name = canonical_name(name_seed)
+    entries = memory_entry_ids or [f"mem-{pattern_id}"]
+
+    ir = SkillIR(
+        name=name,
+        description=desc[:1024],
+        procedure=Procedure(
+            steps=[
+                {
+                    "tool": "Memory",
+                    "args": {"guidance": desc},
+                    "output_excerpt_sample": desc[:200],
+                }
+            ]
+        ),
+        provenance=Provenance(
+            source_episodes=[str(e) for e in entries],
+            induction_method="trace2skill",
+            confidence=round(min(1.0, max(0.0, score)), 4),
+        ),
+        preconditions=["memory.pattern_recurred"],
+        postconditions=["agent.applies_memory_guidance"],
+        metadata={
+            "intent_cluster": name,
+            "cluster_size": max(1, frequency),
+            "coverage": 0.9,
+            "skill_value": round(min(1.0, max(0.0, score)), 4),
+            "source_type": "memory",
+            "memory_entry_ids": entries,
+        },
+        observed_traces=[["Memory"]],
+    )
+    ir.validate()
+    return ir
+
+
+def _memory_description(text: str) -> str:
+    """Collapse markdown memory text into one concise routing description."""
+    stripped = re.sub(r"^#+\s*", "", text.strip())
+    stripped = re.sub(r"\s+", " ", stripped)
+    return stripped or "Apply recurring project memory guidance."
+
+
+def _build_param_specs(trace: AbstractedTrace) -> dict[str, ParamSpec]:
     """Infer ParamSpec per parameter from the observed value sets."""
-    specs: Dict[str, ParamSpec] = {}
+    specs: dict[str, ParamSpec] = {}
     for pname, values in trace.parameters.items():
         non_null = [v for v in values if v is not None]
         if not non_null:
@@ -136,10 +202,10 @@ def _build_param_specs(trace: AbstractedTrace) -> Dict[str, ParamSpec]:
     return specs
 
 
-def _steps_from_trace(trace: AbstractedTrace) -> List[Dict[str, Any]]:
-    steps: List[Dict[str, Any]] = []
+def _steps_from_trace(trace: AbstractedTrace) -> list[dict[str, Any]]:
+    steps: list[dict[str, Any]] = []
     for s in trace.steps:
-        step: Dict[str, Any] = {"tool": s.tool}
+        step: dict[str, Any] = {"tool": s.tool}
         if s.args:
             step["args"] = dict(s.args)
         if s.params:
@@ -177,15 +243,15 @@ def _short(value: Any, n: int = 200) -> str:
 
 def _examples_from_trace(
     trace: AbstractedTrace, *, max_per_param: int = 3
-) -> Dict[str, List[str]]:
+) -> dict[str, list[str]]:
     """Up to `max_per_param` concrete sample values per parameter.
 
     Surfaces the actual command strings / paths / etc. that the abstraction
     hid behind ``${p0_command}``-style placeholders.
     """
-    out: Dict[str, List[str]] = {}
+    out: dict[str, list[str]] = {}
     for pname, values in trace.parameters.items():
-        seen: List[str] = []
+        seen: list[str] = []
         for v in values:
             if v is None:
                 continue
@@ -200,10 +266,10 @@ def _examples_from_trace(
 
 
 def _resources_from_bundles(
-    bundles: List[EpisodeBundle], *, max_paths: int = 12
-) -> List[str]:
+    bundles: list[EpisodeBundle], *, max_paths: int = 12
+) -> list[str]:
     """Distinct file paths referenced by the cluster's path-aware tools."""
-    seen: List[str] = []
+    seen: list[str] = []
     for b in bundles:
         for tc in b.tool_calls:
             keys = _PATH_TOOLS.get(tc.tool)
@@ -222,8 +288,8 @@ def _resources_from_bundles(
 
 
 def _tool_inventory_from_bundles(
-    bundles: List[EpisodeBundle], *, max_episodes: int = 3
-) -> List[List[str]]:
+    bundles: list[EpisodeBundle], *, max_episodes: int = 3
+) -> list[list[str]]:
     """Per-episode tool sequences (broader process view).
 
     The anti-unified ``steps`` keep only what survives across the whole
@@ -231,7 +297,7 @@ def _tool_inventory_from_bundles(
     WebFetch lookup) get dropped. Recording the raw sequences lets the
     compiled SKILL.md show the broader workflow each example actually used.
     """
-    out: List[List[str]] = []
+    out: list[list[str]] = []
     for b in bundles[:max_episodes]:
         seq = [tc.tool for tc in b.tool_calls if tc.tool]
         if seq:

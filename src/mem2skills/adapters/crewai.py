@@ -10,8 +10,8 @@ from __future__ import annotations
 import ast
 
 from mem2skills.adapters._common import (
-    CompiledArtefact,
     EXEC_PREAMBLE,
+    CompiledArtefact,
     render_executable_steps,
     safe_filename,
 )
@@ -70,14 +70,14 @@ def validate(artefact: CompiledArtefact) -> bool:
     if "_run_cmd(" not in artefact.content and "results.append(" not in artefact.content:
         return False
     try:
-        import crewai  # noqa: F401
+        import crewai  # type: ignore[import-not-found]  # noqa: F401
     except ImportError:
         return True
     ns: dict = {}
     try:
         import builtins
 
-        from crewai.tools import BaseTool
+        from crewai.tools import BaseTool  # type: ignore[import-not-found]
 
         exec(builtins.compile(artefact.content, "<generated-crewai>", "exec"), ns)  # noqa: S102
         # Pick the generated subclass, not the imported BaseTool itself.

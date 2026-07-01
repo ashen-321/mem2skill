@@ -1,6 +1,5 @@
 """Unit tests for A-MemGuard cross-snapshot consensus."""
 
-import pytest
 
 from mem2skills.privacy.amemguard import ConsensusReport, consensus_check
 

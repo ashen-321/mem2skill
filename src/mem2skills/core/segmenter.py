@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any
 
 from mem2skills.core.episode import EpisodeBundle, ToolCallRecord, best_signal
-
 
 # ---- event model ----------------------------------------------------------
 
@@ -30,14 +30,14 @@ class SessionEvent:
 
     seq: int
     kind: str                     # "user", "assistant", "tool_use", "tool_result", "memory_feedback", "compaction"
-    role: Optional[str] = None
-    content: Optional[str] = None
-    tool_name: Optional[str] = None
-    tool_args: Optional[Dict[str, Any]] = None
-    output: Optional[str] = None
-    exit_code: Optional[int] = None
-    error: Optional[str] = None
-    timestamp: Optional[str] = None
+    role: str | None = None
+    content: str | None = None
+    tool_name: str | None = None
+    tool_args: dict[str, Any] | None = None
+    output: str | None = None
+    exit_code: int | None = None
+    error: str | None = None
+    timestamp: str | None = None
 
 
 # ---- helpers --------------------------------------------------------------
@@ -61,7 +61,7 @@ def _is_boundary(ev: SessionEvent) -> bool:
 
 def _classify_signal(events: Sequence[SessionEvent]) -> str:
     """Pick the strongest success signal observable in `events`."""
-    signals: List[str] = []
+    signals: list[str] = []
     for ev in events:
         if ev.kind == "user" and ev.content and _THANK_RE.search(ev.content):
             signals.append("user_thanks")
@@ -90,7 +90,7 @@ def _intent_from_user_msg(events: Sequence[SessionEvent]) -> str:
 def _outcome_from_tail(events: Sequence[SessionEvent]) -> str:
     """observable_outcome = last assistant message + tool exit summary."""
     last_assistant = ""
-    exits: List[str] = []
+    exits: list[str] = []
     for ev in events:
         if ev.kind == "assistant" and ev.content:
             last_assistant = ev.content.strip()[:280]
@@ -101,11 +101,11 @@ def _outcome_from_tail(events: Sequence[SessionEvent]) -> str:
     return (last_assistant + (" | " + ",".join(exits[-3:]) if exits else "")).strip()
 
 
-def _tool_calls(events: Sequence[SessionEvent]) -> List[ToolCallRecord]:
+def _tool_calls(events: Sequence[SessionEvent]) -> list[ToolCallRecord]:
     """Pair tool_use with following tool_result; emit ToolCallRecords in order."""
     by_seq = sorted(events, key=lambda e: e.seq)
-    records: List[ToolCallRecord] = []
-    pending: Dict[int, ToolCallRecord] = {}
+    records: list[ToolCallRecord] = []
+    pending: dict[int, ToolCallRecord] = {}
     for ev in by_seq:
         if ev.kind == "tool_use":
             rec = ToolCallRecord(
@@ -117,7 +117,7 @@ def _tool_calls(events: Sequence[SessionEvent]) -> List[ToolCallRecord]:
             pending[ev.seq] = rec
         elif ev.kind == "tool_result":
             # attach to nearest preceding tool_use for the same tool
-            target: Optional[ToolCallRecord] = None
+            target: ToolCallRecord | None = None
             for s in sorted(pending.keys(), reverse=True):
                 if s < ev.seq:
                     target = pending.pop(s)
@@ -140,7 +140,7 @@ def segment_session(
     events: Iterable[SessionEvent],
     *,
     min_tool_calls: int = 3,
-) -> List[EpisodeBundle]:
+) -> list[EpisodeBundle]:
     """Slice an ordered event stream into EpisodeBundles."""
     evs = sorted(events, key=lambda e: e.seq)
 
@@ -152,7 +152,7 @@ def segment_session(
     elif boundaries[0] != 0:
         boundaries = [0] + boundaries
 
-    bundles: List[EpisodeBundle] = []
+    bundles: list[EpisodeBundle] = []
     for idx, start in enumerate(boundaries):
         end = boundaries[idx + 1] if idx + 1 < len(boundaries) else len(evs)
         window = evs[start:end]
@@ -187,5 +187,5 @@ def segment_session(
 
 
 def _episode_id(session_id: str, start: int, end: int) -> str:
-    h = hashlib.sha1(f"{session_id}:{start}:{end}".encode("utf-8")).hexdigest()[:16]
+    h = hashlib.sha1(f"{session_id}:{start}:{end}".encode()).hexdigest()[:16]
     return f"ep-{h}"

@@ -1,11 +1,11 @@
 """Unit tests for the real RLVR sandbox rollout scorer (Stage 3)."""
 
-import pytest
 
 from mem2skills.core.rollout_sandbox import (
     SandboxConfig,
     run_rollout,
     sandbox_score_fn,
+    trace_replay_score,
 )
 from mem2skills.core.skill_ir import Procedure, Provenance, SkillIR
 
@@ -72,6 +72,30 @@ class TestRunRollout:
         ir = _ir(program='test "$M2S_SANDBOX" = "1"')
         assert run_rollout(ir) == 1.0  # sandbox env marker is set => offline mode
 
+    def test_trace_replay_accepts_expected_recovery_failure(self):
+        ir = _ir(steps=[
+            {
+                "tool": "Bash",
+                "examples": {"command": ["pytest tests/test_flaky.py -q"]},
+                "exit_codes": [1],
+                "error_excerpts": ["FAILED"],
+            },
+            {"tool": "Edit", "args": {"file_path": "x.py", "old_string": "a", "new_string": "b"}},
+            {
+                "tool": "Bash",
+                "examples": {"command": ["pytest tests/test_flaky.py -q"]},
+                "exit_codes": [0],
+            },
+        ])
+        assert trace_replay_score(ir) == 1.0
+
+    def test_trace_replay_rejects_all_failure_evidence(self):
+        ir = _ir(steps=[
+            {"tool": "Bash", "examples": {"command": ["pytest"]}, "exit_codes": [1]},
+            {"tool": "Bash", "examples": {"command": ["pytest"]}, "exit_codes": [1]},
+        ])
+        assert trace_replay_score(ir) == 0.0
+
 
 class TestSandboxScoreFn:
     def test_matches_scorefn_signature(self):
@@ -108,3 +132,23 @@ class TestVerifyRlvrIntegration:
         ir.metadata["coverage"] = 0.9
         ir = verify_rlvr(ir)
         assert ir.metadata["rlvr_method"] == "heuristic"
+
+    def test_recovery_skill_uses_trace_replay_when_sandbox_would_fail(self):
+        from mem2skills.core.verifier_rlvr import passes, verify_rlvr
+
+        ir = _ir(steps=[
+            {
+                "tool": "Bash",
+                "examples": {"command": ["this-command-does-not-exist-123"]},
+                "exit_codes": [1],
+            },
+            {
+                "tool": "Bash",
+                "examples": {"command": ["echo recovered"]},
+                "exit_codes": [0],
+            },
+        ])
+        ir = verify_rlvr(ir)
+        assert ir.metadata["rlvr_method"] == "trace_replay"
+        assert ir.verification.rlvr_pass_rate == 1.0
+        assert passes(ir)

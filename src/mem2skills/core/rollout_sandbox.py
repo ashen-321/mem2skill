@@ -19,7 +19,6 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
-from typing import List, Optional
 
 from mem2skills.adapters._common import _is_destructive
 from mem2skills.core.skill_ir import SkillIR
@@ -31,7 +30,7 @@ class SandboxConfig:
     allow_network: bool = False
 
 
-def _commands_for_ir(ir: SkillIR) -> Optional[List[str]]:
+def _commands_for_ir(ir: SkillIR) -> list[str] | None:
     """Extract a concrete, executable command list from an IR, or None.
 
     program-form → its lines. steps-form → the concrete `command` of each Bash
@@ -39,7 +38,7 @@ def _commands_for_ir(ir: SkillIR) -> Optional[List[str]]:
     has no recoverable shell commands (defer to the heuristic scorer) or when
     any command is destructive (never auto-executed).
     """
-    cmds: List[str] = []
+    cmds: list[str] = []
     if ir.procedure.program:
         cmds = [ln.strip() for ln in ir.procedure.program.splitlines() if ln.strip()]
     else:
@@ -65,9 +64,42 @@ def _commands_for_ir(ir: SkillIR) -> Optional[List[str]]:
     return cmds
 
 
+def trace_replay_score(ir: SkillIR) -> float | None:
+    """Score a steps-form skill from observed per-step exit-code evidence.
+
+    Recovery skills often start with an expected failing command, then finish
+    with a successful verification command. Running the captured commands in an
+    empty tempdir incorrectly rejects that class. When the IR has recorded
+    `exit_codes`, use them as the verifier trace: at least one terminal success
+    passes; all-failure evidence rejects; no evidence defers to the sandbox or
+    heuristic.
+    """
+    if ir.procedure.program or not ir.procedure.steps:
+        return None
+
+    evidence: list[tuple[int, list[int]]] = []
+    for idx, step in enumerate(ir.procedure.steps):
+        if not isinstance(step, dict):
+            continue
+        raw_codes = step.get("exit_codes") or []
+        codes = [int(c) for c in raw_codes if isinstance(c, int)]
+        if codes:
+            evidence.append((idx, codes))
+
+    if not evidence:
+        return None
+
+    # The final evidence-bearing step is the postcondition proxy. If it never
+    # succeeded, the skill did not demonstrate a successful recovery.
+    _last_idx, last_codes = evidence[-1]
+    if any(code == 0 for code in last_codes):
+        return 1.0
+    return 0.0
+
+
 def run_rollout(
-    ir: SkillIR, *, config: Optional[SandboxConfig] = None
-) -> Optional[float]:
+    ir: SkillIR, *, config: SandboxConfig | None = None
+) -> float | None:
     """Execute the skill's commands in a sandbox; return reward in {0.0, 1.0}.
 
     Reward 1.0 iff every command exits 0 within the timeout. Returns None when
@@ -100,7 +132,7 @@ def run_rollout(
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def sandbox_score_fn(ir: SkillIR, variant_idx: int) -> Optional[float]:
+def sandbox_score_fn(ir: SkillIR, variant_idx: int) -> float | None:
     """Adapter matching verifier_rlvr.ScoreFn: real reward, or None to defer.
 
     variant_idx is accepted for signature compatibility; the rollout is

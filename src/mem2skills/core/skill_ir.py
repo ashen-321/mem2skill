@@ -12,9 +12,9 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 
 SCHEMA_ID = "skill-ir/v1"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
@@ -32,8 +32,8 @@ class ParamSpec:
     type: str
     required: bool = False
     default: Any = None
-    enum: Optional[List[Any]] = None
-    description: Optional[str] = None
+    enum: list[Any] | None = None
+    description: str | None = None
 
     def validate(self, name: str) -> None:
         if self.type not in PARAM_TYPES:
@@ -54,8 +54,8 @@ class ParamSpec:
 class Procedure:
     """Either `steps` or `program`, never both, never neither."""
 
-    steps: Optional[List[Dict[str, Any]]] = None
-    program: Optional[str] = None
+    steps: list[dict[str, Any]] | None = None
+    program: str | None = None
 
     def validate(self) -> None:
         has_steps = self.steps is not None and len(self.steps) > 0
@@ -72,11 +72,11 @@ class Procedure:
 
 @dataclass
 class Provenance:
-    source_episodes: List[str]
+    source_episodes: list[str]
     induction_method: str
     confidence: float = 0.0
-    induction_run: Optional[str] = None
-    refined_from: Optional[str] = None
+    induction_run: str | None = None
+    refined_from: str | None = None
 
     def validate(self) -> None:
         if not self.source_episodes:
@@ -102,11 +102,11 @@ class JudgeRecord:
 
 @dataclass
 class Verification:
-    rlvr_pass_rate: Optional[float] = None
-    generalization_gap: Optional[float] = None
-    prover_verifier_score: Optional[float] = None
+    rlvr_pass_rate: float | None = None
+    generalization_gap: float | None = None
+    prover_verifier_score: float | None = None
     drift_alarms: int = 0
-    judges: List[JudgeRecord] = field(default_factory=list)
+    judges: list[JudgeRecord] = field(default_factory=list)
 
     def validate(self) -> None:
         for k in ("rlvr_pass_rate", "prover_verifier_score"):
@@ -130,20 +130,20 @@ class SkillIR:
     procedure: Procedure
     provenance: Provenance
     schema: str = SCHEMA_ID
-    preconditions: List[str] = field(default_factory=list)
-    postconditions: List[str] = field(default_factory=list)
-    parameters: Dict[str, ParamSpec] = field(default_factory=dict)
+    preconditions: list[str] = field(default_factory=list)
+    postconditions: list[str] = field(default_factory=list)
+    parameters: dict[str, ParamSpec] = field(default_factory=dict)
     requires_network: bool = False
     verification: Verification = field(default_factory=Verification)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     # First-class concrete content harvested from source episodes — these
     # used to live in `metadata` but readers ignored them. Promoting to
     # first-class fields lets ``m2s skill show`` and downstream consumers
     # see real commands / file paths / tool sequences, not just the
     # abstract prompt with ``${pN_*}`` placeholders.
-    examples: Dict[str, List[Any]] = field(default_factory=dict)
-    resources: List[str] = field(default_factory=list)
-    observed_traces: List[List[str]] = field(default_factory=list)
+    examples: dict[str, list[Any]] = field(default_factory=dict)
+    resources: list[str] = field(default_factory=list)
+    observed_traces: list[list[str]] = field(default_factory=list)
 
     # ---- validation ----------------------------------------------------
 
@@ -179,8 +179,8 @@ class SkillIR:
 
     # ---- serialization -------------------------------------------------
 
-    def to_dict(self) -> Dict[str, Any]:
-        out: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
             "schema": self.schema,
             "name": self.name,
             "description": self.description,
@@ -195,7 +195,7 @@ class SkillIR:
                 for k, v in self.parameters.items()
             }
         out["requires_network"] = self.requires_network
-        proc: Dict[str, Any] = {}
+        proc: dict[str, Any] = {}
         if self.procedure.steps is not None:
             proc["steps"] = self.procedure.steps
         if self.procedure.program is not None:
@@ -222,12 +222,12 @@ class SkillIR:
 
     def to_yaml(self) -> str:
         """Canonical YAML serialization (sorted keys, deterministic)."""
-        return yaml.safe_dump(
+        return str(yaml.safe_dump(
             self.to_dict(),
             sort_keys=True,
             default_flow_style=False,
             allow_unicode=True,
-        )
+        ))
 
     def hash(self) -> str:
         """sha256 of canonical YAML serialization."""
@@ -236,10 +236,10 @@ class SkillIR:
     # ---- deserialization ----------------------------------------------
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "SkillIR":
+    def from_dict(cls, data: dict[str, Any]) -> SkillIR:
         if not isinstance(data, dict):
             raise SkillIRValidationError("Skill IR root must be a mapping")
-        params: Dict[str, ParamSpec] = {}
+        params: dict[str, ParamSpec] = {}
         for k, v in (data.get("parameters") or {}).items():
             if not isinstance(v, dict):
                 raise SkillIRValidationError(f"parameter {k!r}: must be a mapping")
@@ -317,7 +317,7 @@ class SkillIR:
         return ir
 
     @classmethod
-    def from_yaml(cls, text: str) -> "SkillIR":
+    def from_yaml(cls, text: str) -> SkillIR:
         data = yaml.safe_load(text)
         return cls.from_dict(data)
 
@@ -347,7 +347,7 @@ def canonical_name(raw: str) -> str:
     return s[:64] if s else "unnamed"
 
 
-def signature(ir: SkillIR) -> Tuple[str, ...]:
+def signature(ir: SkillIR) -> tuple[str, ...]:
     """Lightweight signature for redundancy checks: (intent_cluster, sorted(param_names))."""
     cluster = ir.metadata.get("intent_cluster", "")
     params = tuple(sorted(ir.parameters.keys()))

@@ -8,8 +8,9 @@ Two-pass parser adapted from DataClaw pattern:
 import json
 import logging
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any
 
 from mem2skills.db.models import Message, Session, ToolUse
 from mem2skills.privacy.redactor import Redactor
@@ -23,7 +24,7 @@ class SessionExtractor:
     def __init__(
         self,
         db_conn: sqlite3.Connection,
-        redactor: Optional[Redactor] = None,
+        redactor: Redactor | None = None,
         incremental: bool = True,
         batch_size: int = 100,
     ):
@@ -43,9 +44,9 @@ class SessionExtractor:
     def extract_from_directory(
         self,
         projects_dir: Path,
-        max_sessions: Optional[int] = None,
-        since: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        max_sessions: int | None = None,
+        since: str | None = None,
+    ) -> dict[str, Any]:
         """Extract sessions from all projects in directory.
 
         Args:
@@ -153,7 +154,7 @@ class SessionExtractor:
         # Size grew — process from last offset
         return False
 
-    def _extract_from_file(self, file_path: Path) -> Dict[str, int]:
+    def _extract_from_file(self, file_path: Path) -> dict[str, int]:
         """Extract session data from a single JSONL file.
 
         Args:
@@ -202,7 +203,7 @@ class SessionExtractor:
 
         return stats
 
-    def _read_jsonl_from_offset(self, file_path: Path, offset: int) -> Iterator[Dict[str, Any]]:
+    def _read_jsonl_from_offset(self, file_path: Path, offset: int) -> Iterator[dict[str, Any]]:
         """Read JSONL entries starting from offset.
 
         Args:
@@ -212,7 +213,7 @@ class SessionExtractor:
         Yields:
             Parsed JSON entries
         """
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, encoding="utf-8") as f:
             if offset > 0:
                 f.seek(offset)
                 # If we landed mid-line (file was externally modified, not just
@@ -233,7 +234,7 @@ class SessionExtractor:
                 except json.JSONDecodeError as e:
                     logger.warning(f"Failed to parse line in {file_path}: {e}")
 
-    def _build_tool_result_map(self, entries: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    def _build_tool_result_map(self, entries: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
         """Build map of tool_use_id -> result (first pass).
 
         Args:
@@ -268,10 +269,10 @@ class SessionExtractor:
 
     def _process_entries(
         self,
-        entries: List[Dict[str, Any]],
+        entries: list[dict[str, Any]],
         session: Session,
-        tool_results: Dict[str, Dict[str, Any]],
-    ) -> tuple[List[Message], List[ToolUse]]:
+        tool_results: dict[str, dict[str, Any]],
+    ) -> tuple[list[Message], list[ToolUse]]:
         """Process JSONL entries into messages and tool uses (second pass).
 
         Args:
@@ -282,8 +283,8 @@ class SessionExtractor:
         Returns:
             Tuple of (messages, tool_uses)
         """
-        messages: List[Message] = []
-        tool_uses: List[ToolUse] = []
+        messages: list[Message] = []
+        tool_uses: list[ToolUse] = []
         message_id_counter = 0  # Temporary key; real IDs assigned by AUTOINCREMENT
         seq_counter = 0
 
@@ -291,17 +292,18 @@ class SessionExtractor:
             entry_type = entry.get("type")
 
             if entry_type in ("user", "assistant"):
-                msg = entry.get("message", {})
-                role = msg.get("role", entry_type)
+                raw_msg = entry.get("message", {})
+                msg: dict[str, Any] = raw_msg if isinstance(raw_msg, dict) else {}
+                role = str(msg.get("role", entry_type))
                 content = self._extract_message_content(msg)
 
                 # Redact content
-                content = self.redactor.redact(content)
+                content = self.redactor.redact(content) or ""
 
                 # Extract thinking text and check for thinking blocks
                 msg_content = msg.get("content", [])
                 has_thinking = False
-                thinking_parts: List[str] = []
+                thinking_parts: list[str] = []
                 if isinstance(msg_content, list):
                     for b in msg_content:
                         if isinstance(b, dict) and b.get("type") == "thinking":
@@ -338,7 +340,7 @@ class SessionExtractor:
 
         return messages, tool_uses
 
-    def _extract_message_content(self, entry: Dict[str, Any]) -> str:
+    def _extract_message_content(self, entry: dict[str, Any]) -> str:
         """Extract text content from message entry.
 
         Args:
@@ -364,12 +366,12 @@ class SessionExtractor:
 
     def _extract_tool_uses_from_message(
         self,
-        msg: Dict[str, Any],
-        entry: Dict[str, Any],
+        msg: dict[str, Any],
+        entry: dict[str, Any],
         session_id: str,
         message_id: int,
-        tool_results: Dict[str, Dict[str, Any]],
-    ) -> List[ToolUse]:
+        tool_results: dict[str, dict[str, Any]],
+    ) -> list[ToolUse]:
         """Extract tool uses from message content.
 
         Args:
@@ -382,7 +384,7 @@ class SessionExtractor:
         Returns:
             List of ToolUse objects
         """
-        tool_uses = []
+        tool_uses: list[ToolUse] = []
         content_blocks = msg.get("content", [])
 
         if not isinstance(content_blocks, list):
@@ -395,15 +397,17 @@ class SessionExtractor:
             if block.get("type") == "tool_use":
                 tool_use_id = block.get("id")
                 tool_name = block.get("name")
+                if not isinstance(tool_use_id, str) or not isinstance(tool_name, str):
+                    continue
                 input_params = json.dumps(block.get("input", {}))
 
                 # Get result from first pass
                 result = tool_results.get(tool_use_id, {})
                 output = result.get("output")
-                success = result.get("success", True)
+                success = bool(result.get("success", True))
 
                 # Redact tool use data
-                input_params, output = self.redactor.redact_tool_use(
+                redacted_input, output = self.redactor.redact_tool_use(
                     tool_name, input_params, output
                 )
 
@@ -412,7 +416,7 @@ class SessionExtractor:
                     session_id=session_id,
                     message_id=message_id,
                     tool_name=tool_name,
-                    input_params=input_params,
+                    input_params=redacted_input,
                     output=output,
                     success=success,
                     timestamp=entry.get("timestamp"),
@@ -466,7 +470,7 @@ class SessionExtractor:
             file_path=file_path_str or "",
         )
 
-    def _store_messages(self, messages: List[Message]) -> Dict[int, int]:
+    def _store_messages(self, messages: list[Message]) -> dict[int, int]:
         """Store messages in database, letting SQLite assign IDs via AUTOINCREMENT.
 
         Args:
@@ -475,7 +479,7 @@ class SessionExtractor:
         Returns:
             Mapping of old (pre-computed) message_id to actual DB-assigned message_id
         """
-        id_map: Dict[int, int] = {}
+        id_map: dict[int, int] = {}
         if not messages:
             return id_map
 
@@ -487,7 +491,7 @@ class SessionExtractor:
                 """,
                 (m.session_id, m.role, m.content, m.thinking, 1 if m.has_thinking else 0, m.seq, m.timestamp),
             )
-            assigned_id = cursor.lastrowid
+            assigned_id = cursor.lastrowid or 0
             # INSERT OR IGNORE returns lastrowid=0 on conflict — look up existing ID
             if assigned_id == 0 and m.seq is not None:
                 row = self.db_conn.execute(
@@ -496,12 +500,13 @@ class SessionExtractor:
                 ).fetchone()
                 if row:
                     assigned_id = row[0]
-            id_map[m.message_id] = assigned_id
+            if m.message_id is not None:
+                id_map[m.message_id] = assigned_id
 
         self.db_conn.commit()
         return id_map
 
-    def _store_tool_uses(self, tool_uses: List[ToolUse]) -> None:
+    def _store_tool_uses(self, tool_uses: list[ToolUse]) -> None:
         """Store tool uses in database.
 
         Args:
@@ -550,7 +555,7 @@ class SessionExtractor:
 
     def _update_file_offset(
         self, file_path_str: str, offset: int,
-        mtime: Optional[float] = None, size: Optional[int] = None,
+        mtime: float | None = None, size: int | None = None,
     ) -> None:
         """Update stored file offset in tracked_files.
 
@@ -568,4 +573,3 @@ class SessionExtractor:
             (file_path_str, offset, mtime or 0.0, size if size is not None else offset),
         )
         self.db_conn.commit()
-

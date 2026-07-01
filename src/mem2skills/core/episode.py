@@ -7,8 +7,7 @@ success-signal classified.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional
-
+from typing import Any
 
 # Success-signal hierarchy (DESIGN.md §3.3).
 # Higher precedence wins when multiple signals fire.
@@ -26,10 +25,10 @@ class ToolCallRecord:
     """One tool call within an episode, redacted-safe."""
 
     tool: str
-    args: Dict[str, Any] = field(default_factory=dict)
-    exit_code: Optional[int] = None
-    error: Optional[str] = None
-    output_excerpt: Optional[str] = None
+    args: dict[str, Any] = field(default_factory=dict)
+    exit_code: int | None = None
+    error: str | None = None
+    output_excerpt: str | None = None
     seq: int = 0
 
 
@@ -43,10 +42,10 @@ class EpisodeBundle:
     task_intent: str
     observable_outcome: str
     success_signal: str
-    tool_calls: List[ToolCallRecord] = field(default_factory=list)
-    started_at: Optional[str] = None
-    ended_at: Optional[str] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    tool_calls: list[ToolCallRecord] = field(default_factory=list)
+    started_at: str | None = None
+    ended_at: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def validate(self) -> None:
         if self.success_signal not in SUCCESS_SIGNALS:
@@ -64,11 +63,11 @@ class EpisodeBundle:
         """Lower rank = stronger success signal."""
         return SUCCESS_SIGNALS.index(self.success_signal)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "EpisodeBundle":
+    def from_dict(cls, data: dict[str, Any]) -> EpisodeBundle:
         tool_calls = [
             ToolCallRecord(**tc) if isinstance(tc, dict) else tc
             for tc in (data.get("tool_calls") or [])
@@ -92,7 +91,7 @@ def is_success(bundle: EpisodeBundle) -> bool:
     return bundle.success_signal in ("user_thanks", "tests_passed", "exit_zero")
 
 
-def best_signal(signals: List[str]) -> str:
+def best_signal(signals: list[str]) -> str:
     """Pick the strongest signal from a list (lowest index in SUCCESS_SIGNALS)."""
     if not signals:
         return "unknown"

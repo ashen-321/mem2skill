@@ -1,4 +1,4 @@
-# Migration — mem2skills v0.1.1 → v0.3.0
+# Migration — mem2skills v0.1.1 → v0.4.0
 
 **Audience.** Anyone running v0.1.1 today.
 **Time.** ≤ 5 minutes for typical installs (≤ 1 k staged skills).
@@ -8,7 +8,7 @@
 
 ## 1. What's actually changing
 
-| Concern | v0.1.1 | v0.3.0 | Migration impact |
+| Concern | v0.1.1 | v0.4.0 | Migration impact |
 |---|---|---|---|
 | DB schema | v1 (sessions, tool_uses, patterns, skills_legacy) | v2 (adds skill_ir, verification, drift_kpis, skill_provenance) | Additive — no v1 tables dropped |
 | Config | flat YAML | extended (`pipeline.stages`, `verifier.*`, `curator.*`, `compilers.*`) | Backwards compatible; old keys still honoured |
@@ -44,12 +44,12 @@ If the integrity check fails, fix the DB first (or restore from your last workin
 ```bash
 cd <your-mem2skills-repo>
 git fetch --tags
-git checkout v0.3.0
+git checkout v0.4.0
 uv sync --dev                    # or: pip install -e ".[dev,mcp]"
-m2s --version                    # → mem2skills 0.3.0
+m2s --version                    # → mem2skills 0.4.0
 
 m2s init --upgrade               # runs the schema migration; idempotent
-m2s status                       # confirm v0.3 stages visible in output
+m2s status                       # confirm v0.4 stages visible in output
 ```
 
 `m2s init --upgrade` will:
@@ -57,7 +57,7 @@ m2s status                       # confirm v0.3 stages visible in output
 2. Take an automatic backup at `~/.mem2skills/mem2skills.db.v011.bak`.
 3. Run `db/migrations/0002_skill_ir.sql` (idempotent; safe to rerun).
 4. Bump `pragma user_version` to 2.
-5. Materialise legacy `skills_legacy` rows into v0.3 `skill_ir` rows with `status='candidate'`, `provenance.induction_method='legacy-import'`. The original `skills_legacy` table is left intact for safety.
+5. Materialise legacy `skills_legacy` rows into v0.4 `skill_ir` rows with `status='candidate'`, `provenance.induction_method='legacy-import'`. The original `skills_legacy` table is left intact for safety.
 6. Write a default `compilers.enabled: [claude_code]` to your config (preserving everything you had before).
 
 ---
@@ -74,7 +74,7 @@ sqlite3 ~/.mem2skills/mem2skills.db 'pragma user_version;'   # → 2
 sqlite3 ~/.mem2skills/mem2skills.db '.tables'                # see new tables
 ```
 
-Run the v0.1.1 → v0.3 test fixtures to confirm parity:
+Run the v0.1.1 → v0.4 test fixtures to confirm parity:
 
 ```bash
 pytest tests/integration/test_migration.py -xvs
@@ -86,7 +86,7 @@ This test exercises the full upgrade path on a synthetic v0.1.1 db with 50 stage
 
 ## 5. Incremental opt-in
 
-After the schema upgrade, the **v0.3 default config keeps Stages 3 and 4 disabled** so the first run feels identical to v0.1.1 (offline, deterministic, no LLM cost). Adopt the new stages at your own pace:
+After the schema upgrade, the **v0.4 default config keeps Stages 3 and 4 disabled** so the first run feels identical to v0.1.1 (offline, deterministic, no LLM cost). Adopt the new stages at your own pace:
 
 ```bash
 # Step 1 — enable the new offline stages
@@ -124,7 +124,7 @@ m2s --version                    # → mem2skills 0.1.1
 m2s status                       # back to v0.1.1 surface
 ```
 
-Or, if you want to keep the v0.3 code but undo the schema migration:
+Or, if you want to keep the v0.4 code but undo the schema migration:
 
 ```bash
 sqlite3 ~/.mem2skills/mem2skills.db < src/mem2skills/db/migrations/0002_skill_ir.down.sql
@@ -151,7 +151,7 @@ m2s mcp serve --http :7345
 ```
 
 ### 7.3 Privacy
-v0.1.1's redactor is preserved; v0.3 wraps it with the A-MemGuard consensus check. The default `privacy_mode: strict` keeps v0.1.1 behaviour; setting `privacy_mode: permissive` matches the older default.
+v0.1.1's redactor is preserved; v0.4 wraps it with the A-MemGuard consensus check. The default `privacy_mode: strict` keeps v0.1.1 behaviour; setting `privacy_mode: permissive` matches the older default.
 
 ### 7.4 CI / scripts
 If you have CI scripts calling `m2s synthesize`, they continue to work. To migrate them to the new pipeline:
@@ -175,9 +175,9 @@ m2s run                          # respects pipeline.stages
 |---|---|---|
 | `m2s init --upgrade` says "no v1 schema detected" | `pragma user_version` unset | run `sqlite3 ~/.mem2skills/mem2skills.db 'pragma user_version=1;'` then retry |
 | Legacy skills don't appear under `m2s skill list` | They're in `skills_legacy`, not yet imported | run `m2s init --upgrade --reimport-legacy` |
-| Old `staging/*.md` files orphaned | v0.3 staging is IR YAML, not SKILL.md | the files are still on disk for reference; they are not parsed by v0.3 |
+| Old `staging/*.md` files orphaned | v0.4 staging is IR YAML, not SKILL.md | the files are still on disk for reference; they are not parsed by v0.4 |
 | Config keys missing after upgrade | `m2s init --upgrade` is conservative — only inserts missing required keys | manually `m2s config set <key> <value>` for any new defaults you want |
-| MCP clients see duplicate tools post-upgrade | Old + new tool sets both registered | this is intentional during migration; remove old ones in v0.3 |
+| MCP clients see duplicate tools post-upgrade | Old + new tool sets both registered | this is intentional during migration; remove old ones in v0.4 |
 
 ---
 

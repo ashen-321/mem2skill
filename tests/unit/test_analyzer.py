@@ -1,6 +1,7 @@
 """Tests for pattern analyzer."""
 
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -143,7 +144,7 @@ def test_extract_sequences(populated_db):
     """Test extracting tool sequences from sessions."""
     analyzer = PatternAnalyzer(populated_db, min_frequency=1, sequence_length=3)
 
-    with sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         sequences = analyzer._extract_sequences(conn)
 
@@ -165,7 +166,7 @@ def test_extract_error_recoveries(populated_db):
     """Test extracting error-recovery patterns."""
     analyzer = PatternAnalyzer(populated_db, min_frequency=1)
 
-    with sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         recoveries = analyzer._extract_error_recoveries(conn)
 
@@ -184,7 +185,7 @@ def test_compute_isf(populated_db):
     """Test ISF (Inverse Session Frequency) computation."""
     analyzer = PatternAnalyzer(populated_db, min_frequency=1, sequence_length=3)
 
-    with sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         sequences = analyzer._extract_sequences(conn)
         total_sessions = analyzer._count_sessions(conn)
@@ -204,7 +205,7 @@ def test_build_sequence_patterns(populated_db):
     """Test building patterns from tool sequences."""
     analyzer = PatternAnalyzer(populated_db, min_frequency=2, min_score=0.0, sequence_length=3)
 
-    with sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         sequences = analyzer._extract_sequences(conn)
         total_sessions = analyzer._count_sessions(conn)
@@ -228,7 +229,7 @@ def test_build_error_recovery_patterns(populated_db):
     """Test building error-recovery patterns."""
     analyzer = PatternAnalyzer(populated_db, min_frequency=1, min_score=0.0)
 
-    with sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(f"file:{populated_db}?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         recoveries = analyzer._extract_error_recoveries(conn)
         patterns = analyzer._build_error_recovery_patterns(recoveries, conn)
@@ -296,7 +297,7 @@ def test_store_patterns(populated_db):
     assert stored_count == len(patterns)
 
     # Verify patterns in database
-    with sqlite3.connect(populated_db) as conn:
+    with closing(sqlite3.connect(populated_db)) as conn:
         cursor = conn.execute("SELECT COUNT(*) as cnt FROM patterns")
         db_count = cursor.fetchone()[0]
 
@@ -316,7 +317,7 @@ def test_store_patterns_update_existing(populated_db):
     analyzer.store_patterns(patterns2)
 
     # Count patterns in database
-    with sqlite3.connect(populated_db) as conn:
+    with closing(sqlite3.connect(populated_db)) as conn:
         cursor = conn.execute("SELECT COUNT(*) as cnt FROM patterns")
         db_count = cursor.fetchone()[0]
 

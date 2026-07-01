@@ -7,6 +7,7 @@ import yaml
 from click.testing import CliRunner
 
 from mem2skills.cli import cli
+from mem2skills.core.skill_ir import Procedure, Provenance, SkillIR, Verification
 from mem2skills.db.schema import init_database
 
 
@@ -126,6 +127,55 @@ def test_review_empty(runner, cli_env):
     result = runner.invoke(cli, ["--config", str(config_path), "review"])
     assert result.exit_code == 0
     assert "No staged skills" in result.output
+
+
+def _failed_ir() -> SkillIR:
+    return SkillIR(
+        name="failed-skill",
+        description="A failed skill.",
+        procedure=Procedure(steps=[{"tool": "Bash", "args": {"command": "false"}}]),
+        provenance=Provenance(source_episodes=["e1"], induction_method="anti-unification"),
+        verification=Verification(rlvr_pass_rate=0.0, generalization_gap=0.0),
+    )
+
+
+def test_curate_ir_dir_rejects_failed_rlvr(runner, cli_env):
+    temp_dir, config_path = cli_env
+    ir_dir = temp_dir / "ir"
+    out_dir = temp_dir / "active"
+    ir_dir.mkdir()
+    (ir_dir / "failed-skill.yaml").write_text(_failed_ir().to_yaml())
+
+    result = runner.invoke(
+        cli,
+        ["--config", str(config_path), "curate", "--ir-dir", str(ir_dir), "--out", str(out_dir)],
+    )
+
+    assert result.exit_code == 0
+    assert "No IRs passed RLVR" in result.output
+    assert not out_dir.exists()
+
+
+def test_compile_skips_failed_verified_ir(runner, cli_env):
+    temp_dir, config_path = cli_env
+    ir_dir = temp_dir / "ir"
+    out_dir = temp_dir / "compiled"
+    ir_dir.mkdir()
+    (ir_dir / "failed-skill.yaml").write_text(_failed_ir().to_yaml())
+
+    result = runner.invoke(
+        cli,
+        [
+            "--config", str(config_path), "compile",
+            "--ir-dir", str(ir_dir),
+            "--out", str(out_dir),
+            "--framework", "claude_code",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Compiled 0 artefacts" in result.output
+    assert "Skipped 1 IRs" in result.output
 
 
 def test_config_show(runner, cli_env):

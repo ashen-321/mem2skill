@@ -7,7 +7,6 @@ import logging
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Optional
 
 import click
 
@@ -26,7 +25,7 @@ def _open_db_readonly(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
-def _find_plugin_dir() -> Optional[Path]:
+def _find_plugin_dir() -> Path | None:
     """Locate the plugin/ directory from the package source."""
     # 1. Editable install: walk up from __file__  (src/mem2skills/cli.py → repo root)
     repo_root = Path(__file__).resolve().parent.parent.parent
@@ -39,9 +38,10 @@ def _find_plugin_dir() -> Optional[Path]:
     try:
         from importlib.metadata import distribution
         dist = distribution("mem2skills")
-        if dist.origin and hasattr(dist.origin, "url"):
+        origin = getattr(dist, "origin", None)
+        url = getattr(origin, "url", None)
+        if isinstance(url, str):
             import urllib.parse
-            url = dist.origin.url
             if url.startswith("file://"):
                 repo_root = Path(urllib.parse.unquote(url.removeprefix("file://")))
                 candidate = repo_root / "plugin"
@@ -62,7 +62,7 @@ def _find_plugin_dir() -> Optional[Path]:
 )
 @click.option("--verbose", "-v", is_flag=True, help="Enable verbose logging")
 @click.pass_context
-def cli(ctx: click.Context, config: Optional[Path], verbose: bool) -> None:
+def cli(ctx: click.Context, config: Path | None, verbose: bool) -> None:
     """mem2skills: Continuous learning from agent sessions to dynamic skills.
 
     Extracts patterns from agent session logs and synthesizes reusable skills.
@@ -118,7 +118,7 @@ def init(ctx: click.Context) -> None:
 @click.option("--since", type=str, help="Only process sessions after this date (ISO 8601)")
 @click.option("--include-memory/--no-memory", default=None, help="Include memory discovery (default: from config)")
 @click.pass_context
-def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str], include_memory: Optional[bool]) -> None:
+def extract(ctx: click.Context, max_sessions: int | None, since: str | None, include_memory: bool | None) -> None:
     """Extract and process agent session logs."""
     from mem2skills.core.extractor import SessionExtractor
     from mem2skills.privacy.redactor import Redactor
@@ -197,7 +197,7 @@ def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str
 @click.option("--min-score", type=float, help="Minimum pattern score")
 @click.option("--pattern-type", type=str, help="Filter by pattern type")
 @click.pass_context
-def analyze(ctx: click.Context, include_memory: bool, min_score: Optional[float], pattern_type: Optional[str]) -> None:
+def analyze(ctx: click.Context, include_memory: bool, min_score: float | None, pattern_type: str | None) -> None:
     """Analyze sessions and discover patterns."""
     from mem2skills.core.analyzer import PatternAnalyzer
 
@@ -600,7 +600,7 @@ def export(ctx: click.Context, target: str, dry_run: bool) -> None:
 @click.option("--source", type=click.Path(exists=True, path_type=Path), default=None,
               help="Path to mem2skills repo root (auto-detected from install location)")
 @click.pass_context
-def install_plugin(ctx: click.Context, source: Optional[Path]) -> None:
+def install_plugin(ctx: click.Context, source: Path | None) -> None:
     """Install mem2skills as a Claude Code plugin via marketplace."""
     import shutil
     import subprocess
@@ -701,14 +701,15 @@ def diff(ctx: click.Context, skill_name: str) -> None:
 @click.option("--show", is_flag=True, help="Show current configuration")
 @click.option("--set", "set_key", nargs=2, type=str, help="Set a config key value pair")
 @click.pass_context
-def config_cmd(ctx: click.Context, show: bool, set_key) -> None:
+def config_cmd(ctx: click.Context, show: bool, set_key: tuple[str, str] | None) -> None:
     """Show or modify configuration."""
     config = ctx.obj["config"]
 
     if show:
-        import yaml
         # Convert paths to strings for display
         import copy as _copy
+
+        import yaml  # type: ignore[import-untyped]
         config_copy = _copy.deepcopy(config.config)
         for key, value in config_copy.get("paths", {}).items():
             if hasattr(value, '__fspath__'):
@@ -803,9 +804,9 @@ def run(ctx: click.Context, dry_run: bool, v2: bool, enable_game: bool) -> None:
 @click.option("--out", type=click.Path(path_type=Path), default=None,
               help="Write candidate IRs to this directory (YAML).")
 @click.pass_context
-def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> None:
+def abstract(ctx: click.Context, min_cluster_size: int, out: Path | None) -> None:
     """Stage 2: anti-unify episode clusters into candidate Skill IRs."""
-    from mem2skills.core.abstractor import abstract_cluster
+    from mem2skills.core.abstractor import abstract_cluster, abstract_memory_pattern
     from mem2skills.core.episode import EpisodeBundle
 
     config = ctx.obj["config"]
@@ -815,10 +816,21 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
     rows = conn.execute(
         "SELECT bundle_json FROM episodes"
     ).fetchall()
+    memory_rows = conn.execute(
+        """
+        SELECT pattern_id, description, frequency, score, memory_entry_ids
+        FROM patterns
+        WHERE source_type = 'memory'
+          AND status = 'candidate'
+          AND score >= ?
+        ORDER BY score DESC
+        """,
+        (min_cluster_value,),
+    ).fetchall()
     conn.close()
 
-    if not rows:
-        click.echo("No episodes found. Run `m2s extract` first.")
+    if not rows and not memory_rows:
+        click.echo("No episodes or memory patterns found. Run `m2s extract --include-memory` first.")
         return
 
     # Group by intent_cluster heuristic (project + first 3 tokens of intent)
@@ -848,7 +860,27 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
         )
         if ir is not None:
             irs.append(ir)
-    click.echo(f"Induced {len(irs)} candidate Skill IRs from {len(bundles)} episodes.")
+
+    memory_irs = []
+    for row in memory_rows:
+        try:
+            entry_ids = json.loads(row["memory_entry_ids"] or "[]")
+        except json.JSONDecodeError:
+            entry_ids = []
+        memory_irs.append(
+            abstract_memory_pattern(
+                pattern_id=row["pattern_id"],
+                description=row["description"],
+                memory_entry_ids=[str(e) for e in entry_ids],
+                score=float(row["score"] or 0.0),
+                frequency=int(row["frequency"] or 1),
+            )
+        )
+    irs.extend(memory_irs)
+    click.echo(
+        f"Induced {len(irs)} candidate Skill IRs from "
+        f"{len(bundles)} episodes and {len(memory_rows)} memory patterns."
+    )
 
     # Persist candidates to the skill_ir table (source of truth) so verify/curate
     # can run DB-backed. --out remains an additional YAML export.
@@ -885,7 +917,7 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
               help="Directory for verified IRs (optional alongside DB persistence).")
 @click.option("--enable-game/--no-game", default=False, help="Enable Stage 4 (game).")
 @click.pass_context
-def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enable_game: bool) -> None:
+def verify(ctx: click.Context, ir_dir: Path | None, out: Path | None, enable_game: bool) -> None:
     """Stages 3 & 4: RLVR + (optional) game verification.
 
     DB-backed by default: reads `candidate` skill_ir rows, persists results to
@@ -896,7 +928,9 @@ def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enab
     from mem2skills.core.verifier_game import GameConfig, build_panel_from_config, verify_game
     from mem2skills.core.verifier_rlvr import RLVRConfig, passes, verify_rlvr
     from mem2skills.db.queries import (
-        get_skill_irs, record_verification, set_skill_ir_status,
+        get_skill_irs,
+        record_verification,
+        upsert_skill_ir,
     )
 
     config = ctx.obj["config"]
@@ -949,6 +983,16 @@ def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enab
                 (out / fname).write_text(ir.to_yaml())
             if wconn is not None:
                 v = ir.verification
+                next_status = "rlvr_passed" if passes(ir, rlvr_cfg) else "candidate"
+                upsert_skill_ir(
+                    wconn,
+                    skill_id=skill_id,
+                    version=version,
+                    ir_yaml=ir.to_yaml(),
+                    ir_hash=ir.hash(),
+                    intent_cluster=ir.metadata.get("intent_cluster", ""),
+                    status=next_status,
+                )
                 record_verification(
                     wconn, skill_id=skill_id, version=version, stage="rlvr",
                     rlvr_pass_rate=v.rlvr_pass_rate,
@@ -960,8 +1004,6 @@ def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enab
                         prover_verifier_score=v.prover_verifier_score,
                         judges=[jr.__dict__ for jr in v.judges],
                     )
-                if passes(ir, rlvr_cfg):
-                    set_skill_ir_status(wconn, skill_id, version, "rlvr_passed")
             if passes(ir, rlvr_cfg):
                 n_pass += 1
     finally:
@@ -977,7 +1019,7 @@ def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enab
               help="Directory for curated IRs (optional alongside DB persistence).")
 @click.option("--k", type=int, default=20, help="Maximum active skills.")
 @click.pass_context
-def curate(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], k: int) -> None:
+def curate(ctx: click.Context, ir_dir: Path | None, out: Path | None, k: int) -> None:
     """Stage 5: MMR + cluster-dedupe curation.
 
     DB-backed by default: curates `rlvr_passed` skill_ir rows and promotes the
@@ -985,13 +1027,28 @@ def curate(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], k: i
     """
     from mem2skills.core.curator import curate as _curate
     from mem2skills.core.skill_ir import SkillIR
+    from mem2skills.core.verifier_rlvr import RLVRConfig, passes
     from mem2skills.db.queries import get_skill_irs, set_skill_ir_status
 
     config = ctx.obj["config"]
     db_path = config.get("paths.database")
+    rlvr_cfg = RLVRConfig(
+        pass_threshold=float(config.get("verifier.rlvr.pass_threshold", 0.70)),
+        gap_threshold=float(config.get("verifier.rlvr.gap_threshold", 0.15)),
+    )
 
     if ir_dir:
-        pool = [SkillIR.from_yaml(p.read_text()) for p in sorted(ir_dir.glob("*.yaml"))]
+        raw_pool = [SkillIR.from_yaml(p.read_text()) for p in sorted(ir_dir.glob("*.yaml"))]
+        pool = [
+            ir for ir in raw_pool
+            if ir.verification.rlvr_pass_rate is None or passes(ir, rlvr_cfg)
+        ]
+        skipped = len(raw_pool) - len(pool)
+        if not pool:
+            click.echo(f"No IRs passed RLVR threshold in {ir_dir}; skipped {skipped}.")
+            return
+        if skipped:
+            click.echo(f"Skipped {skipped} IRs that failed RLVR threshold.")
         wconn = None
     else:
         wconn = init_database(db_path)
@@ -1003,7 +1060,6 @@ def curate(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], k: i
             return
 
     selected = _curate(pool, k=k)
-    selected_names = {ir.name for ir in selected}
 
     try:
         if out:
@@ -1030,17 +1086,27 @@ def compile_cmd(ctx: click.Context, ir_dir: Path, out: Path, framework: str) -> 
     """Phase 6: emit framework-native artefacts from Skill IRs."""
     from mem2skills.adapters import claude_code, crewai, langgraph, letta, mcp
     from mem2skills.core.skill_ir import SkillIR
+    from mem2skills.core.verifier_rlvr import RLVRConfig, passes
 
     targets = {
         "claude_code": claude_code, "mcp": mcp, "langgraph": langgraph,
         "crewai": crewai, "letta": letta,
     }
     chosen = list(targets.values()) if framework == "all" else [targets[framework]]
+    config = ctx.obj["config"]
+    rlvr_cfg = RLVRConfig(
+        pass_threshold=float(config.get("verifier.rlvr.pass_threshold", 0.70)),
+        gap_threshold=float(config.get("verifier.rlvr.gap_threshold", 0.15)),
+    )
 
     out.mkdir(parents=True, exist_ok=True)
     n = 0
+    skipped = 0
     for p in sorted(ir_dir.glob("*.yaml")):
         ir = SkillIR.from_yaml(p.read_text())
+        if ir.verification.rlvr_pass_rate is not None and not passes(ir, rlvr_cfg):
+            skipped += 1
+            continue
         for mod in chosen:
             art = mod.compile(ir)
             target = out / mod.FRAMEWORK / art.filename
@@ -1053,6 +1119,8 @@ def compile_cmd(ctx: click.Context, ir_dir: Path, out: Path, framework: str) -> 
                 companion.write_text(payload)
             n += 1
     click.echo(f"Compiled {n} artefacts to {out}")
+    if skipped:
+        click.echo(f"Skipped {skipped} IRs that failed RLVR threshold.")
 
 
 @cli.group()
@@ -1130,7 +1198,7 @@ def _derive_ir_status(ir) -> str:  # type: ignore[no-untyped-def]
     help="Filter by derived lifecycle status.",
 )
 @click.pass_context
-def skill_list(ctx: click.Context, ir_dir: Optional[Path], status: str) -> None:
+def skill_list(ctx: click.Context, ir_dir: Path | None, status: str) -> None:
     """List Skill IR YAML files with derived lifecycle status."""
     from mem2skills.core.skill_ir import SkillIR, SkillIRValidationError
 

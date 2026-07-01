@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import List, Optional
+from typing import Any
 
 from mem2skills.core.episode import EpisodeBundle
 from mem2skills.core.segmenter import SessionEvent, segment_session
 from mem2skills.privacy.redactor import Redactor
 
 
-def _redact_value(value, redactor: Redactor):
+def _redact_value(value: Any, redactor: Redactor) -> Any:
     """Redact a single tool-arg value (str → anonymize path + redact secrets)."""
     if isinstance(value, str):
         return redactor.redact(redactor.anonymize_path(value))
@@ -52,14 +52,14 @@ def _redact_bundle(bundle: EpisodeBundle, redactor: Redactor) -> EpisodeBundle:
     return bundle
 
 
-def _events_for_session(conn: sqlite3.Connection, session_id: str) -> List[SessionEvent]:
+def _events_for_session(conn: sqlite3.Connection, session_id: str) -> list[SessionEvent]:
     """Build an ordered SessionEvent stream for one session.
 
     Each message becomes one user/assistant event; each tool_use becomes a
     tool_use + tool_result pair. Seqs are spaced so the natural ordering is
     preserved without colliding.
     """
-    events: List[SessionEvent] = []
+    events: list[SessionEvent] = []
 
     msg_rows = conn.execute(
         """
@@ -135,7 +135,7 @@ def build_episodes(
     conn: sqlite3.Connection,
     *,
     min_tool_calls: int = 3,
-    redactor: Optional[Redactor] = None,
+    redactor: Redactor | None = None,
 ) -> dict[str, int]:
     """Segment every session in the DB into episodes; upsert into `episodes`.
 

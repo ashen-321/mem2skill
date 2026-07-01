@@ -13,7 +13,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ class MemoryDiscovery:
     def __init__(self, db_conn: sqlite3.Connection):
         self.db_conn = db_conn
 
-    def discover(self, projects_dir: Path) -> Dict[str, Any]:
+    def discover(self, projects_dir: Path) -> dict[str, Any]:
         """Scan project memory directories and store entries.
 
         Args:
@@ -44,7 +44,7 @@ class MemoryDiscovery:
             return stats
 
         # Find all memory files: */memory/*.md and */MEMORY.md
-        memory_files: List[Tuple[str, Path]] = []
+        memory_files: list[tuple[str, Path]] = []
         for project_dir in projects_dir.iterdir():
             if not project_dir.is_dir():
                 continue
@@ -83,7 +83,7 @@ class MemoryDiscovery:
 
         return stats
 
-    def _parse_memory_file(self, path: Path) -> List[Tuple[str, str]]:
+    def _parse_memory_file(self, path: Path) -> list[tuple[str, str]]:
         """Parse a memory file into (entry_type, content) tuples.
 
         Splits on ## headings. Each section becomes an entry.
@@ -136,7 +136,7 @@ class MemoryDiscovery:
         entry_type: str,
         content: str,
         content_hash: str,
-        topic: Optional[str] = None,
+        topic: str | None = None,
     ) -> str:
         """Check for existing entry by content_hash. Update or insert.
 
@@ -145,8 +145,15 @@ class MemoryDiscovery:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
         existing = self.db_conn.execute(
-            "SELECT entry_id FROM memory_entries WHERE content_hash = ?",
-            (content_hash,),
+            """
+            SELECT entry_id
+            FROM memory_entries
+            WHERE content_hash = ?
+              AND project_name = ?
+              AND file_path = ?
+              AND COALESCE(topic, '') = COALESCE(?, '')
+            """,
+            (content_hash, project_name, file_path, topic),
         ).fetchone()
 
         if existing:
@@ -188,7 +195,7 @@ class MemoryDiscovery:
             return 0
 
         # Group by (entry_type, content_hash) to find recurring entries
-        groups: Dict[Tuple[str, str], List[Tuple[int, str, str]]] = {}
+        groups: dict[tuple[str, str], list[tuple[int, str, str]]] = {}
         for entry_id, project_name, entry_type, content, content_hash in rows:
             key = (entry_type, content_hash)
             if key not in groups:
@@ -200,7 +207,7 @@ class MemoryDiscovery:
 
         for (entry_type, content_hash), entries in groups.items():
             entry_count = len(entries)
-            projects = set(proj for _, proj, _ in entries)
+            projects = {proj for _, proj, _ in entries}
             project_count = len(projects)
 
             # Must appear 2+ times or across 2+ projects

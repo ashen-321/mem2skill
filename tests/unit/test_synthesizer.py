@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -130,6 +131,35 @@ class TestSynthesize:
         # Second run skips it (already has a skill)
         stats2 = synth.synthesize()
         assert stats2["created"] == 0
+
+    def test_name_collision_gets_unique_staging_name(self, synth, db_conn, test_config):
+        meta = json.dumps({"error_type": "test-failure", "success_rate": 1.0})
+        _insert_pattern(
+            db_conn,
+            "abcd1111",
+            pattern_type="error_recovery",
+            description="test-failure recovery: Bash -> Read -> Edit",
+            tool_sequence="Bash|Read|Edit",
+            metadata=meta,
+            score=0.8,
+        )
+        _insert_pattern(
+            db_conn,
+            "abcd2222",
+            pattern_type="error_recovery",
+            description="test-failure recovery: Bash -> Read -> Grep -> Edit",
+            tool_sequence="Bash|Read|Grep|Edit",
+            metadata=meta,
+            score=0.8,
+        )
+
+        stats = synth.synthesize()
+
+        assert stats["created"] == 2
+        rows = db_conn.execute("SELECT skill_name FROM skills ORDER BY skill_name").fetchall()
+        names = [row[0] for row in rows]
+        assert len(names) == len(set(names)) == 2
+        assert all((test_config.get("paths.staging") / name / "SKILL.md").exists() for name in names)
 
     def test_min_score_filter(self, synth, db_conn):
         _insert_pattern(db_conn, "pat-low", score=0.2)
@@ -757,7 +787,7 @@ class TestCanPromoteAtCap:
         _insert_pattern(db_conn, "pat-active-1", score=0.86)
         synth.synthesize()  # auto-promotes
 
-        with sqlite3.connect(synth.db_path) as conn:
+        with closing(sqlite3.connect(synth.db_path)) as conn:
             conn.row_factory = sqlite3.Row
             result = synth._can_promote(conn, 0.95)
             assert result is True
@@ -769,7 +799,7 @@ class TestCanPromoteAtCap:
         _insert_pattern(db_conn, "pat-active-2", score=0.90)
         synth.synthesize()  # auto-promotes
 
-        with sqlite3.connect(synth.db_path) as conn:
+        with closing(sqlite3.connect(synth.db_path)) as conn:
             conn.row_factory = sqlite3.Row
             result = synth._can_promote(conn, 0.50)
             assert result is False
@@ -786,6 +816,7 @@ class TestCustomTemplateDir:
         custom_tpl.mkdir()
         # Copy a template so it works
         import shutil
+
         from mem2skills.core.synthesizer import _TEMPLATES_DIR
         for f in _TEMPLATES_DIR.iterdir():
             shutil.copy2(f, custom_tpl / f.name)

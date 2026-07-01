@@ -2,7 +2,7 @@
 
 The pipeline should preserve expensive, transferable know-how and ignore
 ambient shell/navigation activity. These helpers are shared by the legacy
-pattern analyzer and the v0.3 Skill IR abstractor so both paths apply the same
+pattern analyzer and the v0.4 Skill IR abstractor so both paths apply the same
 low-value filters.
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Iterable
+from typing import Any
 
 from mem2skills.core.episode import EpisodeBundle
 
@@ -171,7 +172,7 @@ def _tool_value(tool: str) -> float:
     return 0.7
 
 
-def _is_nontrivial_failure(tc) -> bool:
+def _is_nontrivial_failure(tc: Any) -> bool:
     """A failure only signals recoverable know-how if the failing call itself
     was non-trivial. A failed `ls` is navigation noise, not a recovery skill."""
     if tc.exit_code in (None, 0) and not tc.error:

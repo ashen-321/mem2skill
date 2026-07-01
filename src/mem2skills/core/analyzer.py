@@ -15,10 +15,10 @@ import math
 import re
 import sqlite3
 from collections import Counter, defaultdict
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
 
 from mem2skills.core.skill_value import (
     BASIC_TOOLS,
@@ -32,6 +32,15 @@ from mem2skills.db.models import Pattern, PatternType
 
 logger = logging.getLogger(__name__)
 
+__all__ = [
+    "BASIC_TOOLS",
+    "ERROR_CLASSIFIERS",
+    "ErrorRecovery",
+    "PatternAnalyzer",
+    "TRIVIAL_COMMANDS",
+    "ToolSequence",
+]
+
 
 def _utc_iso(dt: datetime) -> str:
     """Format a datetime as naive UTC ISO string (no +00:00 suffix).
@@ -44,7 +53,7 @@ def _utc_iso(dt: datetime) -> str:
 @dataclass
 class ToolSequence:
     """A sequence of tool invocations."""
-    tools: Tuple[str, ...]
+    tools: tuple[str, ...]
     session_id: str
     project: str
     timestamp: datetime
@@ -52,7 +61,7 @@ class ToolSequence:
     def __hash__(self) -> int:
         return hash(self.tools)
 
-    def __eq__(self, other) -> bool:
+    def __eq__(self, other: object) -> bool:
         if not isinstance(other, ToolSequence):
             return False
         return self.tools == other.tools
@@ -63,7 +72,7 @@ class ErrorRecovery:
     """An error followed by corrective actions."""
     error_tool: str
     error_output: str
-    recovery_tools: Tuple[str, ...]
+    recovery_tools: tuple[str, ...]
     session_id: str
     project: str
     timestamp: datetime
@@ -117,7 +126,7 @@ class PatternAnalyzer:
         self.recency_days = recency_days
         self.emit_file_associations = emit_file_associations
 
-    def analyze(self, include_memory: bool = False) -> List[Pattern]:
+    def analyze(self, include_memory: bool = False) -> list[Pattern]:
         """
         Discover patterns from database.
 
@@ -127,7 +136,7 @@ class PatternAnalyzer:
         Returns:
             List of discovered patterns with scores
         """
-        with sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True) as conn:
+        with closing(sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True)) as conn:
             conn.row_factory = sqlite3.Row
 
             # Extract tool sequences
@@ -157,9 +166,9 @@ class PatternAnalyzer:
 
             return patterns
 
-    def _extract_sequences(self, conn: sqlite3.Connection) -> List[ToolSequence]:
+    def _extract_sequences(self, conn: sqlite3.Connection) -> list[ToolSequence]:
         """Extract tool sequences from sessions."""
-        sequences = []
+        sequences: list[ToolSequence] = []
 
         # Query tool uses ordered chronologically (by message_id, then rowid for
         # within-message ordering). GROUP_CONCAT doesn't respect subquery ORDER BY
@@ -178,12 +187,12 @@ class PatternAnalyzer:
         cursor = conn.execute(query)
 
         # Group rows by session in Python (preserving row order)
-        current_session = None
-        session_tools: List[str] = []
+        current_session: str | None = None
+        session_tools: list[str] = []
         session_project = ""
         session_timestamp = ""
 
-        def _flush_session():
+        def _flush_session() -> None:
             if not current_session or not session_tools:
                 return
             try:
@@ -209,8 +218,8 @@ class PatternAnalyzer:
 
     def _extract_ngrams(
         self,
-        sequences: List[ToolSequence],
-        tools: List[str],
+        sequences: list[ToolSequence],
+        tools: list[str],
         session_id: str,
         project: str,
         timestamp: datetime,
@@ -235,7 +244,7 @@ class PatternAnalyzer:
                 timestamp=timestamp,
             ))
 
-    def _extract_error_recoveries(self, conn: sqlite3.Connection) -> List[ErrorRecovery]:
+    def _extract_error_recoveries(self, conn: sqlite3.Connection) -> list[ErrorRecovery]:
         """Extract error-recovery patterns."""
         recoveries = []
 
@@ -349,13 +358,13 @@ class PatternAnalyzer:
     def _count_sessions(self, conn: sqlite3.Connection) -> int:
         """Count total sessions."""
         cursor = conn.execute("SELECT COUNT(*) as cnt FROM sessions")
-        return cursor.fetchone()["cnt"]
+        return int(cursor.fetchone()["cnt"])
 
     def _compute_isf(
         self,
-        sequences: List[ToolSequence],
+        sequences: list[ToolSequence],
         total_sessions: int
-    ) -> Dict[Tuple[str, ...], float]:
+    ) -> dict[tuple[str, ...], float]:
         """
         Compute Inverse Session Frequency (ISF) weights.
 
@@ -366,7 +375,7 @@ class PatternAnalyzer:
             return {}
 
         # Count sessions per sequence
-        sessions_per_seq: Dict[Tuple[str, ...], Set[str]] = defaultdict(set)
+        sessions_per_seq: dict[tuple[str, ...], set[str]] = defaultdict(set)
         for seq in sequences:
             sessions_per_seq[seq.tools].add(seq.session_id)
 
@@ -381,13 +390,13 @@ class PatternAnalyzer:
 
     def _build_sequence_patterns(
         self,
-        sequences: List[ToolSequence],
-        isf_weights: Dict[Tuple[str, ...], float],
+        sequences: list[ToolSequence],
+        isf_weights: dict[tuple[str, ...], float],
         conn: sqlite3.Connection,
-    ) -> List[Pattern]:
+    ) -> list[Pattern]:
         """Build patterns from tool sequences with composite scoring."""
         # Group by sequence
-        seq_groups: Dict[Tuple[str, ...], List[ToolSequence]] = defaultdict(list)
+        seq_groups: dict[tuple[str, ...], list[ToolSequence]] = defaultdict(list)
         for seq in sequences:
             seq_groups[seq.tools].append(seq)
 
@@ -485,12 +494,12 @@ class PatternAnalyzer:
 
     def _build_error_recovery_patterns(
         self,
-        recoveries: List[ErrorRecovery],
+        recoveries: list[ErrorRecovery],
         conn: sqlite3.Connection,
-    ) -> List[Pattern]:
+    ) -> list[Pattern]:
         """Build patterns from error-recovery sequences."""
         # Group by (error_tool, recovery_tools)
-        recovery_groups: Dict[Tuple[str, Tuple[str, ...]], List[ErrorRecovery]] = defaultdict(list)
+        recovery_groups: dict[tuple[str, tuple[str, ...]], list[ErrorRecovery]] = defaultdict(list)
         for rec in recoveries:
             key = (rec.error_tool, rec.recovery_tools)
             recovery_groups[key].append(rec)
@@ -506,7 +515,7 @@ class PatternAnalyzer:
                 continue
 
             # Classify the error type from output samples
-            error_types = Counter()
+            error_types: Counter[str] = Counter()
             for inst in instances:
                 error_types[self._classify_error(inst.error_output)] += 1
             error_type = error_types.most_common(1)[0][0]
@@ -579,7 +588,7 @@ class PatternAnalyzer:
     def _build_file_association_patterns(
         self,
         conn: sqlite3.Connection,
-    ) -> List[Pattern]:
+    ) -> list[Pattern]:
         """Build patterns from files that co-occur in the same session."""
         now = datetime.now(timezone.utc)
 
@@ -599,8 +608,8 @@ class PatternAnalyzer:
         """
 
         # Group files by session
-        session_files: Dict[str, Set[str]] = defaultdict(set)
-        session_meta: Dict[str, Tuple[str, datetime]] = {}
+        session_files: dict[str, set[str]] = defaultdict(set)
+        session_meta: dict[str, tuple[str, datetime]] = {}
 
         for row in conn.execute(query):
             session_id = row["session_id"]
@@ -620,7 +629,7 @@ class PatternAnalyzer:
                 continue
 
         # Find file pairs that co-occur in >= min_frequency sessions
-        pair_sessions: Dict[Tuple[str, str], List[str]] = defaultdict(list)
+        pair_sessions: dict[tuple[str, str], list[str]] = defaultdict(list)
         for session_id, files in session_files.items():
             sorted_files = sorted(files)
             for i in range(len(sorted_files)):
@@ -686,7 +695,7 @@ class PatternAnalyzer:
     def _build_command_patterns(
         self,
         conn: sqlite3.Connection,
-    ) -> List[Pattern]:
+    ) -> list[Pattern]:
         """Build patterns from Bash command usage."""
         now = datetime.now(timezone.utc)
 
@@ -703,8 +712,8 @@ class PatternAnalyzer:
         """
 
         # Normalize commands and count (deduplicated per session)
-        command_sessions: Dict[str, List[Tuple[str, str, datetime]]] = defaultdict(list)
-        _seen_cmd_sessions: Set[Tuple[str, str]] = set()
+        command_sessions: dict[str, list[tuple[str, str, datetime]]] = defaultdict(list)
+        _seen_cmd_sessions: set[tuple[str, str]] = set()
 
         for row in conn.execute(query):
             session_id = row["session_id"]
@@ -789,7 +798,7 @@ class PatternAnalyzer:
     def _build_preference_signal_patterns(
         self,
         conn: sqlite3.Connection,
-    ) -> List[Pattern]:
+    ) -> list[Pattern]:
         """Build patterns from user correction/preference signals."""
         now = datetime.now(timezone.utc)
 
@@ -810,7 +819,7 @@ class PatternAnalyzer:
             re.IGNORECASE,
         )
 
-        signal_sessions: Dict[str, List[Tuple[str, str, datetime, str]]] = defaultdict(list)
+        signal_sessions: dict[str, list[tuple[str, str, datetime, str]]] = defaultdict(list)
 
         for row in conn.execute(query):
             content = row["content"]
@@ -869,7 +878,7 @@ class PatternAnalyzer:
 
         return patterns
 
-    def store_patterns(self, patterns: List[Pattern]) -> int:
+    def store_patterns(self, patterns: list[Pattern]) -> int:
         """
         Store discovered patterns to database.
 
@@ -880,7 +889,7 @@ class PatternAnalyzer:
             Number of patterns stored
         """
         new_count = 0
-        with sqlite3.connect(self.db_path) as conn:
+        with closing(sqlite3.connect(self.db_path)) as conn:
             cursor = conn.cursor()
 
             for pattern in patterns:

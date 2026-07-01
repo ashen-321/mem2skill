@@ -11,9 +11,10 @@ we use the longest common subsequence of tool names as the alignment skeleton.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 from mem2skills.core.episode import EpisodeBundle, ToolCallRecord
 
@@ -21,43 +22,43 @@ from mem2skills.core.episode import EpisodeBundle, ToolCallRecord
 @dataclass
 class AbstractStep:
     tool: str
-    args: Dict[str, Any] = field(default_factory=dict)   # constants
-    params: Dict[str, str] = field(default_factory=dict)  # arg_name -> param name
+    args: dict[str, Any] = field(default_factory=dict)   # constants
+    params: dict[str, str] = field(default_factory=dict)  # arg_name -> param name
     # Set True for steps that appeared in *some* but not all source episodes
     # (episode-unique tools recovered from the union of tool sequences).
     optional: bool = False
     # Per-step concrete content harvested from the source ToolCallRecords
     # — surfaces the actual command strings, paths, exit codes, and error
     # text that anti-unification would otherwise hide behind ${pN_*}.
-    examples: Dict[str, List[Any]] = field(default_factory=dict)
-    exit_codes: List[int] = field(default_factory=list)
-    error_excerpts: List[str] = field(default_factory=list)
-    output_excerpt_sample: Optional[str] = None
+    examples: dict[str, list[Any]] = field(default_factory=dict)
+    exit_codes: list[int] = field(default_factory=list)
+    error_excerpts: list[str] = field(default_factory=list)
+    output_excerpt_sample: str | None = None
 
 
 @dataclass
 class AbstractedTrace:
-    steps: List[AbstractStep]
-    parameters: Dict[str, List[Any]]   # param_name -> observed values across episodes
+    steps: list[AbstractStep]
+    parameters: dict[str, list[Any]]   # param_name -> observed values across episodes
     coverage: float                    # fraction of input episodes whose calls aligned
 
 
-def _tool_name_seq(b: EpisodeBundle) -> List[str]:
+def _tool_name_seq(b: EpisodeBundle) -> list[str]:
     return [tc.tool for tc in b.tool_calls]
 
 
-def _lcs_indices(a: Sequence[str], b: Sequence[str]) -> List[Tuple[int, int]]:
+def _lcs_indices(a: Sequence[str], b: Sequence[str]) -> list[tuple[int, int]]:
     """Index pairs forming the LCS between two tool-name sequences."""
     sm = SequenceMatcher(a=list(a), b=list(b), autojunk=False)
-    pairs: List[Tuple[int, int]] = []
-    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+    pairs: list[tuple[int, int]] = []
+    for tag, i1, i2, j1, _j2 in sm.get_opcodes():
         if tag == "equal":
             for k in range(i2 - i1):
                 pairs.append((i1 + k, j1 + k))
     return pairs
 
 
-def _common_skeleton(seqs: List[List[str]]) -> List[int]:
+def _common_skeleton(seqs: list[list[str]]) -> list[int]:
     """Return tool-call indices into seqs[0] that survive in all other seqs."""
     if not seqs:
         return []
@@ -75,8 +76,8 @@ _MAX_PER_STEP_ERRORS = 3
 _MAX_PER_STEP_EXITS = 5
 
 
-def _dedup(values: List[Any], cap: int) -> List[Any]:
-    seen: List[Any] = []
+def _dedup(values: list[Any], cap: int) -> list[Any]:
+    seen: list[Any] = []
     for v in values:
         if v is None:
             continue
@@ -88,7 +89,7 @@ def _dedup(values: List[Any], cap: int) -> List[Any]:
     return seen
 
 
-def anti_unify(bundles: List[EpisodeBundle]) -> Optional[AbstractedTrace]:
+def anti_unify(bundles: list[EpisodeBundle]) -> AbstractedTrace | None:
     """Produce the most-specific generalisation over a cluster of bundles.
 
     Returns None when the cluster has no common skeleton. Single-episode
@@ -108,8 +109,8 @@ def anti_unify(bundles: List[EpisodeBundle]) -> Optional[AbstractedTrace]:
     # gather corresponding arg-value sets across all bundles to detect parameters.
     template = bundles[0].tool_calls
     # Per-bundle map: base_idx -> bundle's tool_calls index (None for bundle 0).
-    aligned_records: List[List[ToolCallRecord]] = [[template[i] for i in skeleton]]
-    kept_indices_per_bundle: List[set] = [set(skeleton)]
+    aligned_records: list[list[ToolCallRecord]] = [[template[i] for i in skeleton]]
+    kept_indices_per_bundle: list[set] = [set(skeleton)]
     for b in bundles[1:]:
         pairs = dict(_lcs_indices(seqs[0], _tool_name_seq(b)))
         if any(i not in pairs for i in skeleton):
@@ -120,15 +121,15 @@ def anti_unify(bundles: List[EpisodeBundle]) -> Optional[AbstractedTrace]:
     if len(aligned_records) < 2:
         return None
 
-    steps: List[AbstractStep] = []
-    parameters: Dict[str, List[Any]] = {}
+    steps: list[AbstractStep] = []
+    parameters: dict[str, list[Any]] = {}
     pcount = 0
 
     for k in range(len(skeleton)):
         per_call_records = [recs[k] for recs in aligned_records]
-        per_call_args: List[Dict[str, Any]] = [r.args for r in per_call_records]
-        consts: Dict[str, Any] = {}
-        params: Dict[str, str] = {}
+        per_call_args: list[dict[str, Any]] = [r.args for r in per_call_records]
+        consts: dict[str, Any] = {}
+        params: dict[str, str] = {}
         all_keys: set = set()
         for d in per_call_args:
             all_keys.update(d.keys())
@@ -145,7 +146,7 @@ def anti_unify(bundles: List[EpisodeBundle]) -> Optional[AbstractedTrace]:
 
         # Per-step concrete content (examples per parameterised arg, plus
         # exit / error / output samples).
-        step_examples: Dict[str, List[Any]] = {}
+        step_examples: dict[str, list[Any]] = {}
         for arg_key in params:
             samples = _dedup(
                 [d.get(arg_key) for d in per_call_args], _MAX_PER_STEP_EXAMPLES
@@ -171,13 +172,13 @@ def anti_unify(bundles: List[EpisodeBundle]) -> Optional[AbstractedTrace]:
         )
 
     # --- union semantics: append episode-unique tools as optional steps ----
-    optional_by_tool: Dict[str, List[ToolCallRecord]] = {}
+    optional_by_tool: dict[str, list[ToolCallRecord]] = {}
     # Bundle 0
     for k, tc in enumerate(bundles[0].tool_calls):
         if k not in kept_indices_per_bundle[0]:
             optional_by_tool.setdefault(tc.tool, []).append(tc)
     # Bundles 1..n  (use freshly-recomputed pairs to find each bundle's kept set)
-    for j, b in enumerate(bundles[1:], start=1):
+    for b in bundles[1:]:
         pairs = dict(_lcs_indices(seqs[0], _tool_name_seq(b)))
         kept = {pairs[i] for i in skeleton if i in pairs}
         for k, tc in enumerate(b.tool_calls):
@@ -185,10 +186,10 @@ def anti_unify(bundles: List[EpisodeBundle]) -> Optional[AbstractedTrace]:
                 optional_by_tool.setdefault(tc.tool, []).append(tc)
 
     for tool, calls in optional_by_tool.items():
-        arg_examples: Dict[str, List[Any]] = {}
+        arg_examples: dict[str, list[Any]] = {}
         for tc in calls:
-            for k, v in tc.args.items():
-                arg_examples.setdefault(k, []).append(v)
+            for arg_key, value in tc.args.items():
+                arg_examples.setdefault(arg_key, []).append(value)
         steps.append(
             AbstractStep(
                 tool=tool,
@@ -215,7 +216,7 @@ def anti_unify(bundles: List[EpisodeBundle]) -> Optional[AbstractedTrace]:
     return AbstractedTrace(steps=steps, parameters=parameters, coverage=coverage)
 
 
-def trace2skill(bundle: EpisodeBundle) -> Optional[AbstractedTrace]:
+def trace2skill(bundle: EpisodeBundle) -> AbstractedTrace | None:
     """Single-episode rich trace: emit one verbatim AbstractStep per call.
 
     No parameters are extracted (there is nothing to anti-unify against), so
@@ -224,7 +225,7 @@ def trace2skill(bundle: EpisodeBundle) -> Optional[AbstractedTrace]:
     """
     if not bundle.tool_calls:
         return None
-    steps: List[AbstractStep] = []
+    steps: list[AbstractStep] = []
     for tc in bundle.tool_calls:
         steps.append(
             AbstractStep(

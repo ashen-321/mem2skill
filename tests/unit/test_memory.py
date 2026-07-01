@@ -55,6 +55,28 @@ class TestDiscovery:
         assert stats2["entries_new"] == 0
         assert stats2["entries_updated"] >= 1
 
+    def test_cross_project_recurrence_promotes_pattern(self, memory_disc, temp_dir):
+        content = (
+            "## Flaky pytest workflow\n\n"
+            "When stabilizing flaky pytest tests, first reproduce with pytest --maxfail=1, "
+            "then patch deterministic polling and rerun the same test."
+        )
+        for name in ("proj-a", "proj-b"):
+            proj = temp_dir / "projects" / name
+            proj.mkdir(parents=True)
+            (proj / "MEMORY.md").write_text(content)
+
+        stats = memory_disc.discover(temp_dir / "projects")
+
+        assert stats["entries_new"] == 2
+        assert stats["patterns_promoted"] == 1
+        row = memory_disc.db_conn.execute(
+            "SELECT source_type, frequency, memory_entry_ids FROM patterns WHERE source_type = 'memory'"
+        ).fetchone()
+        assert row is not None
+        assert row[0] == "memory"
+        assert row[1] == 2
+
     def test_empty_projects_dir(self, memory_disc, temp_dir):
         stats = memory_disc.discover(temp_dir / "nonexistent")
         assert stats["files_scanned"] == 0
