@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from jinja2 import Environment, FileSystemLoader
 
 from mem2skills.config import Config
+from mem2skills.core.skill_value import pattern_is_low_value
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +216,22 @@ class SkillSynthesizer:
                     if pattern["pattern_type"] == "preference_signal":
                         self._route_preferences_to_memory(pattern)
                         stats["preferences_routed"] += 1
+                        continue
+
+                    # Triviality gate — stored patterns may predate the
+                    # analyzer's value filters (e.g. legacy `ls`/`git status`
+                    # command patterns, same-project file co-edits). Never
+                    # mint skills from them.
+                    if pattern_is_low_value(
+                        pattern["pattern_type"],
+                        pattern.get("tool_sequence"),
+                        self._parse_metadata(pattern),
+                    ):
+                        logger.debug(
+                            "Skipping low-value pattern %s (%s)",
+                            pattern["pattern_id"], pattern["description"],
+                        )
+                        stats["skipped"] += 1
                         continue
 
                     skill_name = self._generate_skill_name(pattern)
@@ -604,16 +621,22 @@ class SkillSynthesizer:
                 success_rate=self._get_metadata_field(pattern, "success_rate", 1.0),
             )
 
-    def _get_metadata_field(self, pattern: Dict[str, Any], field: str, default: Any = None) -> Any:
-        """Extract a field from the pattern's stored metadata JSON."""
+    @staticmethod
+    def _parse_metadata(pattern: Dict[str, Any]) -> Dict[str, Any]:
+        """Parse the pattern's stored metadata JSON into a dict."""
         raw = pattern.get("metadata")
         if not raw:
-            return default
+            return {}
         try:
             meta = json.loads(raw) if isinstance(raw, str) else raw
-            return meta.get(field, default)
+            return meta if isinstance(meta, dict) else {}
         except (json.JSONDecodeError, TypeError):
-            return default
+            return {}
+
+    def _get_metadata_field(self, pattern: Dict[str, Any], field: str, default: Any = None) -> Any:
+        """Extract a field from the pattern's stored metadata JSON."""
+        meta = self._parse_metadata(pattern)
+        return meta.get(field, default) if meta else default
 
     def _infer_allowed_tools(self, pattern: Dict[str, Any]) -> List[str]:
         """Extract unique tool names with smart Bash scope parsing."""

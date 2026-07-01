@@ -1,13 +1,13 @@
-# Getting Started — mem2skills v0.2
+# Getting Started — mem2skills v0.3
 
-This is the operator's quickstart for **v0.2**: install, configure, and run the five-stage Mine → Abstract → Verify-RLVR → Verify-Game → Curate pipeline end to end. If you are upgrading from v0.1.1, also read [`MIGRATION.md`](./MIGRATION.md).
+This is the operator's quickstart for **v0.3**: install, configure, and run the five-stage Mine → Abstract → Verify-RLVR → Verify-Game → Curate pipeline end to end. If you are upgrading from v0.1.1, also read [`MIGRATION.md`](./MIGRATION.md).
 
-> **Implementation status (v0.2.0-dev).** This guide is the design-level user
-> contract. The CLI shipped in `0.2.0-dev` covers the full offline pipeline; some
+> **Implementation status (v0.3.0-dev).** This guide is the design-level user
+> contract. The CLI shipped in `0.3.0-dev` covers the full offline pipeline; some
 > operator conveniences are still on the roadmap. Run `m2s <command> --help` for
 > the authoritative surface.
 >
-> **Shipped in 0.2.0-dev:**
+> **Shipped in 0.3.0-dev:**
 > `m2s init`, `m2s extract`, `m2s abstract`, `m2s verify [--enable-game]`,
 > `m2s curate`, `m2s compile --framework {claude_code|mcp|langgraph|crewai|letta|all}`,
 > `m2s skill {show,validate}`, plus all v0.1.1 legacy commands
@@ -36,14 +36,14 @@ This is the operator's quickstart for **v0.2**: install, configure, and run the 
 ```bash
 git clone https://github.com/<you>/mem2skills.git
 cd mem2skills
-git checkout v0.2.0          # or main once shipped
+git checkout v0.3.0          # or main once shipped
 uv sync --dev                # or: pip install -e ".[dev,mcp]"
 ```
 
 Verify:
 
 ```bash
-m2s --version                # → mem2skills 0.2.0
+m2s --version                # → mem2skills 0.3.0
 m2s --help
 ```
 
@@ -231,7 +231,7 @@ m2s drift unquarantine <skill_id>    # explicit override (logged)
 
 ## 10. The MCP server
 
-To expose the v0.2 pipeline (and your skill library) over MCP for use from any compatible client:
+To expose the v0.3 pipeline (and your skill library) over MCP for use from any compatible client:
 
 ```bash
 m2s mcp serve                        # stdio mode

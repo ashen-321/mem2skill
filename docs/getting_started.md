@@ -178,9 +178,9 @@ m2s export --target all
 
 ## Upgrading
 
-### From 0.1.1 to 0.2.0-dev
+### From 0.1.1 to 0.3.0-dev
 
-v0.2 introduces the **Skill IR pipeline** — a five-stage, agent-agnostic chain
+v0.3 introduces the **Skill IR pipeline** — a five-stage, agent-agnostic chain
 (Mine → Abstract → Verify-RLVR → Verify-Game → Curate) that emits a typed
 intermediate representation and compiles it into the format of your target
 framework. Stages 3 and 4 are opt-in; the default profile is offline-deterministic.
@@ -193,7 +193,7 @@ git pull
 pip install -e ".[dev]"
 
 # Migrate the database (additive: schema v3 → v4)
-m2s init    # idempotent; creates the v0.2 tables alongside v0.1.1's
+m2s init    # idempotent; creates the v0.3 tables alongside v0.1.1's
 ```
 
 **New CLI commands:**
@@ -211,10 +211,10 @@ m2s init    # idempotent; creates the v0.2 tables alongside v0.1.1's
 
 The legacy `m2s analyze`, `m2s synthesize`, `m2s update` commands remain stable.
 
-> **Staging directory.** Pick a separate path for v0.2 IRs (e.g.
+> **Staging directory.** Pick a separate path for v0.3 IRs (e.g.
 > `~/.claude/mem2skills/ir/staging`) so v0.1 SKILL.md folders in
 > `paths.staging` don't get mixed in with the new `<name>.yaml` files.
-> `m2s list` covers v0.1 staged skills; `m2s skill list` covers v0.2 IRs.
+> `m2s list` covers v0.1 staged skills; `m2s skill list` covers v0.3 IRs.
 
 For full details see `docs/new_mem2skills/DEPLOYMENT.md` and `OPERATIONS.md`.
 

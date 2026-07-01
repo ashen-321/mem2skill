@@ -1,8 +1,5 @@
-"""Unit tests for Stage 2 (Abstract): anti-unification → SkillIR."""
+"""Unit tests for Stage 2 (Abstract): anti-unification -> SkillIR."""
 
-from typing import List
-
-import pytest
 
 from mem2skills.core.abstractor import abstract_cluster, cluster_label
 from mem2skills.core.anti_unify import anti_unify
@@ -10,7 +7,12 @@ from mem2skills.core.episode import EpisodeBundle, ToolCallRecord
 from mem2skills.core.program_induction import maybe_induce_program
 
 
-def _bundle(eid: str, intent: str, tool_calls: List[ToolCallRecord], signal="exit_zero") -> EpisodeBundle:
+def _bundle(
+    eid: str,
+    intent: str,
+    tool_calls: list[ToolCallRecord],
+    signal: str = "exit_zero",
+) -> EpisodeBundle:
     return EpisodeBundle(
         episode_id=eid,
         session_id=eid + "-s",
@@ -219,3 +221,31 @@ class TestAbstractCluster:
         label = cluster_label([b1, b2])
         assert "-" in label or label.isalnum()
         assert label == label.lower()
+
+    def test_low_value_cluster_filtered(self):
+        """Pure navigation/trivial-shell clusters should not become skills."""
+        b1 = _bundle("e1", "look around project", [
+            ToolCallRecord(tool="Bash", args={"command": "ls"}, seq=0),
+            ToolCallRecord(tool="Bash", args={"command": "pwd"}, seq=1),
+            ToolCallRecord(tool="Read", args={"file_path": "/repo/README.md"}, seq=2),
+        ])
+        b2 = _bundle("e2", "look around project", [
+            ToolCallRecord(tool="Bash", args={"command": "dir"}, seq=0),
+            ToolCallRecord(tool="Bash", args={"command": "pwd"}, seq=1),
+            ToolCallRecord(tool="Read", args={"file_path": "/repo/README.md"}, seq=2),
+        ])
+        assert abstract_cluster([b1, b2]) is None
+
+    def test_high_value_test_cluster_survives_filter(self):
+        """Test/build/debugging commands remain eligible even with only basic tools."""
+        b1 = _bundle("e1", "run checks", [
+            ToolCallRecord(tool="Bash", args={"command": "ruff check src/"}, seq=0),
+            ToolCallRecord(tool="Bash", args={"command": "pytest tests/test_a.py"}, seq=1),
+        ], signal="tests_passed")
+        b2 = _bundle("e2", "run checks", [
+            ToolCallRecord(tool="Bash", args={"command": "ruff check src/"}, seq=0),
+            ToolCallRecord(tool="Bash", args={"command": "pytest tests/test_b.py"}, seq=1),
+        ], signal="tests_passed")
+        ir = abstract_cluster([b1, b2])
+        assert ir is not None
+        assert ir.metadata["skill_value"] >= 0.55

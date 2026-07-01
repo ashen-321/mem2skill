@@ -139,6 +139,7 @@ def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str
         entropy_threshold=config.get("privacy.entropy_threshold", 3.5),
         anonymize_paths=config.get("privacy.anonymize_paths", True),
         redact_secrets=config.get("privacy.redact_secrets", True),
+        project_roots=config.get("privacy.project_roots", []),
     )
 
     # Initialize extractor
@@ -172,7 +173,7 @@ def extract(ctx: click.Context, max_sessions: Optional[int], since: Optional[str
         # no-op) so previously-extracted sessions become available to Stage 2.
         from mem2skills.core.episode_writer import build_episodes
 
-        ep_stats = build_episodes(conn)
+        ep_stats = build_episodes(conn, redactor=redactor)
         click.echo(
             f"  - Episodes: {ep_stats['episodes_written']} bundled "
             f"from {ep_stats['sessions_seen']} sessions"
@@ -217,6 +218,7 @@ def analyze(ctx: click.Context, include_memory: bool, min_score: Optional[float]
         min_score=config.get("analysis.min_score", 0.3),
         sequence_length=config.get("analysis.sequence_length", 3),
         recency_days=config.get("analysis.recency_days", 30),
+        emit_file_associations=config.get("analysis.emit_file_associations", False),
     )
 
     # Discover patterns
@@ -384,6 +386,7 @@ def update(ctx: click.Context) -> None:
     stats = updater.update()
 
     click.echo(f"  User edits detected: {stats['user_edits_detected']}")
+    click.echo(f"  Low-value retired: {stats.get('low_value_retired', 0)}")
     click.echo(f"  Skills refreshed: {stats['refreshed']}")
     click.echo(f"  Tier changes: {stats['tier_changes']}")
     click.echo(f"  Auto-retired: {stats['auto_retired']}")
@@ -740,9 +743,18 @@ def config_cmd(ctx: click.Context, show: bool, set_key) -> None:
 
 @cli.command()
 @click.option("--dry-run", is_flag=True, help="Preview what would happen without making changes")
+@click.option("--v2", is_flag=True,
+              help="Run the v0.2 Skill IR pipeline (abstract → verify → curate) "
+                   "after extract, instead of the legacy synthesize → update path.")
+@click.option("--enable-game/--no-game", default=False,
+              help="With --v2, enable Stage 4 (adversarial game) during verify.")
 @click.pass_context
-def run(ctx: click.Context, dry_run: bool) -> None:
-    """Run full pipeline (extract → analyze → synthesize → update)."""
+def run(ctx: click.Context, dry_run: bool, v2: bool, enable_game: bool) -> None:
+    """Run full pipeline.
+
+    Default (legacy): extract → analyze → synthesize → update.
+    With --v2: extract → abstract → verify → curate (Skill IR pipeline).
+    """
     click.echo("🚀 Running full mem2skills pipeline...\n")
 
     if dry_run:
@@ -754,9 +766,21 @@ def run(ctx: click.Context, dry_run: bool) -> None:
         click.echo("\nDry run complete. Run without --dry-run to apply changes.")
         return
 
-    # Run each phase in sequence
+    # Extract is shared by both pipelines.
     ctx.invoke(extract)
     click.echo()
+
+    if v2:
+        # v0.2 Skill IR pipeline (DB-backed end to end).
+        ctx.invoke(abstract)
+        click.echo()
+        ctx.invoke(verify, enable_game=enable_game)
+        click.echo()
+        ctx.invoke(curate)
+        click.echo("\n✨ v0.2 pipeline complete! Compile with `m2s compile`.")
+        return
+
+    # Legacy pipeline.
     ctx.invoke(analyze)
     click.echo()
     ctx.invoke(synthesize)
@@ -785,6 +809,7 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
     from mem2skills.core.episode import EpisodeBundle
 
     config = ctx.obj["config"]
+    min_cluster_value = float(config.get("abstract.min_cluster_value", 0.55))
     db_path = config.get("paths.database")
     conn = _open_db_readonly(db_path)
     rows = conn.execute(
@@ -815,10 +840,37 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
     for key, members in clusters.items():
         if len(members) < min_cluster_size:
             continue
-        ir = abstract_cluster(members, cluster_id=key)
+        ir = abstract_cluster(
+            members,
+            cluster_id=key,
+            prefer_program_form=bool(config.get("abstract.prefer_program_form", True)),
+            min_cluster_value=min_cluster_value,
+        )
         if ir is not None:
             irs.append(ir)
     click.echo(f"Induced {len(irs)} candidate Skill IRs from {len(bundles)} episodes.")
+
+    # Persist candidates to the skill_ir table (source of truth) so verify/curate
+    # can run DB-backed. --out remains an additional YAML export.
+    from mem2skills.db.queries import upsert_skill_ir
+
+    wconn = init_database(db_path)
+    try:
+        for ir in irs:
+            upsert_skill_ir(
+                wconn,
+                skill_id=ir.name,
+                version=1,
+                ir_yaml=ir.to_yaml(),
+                ir_hash=ir.hash(),
+                intent_cluster=ir.metadata.get("intent_cluster", ""),
+                status="candidate",
+            )
+    finally:
+        wconn.close()
+    if irs:
+        click.echo(f"Persisted {len(irs)} candidate IRs to skill_ir.")
+
     if out:
         out.mkdir(parents=True, exist_ok=True)
         for ir in irs:
@@ -827,49 +879,144 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
 
 
 @cli.command()
-@click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), required=True,
-              help="Directory of candidate Skill IR YAML files.")
-@click.option("--out", type=click.Path(path_type=Path), required=True,
-              help="Directory for verified IRs.")
+@click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), default=None,
+              help="Directory of candidate Skill IR YAML files. Omit to read skill_ir from the DB.")
+@click.option("--out", type=click.Path(path_type=Path), default=None,
+              help="Directory for verified IRs (optional alongside DB persistence).")
 @click.option("--enable-game/--no-game", default=False, help="Enable Stage 4 (game).")
 @click.pass_context
-def verify(ctx: click.Context, ir_dir: Path, out: Path, enable_game: bool) -> None:
-    """Stages 3 & 4: RLVR + (optional) game verification."""
-    from mem2skills.core.skill_ir import SkillIR
-    from mem2skills.core.verifier_rlvr import verify_rlvr, passes
-    from mem2skills.core.verifier_game import verify_game
+def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enable_game: bool) -> None:
+    """Stages 3 & 4: RLVR + (optional) game verification.
 
-    out.mkdir(parents=True, exist_ok=True)
+    DB-backed by default: reads `candidate` skill_ir rows, persists results to
+    the verification table, and transitions status to `rlvr_passed`. Pass
+    --ir-dir to operate on YAML files instead.
+    """
+    from mem2skills.core.skill_ir import SkillIR
+    from mem2skills.core.verifier_game import GameConfig, build_panel_from_config, verify_game
+    from mem2skills.core.verifier_rlvr import RLVRConfig, passes, verify_rlvr
+    from mem2skills.db.queries import (
+        get_skill_irs, record_verification, set_skill_ir_status,
+    )
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+    rlvr_cfg = RLVRConfig(
+        group_size=int(config.get("verifier.rlvr.group_size", 8)),
+        pass_threshold=float(config.get("verifier.rlvr.pass_threshold", 0.70)),
+        gap_threshold=float(config.get("verifier.rlvr.gap_threshold", 0.15)),
+    )
+    game_cfg = GameConfig(
+        proposer_rounds_max=int(config.get("verifier.game.proposer_rounds_max", 20)),
+        epsilon_equilibrium=float(config.get("verifier.game.epsilon_equilibrium", 0.05)),
+        admit_threshold=float(config.get("verifier.game.admit_threshold", 0.80)),
+        refine_threshold=float(config.get("verifier.game.refine_threshold", 0.60)),
+        sgs_guard=bool(config.get("verifier.game.sgs_guard", True)),
+        escalation_margin=float(config.get("verifier.game.escalation_margin", 0.08)),
+        max_prompt_chars=int(config.get("verifier.game.max_prompt_chars", 1200)),
+        mantle_endpoint=config.get("verifier.game.mantle_endpoint"),
+        mantle_api_key_env=str(config.get("verifier.game.mantle_api_key_env", "MANTLE_API_KEY")),
+    )
+    game_panel = build_panel_from_config(config.get("verifier.game.judges"), config=game_cfg)
+
+    if out:
+        out.mkdir(parents=True, exist_ok=True)
+
+    # Source IRs from --ir-dir (file mode) or the DB (default).
+    if ir_dir:
+        items = [(p.stem, 1, SkillIR.from_yaml(p.read_text()), p.name)
+                 for p in sorted(ir_dir.glob("*.yaml"))]
+        wconn = None
+    else:
+        wconn = init_database(db_path)
+        rows = get_skill_irs(wconn, status="candidate")
+        items = [(r["skill_id"], r["version"], SkillIR.from_yaml(r["ir_yaml"]),
+                  f"{r['skill_id']}.yaml") for r in rows]
+        if not items:
+            click.echo("No candidate IRs in skill_ir. Run `m2s abstract` first.")
+            wconn.close()
+            return
+
     n_in = 0
     n_pass = 0
-    for p in sorted(ir_dir.glob("*.yaml")):
-        ir = SkillIR.from_yaml(p.read_text())
-        n_in += 1
-        ir = verify_rlvr(ir)
-        if enable_game:
-            ir = verify_game(ir)
-        (out / p.name).write_text(ir.to_yaml())
-        if passes(ir):
-            n_pass += 1
+    try:
+        for skill_id, version, ir, fname in items:
+            n_in += 1
+            ir = verify_rlvr(ir, config=rlvr_cfg)
+            if enable_game:
+                ir = verify_game(ir, config=game_cfg, panel=game_panel)
+            if out:
+                (out / fname).write_text(ir.to_yaml())
+            if wconn is not None:
+                v = ir.verification
+                record_verification(
+                    wconn, skill_id=skill_id, version=version, stage="rlvr",
+                    rlvr_pass_rate=v.rlvr_pass_rate,
+                    generalization_gap=v.generalization_gap,
+                )
+                if enable_game:
+                    record_verification(
+                        wconn, skill_id=skill_id, version=version, stage="game",
+                        prover_verifier_score=v.prover_verifier_score,
+                        judges=[jr.__dict__ for jr in v.judges],
+                    )
+                if passes(ir, rlvr_cfg):
+                    set_skill_ir_status(wconn, skill_id, version, "rlvr_passed")
+            if passes(ir, rlvr_cfg):
+                n_pass += 1
+    finally:
+        if wconn is not None:
+            wconn.close()
     click.echo(f"Verified {n_in} IRs; {n_pass} passed RLVR threshold.")
 
 
 @cli.command()
-@click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), required=True)
-@click.option("--out", type=click.Path(path_type=Path), required=True)
+@click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), default=None,
+              help="Directory of verified Skill IR YAML files. Omit to read rlvr_passed skill_ir from the DB.")
+@click.option("--out", type=click.Path(path_type=Path), default=None,
+              help="Directory for curated IRs (optional alongside DB persistence).")
 @click.option("--k", type=int, default=20, help="Maximum active skills.")
 @click.pass_context
-def curate(ctx: click.Context, ir_dir: Path, out: Path, k: int) -> None:
-    """Stage 5: MMR + cluster-dedupe curation."""
+def curate(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], k: int) -> None:
+    """Stage 5: MMR + cluster-dedupe curation.
+
+    DB-backed by default: curates `rlvr_passed` skill_ir rows and promotes the
+    selected set to `admitted`. Pass --ir-dir to operate on YAML files instead.
+    """
     from mem2skills.core.curator import curate as _curate
     from mem2skills.core.skill_ir import SkillIR
+    from mem2skills.db.queries import get_skill_irs, set_skill_ir_status
 
-    pool = [SkillIR.from_yaml(p.read_text()) for p in sorted(ir_dir.glob("*.yaml"))]
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if ir_dir:
+        pool = [SkillIR.from_yaml(p.read_text()) for p in sorted(ir_dir.glob("*.yaml"))]
+        wconn = None
+    else:
+        wconn = init_database(db_path)
+        rows = get_skill_irs(wconn, status="rlvr_passed")
+        pool = [SkillIR.from_yaml(r["ir_yaml"]) for r in rows]
+        if not pool:
+            click.echo("No rlvr_passed IRs in skill_ir. Run `m2s verify` first.")
+            wconn.close()
+            return
+
     selected = _curate(pool, k=k)
-    out.mkdir(parents=True, exist_ok=True)
-    for ir in selected:
-        (out / f"{ir.name}.yaml").write_text(ir.to_yaml())
-    click.echo(f"Curated {len(selected)}/{len(pool)} skills into {out}")
+    selected_names = {ir.name for ir in selected}
+
+    try:
+        if out:
+            out.mkdir(parents=True, exist_ok=True)
+            for ir in selected:
+                (out / f"{ir.name}.yaml").write_text(ir.to_yaml())
+        if wconn is not None:
+            for ir in selected:
+                set_skill_ir_status(wconn, ir.name, 1, "admitted")
+    finally:
+        if wconn is not None:
+            wconn.close()
+    click.echo(f"Curated {len(selected)}/{len(pool)} skills into {'DB (admitted)' if not ir_dir else str(out)}")
 
 
 @cli.command(name="compile")
@@ -899,6 +1046,11 @@ def compile_cmd(ctx: click.Context, ir_dir: Path, out: Path, framework: str) -> 
             target = out / mod.FRAMEWORK / art.filename
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(art.content)
+            # Companion files (e.g. scripts/run.sh for program-form skills).
+            for rel, payload in getattr(art, "extra_files", {}).items():
+                companion = target.parent / rel
+                companion.parent.mkdir(parents=True, exist_ok=True)
+                companion.write_text(payload)
             n += 1
     click.echo(f"Compiled {n} artefacts to {out}")
 

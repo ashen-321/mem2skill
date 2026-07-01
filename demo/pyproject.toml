@@ -1,0 +1,31 @@
+[project]
+name = "mem2skills-demo"
+version = "0.1.0"
+description = "Interactive web UI that explains mem2skills and visualizes the memory→skills evolution pipeline"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    # The demo reads the real mem2skills DB and runs the real RLVR sandbox
+    # verifier. Editable path dep on the parent package (see [tool.uv.sources]).
+    "mem2skills",
+]
+
+[project.scripts]
+mem2skills-demo = "app:main"
+
+[tool.uv.sources]
+mem2skills = { path = "..", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+# This project is a runnable app, not a library; ship the modules flat.
+packages = ["."]
+only-include = [
+    "app.py", "data_source.py", "verifier_bridge.py", "status_map.py",
+    "export_snapshot.py", "static", "sample_data",
+]

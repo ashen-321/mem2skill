@@ -322,6 +322,17 @@ class SkillIR:
         return cls.from_dict(data)
 
 
+def stable_seed(*parts: Any) -> int:
+    """Deterministic 32-bit seed from arbitrary parts.
+
+    Unlike the builtin ``hash()``, this is stable across processes (Python salts
+    str/bytes hashing per-process via PYTHONHASHSEED), so verifier reruns are
+    reproducible as the architecture (§7.2) promises.
+    """
+    key = "\x1f".join(str(p) for p in parts).encode("utf-8")
+    return int.from_bytes(hashlib.sha256(key).digest()[:4], "big")
+
+
 def validate_status(status: str) -> str:
     if status not in STATUSES:
         raise SkillIRValidationError(

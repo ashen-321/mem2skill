@@ -1,4 +1,4 @@
-# mem2skills v0.2 — Business Value
+# mem2skills v0.3 — Business Value
 
 **Audience.** Product, engineering leadership, security/compliance reviewers, ecosystem partners.
 **Pre-reads (optional).** [`DESIGN.md`](./DESIGN.md), [`README.md`](./README.md). This document does **not** require reading the design — it summarises the business case.
@@ -25,9 +25,9 @@ mem2skills is the first system that exploits all three forces together: it **ind
 
 ---
 
-## 3. What v0.2 unlocks (versus v0.1.1)
+## 3. What v0.3 unlocks (versus v0.1.1)
 
-| Capability | v0.1.1 | v0.2 | What changes for the user |
+| Capability | v0.1.1 | v0.3 | What changes for the user |
 |---|---|---|---|
 | Pattern extraction from sessions | ✓ | ✓ | Same |
 | Privacy-preserving redaction | ✓ | ✓ + A-MemGuard consensus | Catches injected/poisoned memory |
@@ -90,7 +90,7 @@ The composition is novel but every component is published and instrumented. The 
 - Cross-framework parity ≤ 2 pp delta.
 - Drift monitor: zero unexpected quarantines on a 7-day soak.
 
-When v0.2 ships, the validity claim is empirical, not aspirational.
+When v0.3 ships, the validity claim is empirical, not aspirational.
 
 ---
 
@@ -98,7 +98,7 @@ When v0.2 ships, the validity claim is empirical, not aspirational.
 
 ### 6.1 What it costs to operate
 
-| Cost | v0.2 |
+| Cost | v0.3 |
 |---|---|
 | Storage | < 500 MB / user (SQLite + compiled artefacts) |
 | CPU (Stages 1, 2, 5) | < 5 minutes / 1000 episodes on a laptop |
@@ -152,16 +152,16 @@ In a market where skill induction is becoming table stakes, **portability + veri
 
 ## 9. Roadmap implication
 
-A successful v0.2 launch positions the project for:
+A successful v0.3 launch positions the project for:
 
 - **v0.3** — fleet mode (multi-user, federated curation). The redaction pipeline plus the IR's provenance fields are the precondition; SkillClaw's collective-evolution framing is the natural reference.
 - **v0.4** — cost-aware dispatch. Add `cost_estimate` to the IR (DESIGN.md §9 open question 3) and use it in the correlated-equilibrium curator's payoff function.
 - **v0.5** — first-class memory→skill compiler for Letta MemFS, LangGraph store, and Mem0; mem2skills becomes the agreed bridge between memory frameworks and skills frameworks.
 
-Each future version stays compatible with v0.2's IR (which is why it's `skill-ir/v1`, not `v0`).
+Each future version stays compatible with v0.3's IR (which is why it's `skill-ir/v1`, not `v0`).
 
 ---
 
 ## 10. Decision-maker summary
 
-mem2skills v0.2 is the missing layer between agent memory and the agent skill ecosystem. It is technically sophisticated (typed IR, two-stage adversarial verification, equilibrium curation), validly grounded in 30+ recent published primitives, economically sensible (offline by default, opt-in network, hard-capped costs), and operationally safe (local-first, privacy-redacted, drift-monitored, reversible). It ships with quantitative acceptance gates and a real cross-framework benchmark target (+5 pp Terminal-Bench 2.0 uplift). If your organisation is investing in agent skills, this is the layer that converts that investment from a hand-curated experiment into an audited, reusable asset.
+mem2skills v0.3 is the missing layer between agent memory and the agent skill ecosystem. It is technically sophisticated (typed IR, two-stage adversarial verification, equilibrium curation), validly grounded in 30+ recent published primitives, economically sensible (offline by default, opt-in network, hard-capped costs), and operationally safe (local-first, privacy-redacted, drift-monitored, reversible). It ships with quantitative acceptance gates and a real cross-framework benchmark target (+5 pp Terminal-Bench 2.0 uplift). If your organisation is investing in agent skills, this is the layer that converts that investment from a hand-curated experiment into an audited, reusable asset.

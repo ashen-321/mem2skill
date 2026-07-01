@@ -37,6 +37,16 @@ def compile(ir: SkillIR) -> CompiledArtefact:
             body_parts.append(f"- `{name}` ({spec.type}){req}")
     body_parts.append("\n## Procedure\n")
     body_parts.append(render_steps_as_markdown(ir))
+    # For program-form skills, ship a runnable script (architecture §6:
+    # "scripts/ if program") and point the body at it.
+    extra_files: dict = {}
+    if ir.procedure.program:
+        script = "#!/usr/bin/env bash\nset -euo pipefail\n\n" + ir.procedure.program + "\n"
+        extra_files["scripts/run.sh"] = script
+        body_parts.append(
+            "\nRun the captured procedure directly:\n\n"
+            "```bash\nbash scripts/run.sh\n```\n"
+        )
     # Prefer first-class IR fields; fall back to legacy metadata keys so
     # IRs synthesised before v0.20-dev still render their concrete content.
     examples = ir.examples or ir.metadata.get("examples") or {}
@@ -82,6 +92,7 @@ def compile(ir: SkillIR) -> CompiledArtefact:
         filename=safe_filename(ir, "/SKILL.md"),
         content=content,
         metadata={"frontmatter": frontmatter},
+        extra_files=extra_files,
     )
 
 

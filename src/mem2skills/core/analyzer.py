@@ -20,6 +20,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
+from mem2skills.core.skill_value import (
+    BASIC_TOOLS,
+    MIN_COMMAND_SIGNAL,
+    TRIVIAL_COMMANDS,
+    command_signal,
+    is_scratch_file,
+    normalize_command,
+)
 from mem2skills.db.models import Pattern, PatternType
 
 logger = logging.getLogger(__name__)
@@ -62,39 +70,6 @@ class ErrorRecovery:
     success: bool
 
 
-# Tools that are part of basic coding workflow — sequences composed
-# entirely of these are not distinctive enough to become skills.
-# "Read → Edit → Bash" is what every session does; it's not a skill.
-BASIC_TOOLS = {
-    "Read", "Edit", "Write", "Bash", "Glob", "Grep",
-    "TaskUpdate", "TaskCreate", "TaskGet", "TaskList", "TaskOutput",
-    "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "ToolSearch",
-}
-
-# Shell commands too trivial to ever become skills.
-# These are universal commands every developer uses — zero skill value.
-TRIVIAL_COMMANDS = {
-    # File viewing/manipulation
-    "cat", "head", "tail", "less", "more", "wc", "tee", "touch",
-    # Directory navigation/listing
-    "ls", "cd", "pwd", "tree",
-    # File operations
-    "cp", "mv", "rm", "mkdir", "rmdir", "ln", "chmod", "chown",
-    # Search (the tool itself is trivial; specific patterns might not be)
-    "find", "grep", "rg", "ag", "which", "where", "whereis", "locate",
-    # Text processing basics
-    "echo", "printf", "sort", "uniq", "cut", "tr", "sed", "awk",
-    # System info
-    "whoami", "hostname", "uname", "date", "env", "export", "set",
-    # Process management
-    "ps", "kill", "top", "htop", "sleep", "wait", "jobs", "fg", "bg",
-    # Interpreters / REPLs (bare invocations)
-    "python", "python3", "node", "ruby", "perl", "sh", "bash", "zsh",
-    # Common but trivial
-    "clear", "history", "man", "type", "file", "stat", "du", "df",
-    "xargs", "true", "false", "test",
-}
-
 # Error classifiers: (compiled regex, label) — first match wins
 ERROR_CLASSIFIERS = [
     (re.compile(r"No such file|FileNotFoundError|ENOENT|not found|does not exist", re.I), "file-not-found"),
@@ -119,6 +94,7 @@ class PatternAnalyzer:
         min_score: float = 0.5,
         sequence_length: int = 3,
         recency_days: int = 30,
+        emit_file_associations: bool = False,
     ):
         """
         Initialize pattern analyzer.
@@ -129,12 +105,17 @@ class PatternAnalyzer:
             min_score: Minimum composite score threshold
             sequence_length: Length of tool sequences to extract
             recency_days: Days for recency decay calculation
+            emit_file_associations: Emit file_association patterns. Off by default —
+                it is the lowest-value pattern type (file co-edits rarely transfer
+                across projects) and floods the candidate pool with noise. When on,
+                only cross-project, non-scratch pairs survive.
         """
         self.db_path = db_path
         self.min_frequency = min_frequency
         self.min_score = min_score
         self.sequence_length = sequence_length
         self.recency_days = recency_days
+        self.emit_file_associations = emit_file_associations
 
     def analyze(self, include_memory: bool = False) -> List[Pattern]:
         """
@@ -163,7 +144,8 @@ class PatternAnalyzer:
             patterns = []
             patterns.extend(self._build_sequence_patterns(sequences, isf_weights, conn))
             patterns.extend(self._build_error_recovery_patterns(error_recoveries, conn))
-            patterns.extend(self._build_file_association_patterns(conn))
+            if self.emit_file_associations:
+                patterns.extend(self._build_file_association_patterns(conn))
             patterns.extend(self._build_command_patterns(conn))
             patterns.extend(self._build_preference_signal_patterns(conn))
 
@@ -265,6 +247,7 @@ class PatternAnalyzer:
             t.message_id,
             t.rowid as tool_rowid,
             t.tool_name,
+            t.input_params,
             t.output,
             t.timestamp as created_at
         FROM sessions s
@@ -286,6 +269,17 @@ class PatternAnalyzer:
             error_rowid = error_row["tool_rowid"]
             error_tool = error_row["tool_name"]
             error_output = error_row["output"]
+
+            # A failing trivial command (cat missing-file, ls nodir) is
+            # navigation noise, not recoverable know-how — skip it so it
+            # cannot seed an error_recovery pattern.
+            if error_tool == "Bash" and error_row["input_params"]:
+                try:
+                    cmd = json.loads(error_row["input_params"]).get("command", "")
+                except (json.JSONDecodeError, TypeError):
+                    cmd = ""
+                if cmd and command_signal(cmd) == 0.0:
+                    continue
             if error_row["created_at"]:
                 try:
                     timestamp = datetime.fromisoformat(error_row["created_at"]).replace(tzinfo=timezone.utc)
@@ -640,7 +634,17 @@ class PatternAnalyzer:
             if freq < self.min_frequency:
                 continue
 
+            # Skip test/scratch co-edits — no transferable signal.
+            if is_scratch_file(file_a) or is_scratch_file(file_b):
+                continue
+
             projects = {session_meta[s][0] for s in sessions}
+            # A co-edit only generalizes if it recurs across >= 2 distinct
+            # projects. Same-project pairs are repo-specific trivia and were
+            # the dominant noise source (860/1006 patterns in production).
+            if len(projects) < 2:
+                continue
+
             most_recent = max(session_meta[s][1] for s in sessions)
             delta_days = (now - most_recent).days
 
@@ -701,7 +705,6 @@ class PatternAnalyzer:
         # Normalize commands and count (deduplicated per session)
         command_sessions: Dict[str, List[Tuple[str, str, datetime]]] = defaultdict(list)
         _seen_cmd_sessions: Set[Tuple[str, str]] = set()
-        MODULE_PREFIXES = {"python", "npm", "pip", "cargo", "go", "docker", "git"}
 
         for row in conn.execute(query):
             session_id = row["session_id"]
@@ -719,14 +722,9 @@ class PatternAnalyzer:
             except (json.JSONDecodeError, TypeError):
                 continue
 
-            # Normalize: first word, or first 2 for module commands
-            parts = command.split()
-            if not parts:
+            normalized = normalize_command(command)
+            if not normalized:
                 continue
-            if parts[0] in MODULE_PREFIXES and len(parts) >= 2:
-                normalized = f"{parts[0]} {parts[1]}"
-            else:
-                normalized = parts[0]
 
             # Deduplicate per session — count sessions, not invocations
             key = (normalized, session_id)
@@ -740,19 +738,13 @@ class PatternAnalyzer:
             if freq < self.min_frequency:
                 continue
 
-            # Skip trivial shell commands — they carry zero skill value.
-            # Check base command (first word) against blocklist.
-            base_cmd = cmd.split()[0] if cmd.split() else cmd
-            if base_cmd in TRIVIAL_COMMANDS:
-                continue
-
-            # Skip single-token command patterns (e.g. "tectonic", "which",
-            # "python3"). Without a sub-command they encode no actionable
-            # workflow — the generated SKILL.md ends up with empty Commands /
-            # Reasoning sections. Only multi-token forms produced via
-            # MODULE_PREFIXES (e.g. "git rebase", "docker build") carry
-            # enough specificity to merit a dedicated skill.
-            if len(cmd.split()) < 2:
+            # Value gate: only commands that encode a test/build/deploy/debug
+            # procedure merit a skill. This drops trivial shell activity (ls,
+            # cat, …), read-only sub-commands (git status), and bare unknown
+            # tools (tectonic, curl) while keeping recognized procedures
+            # (pytest, make) and structured sub-commands (uv run, pip install).
+            signal = command_signal(cmd)
+            if signal < MIN_COMMAND_SIGNAL:
                 continue
 
             projects = {proj for _, proj, _ in occurrences}
@@ -764,9 +756,10 @@ class PatternAnalyzer:
             cross_project = min(1.0, math.log2(len(projects) + 1) / math.log2(6))
 
             score = (
-                0.4 * frequency_score +
-                0.3 * recency +
-                0.3 * cross_project
+                0.35 * frequency_score +
+                0.25 * recency +
+                0.20 * cross_project +
+                0.20 * signal
             )
 
             description = f"Command pattern: {cmd}"
@@ -780,6 +773,7 @@ class PatternAnalyzer:
                 score=score,
                 metadata={
                     "command": cmd,
+                    "signal": signal,
                     "frequency_score": frequency_score,
                     "recency": recency,
                     "cross_project": cross_project,

@@ -5,7 +5,13 @@ from __future__ import annotations
 import ast
 import json
 
-from mem2skills.adapters._common import CompiledArtefact, parameters_to_jsonschema, safe_filename
+from mem2skills.adapters._common import (
+    CompiledArtefact,
+    EXEC_PREAMBLE,
+    parameters_to_jsonschema,
+    render_executable_steps,
+    safe_filename,
+)
 from mem2skills.core.skill_ir import SkillIR
 
 FRAMEWORK = "letta"
@@ -15,11 +21,11 @@ def compile(ir: SkillIR) -> CompiledArtefact:
     ir.validate()
     fn_name = ir.name.replace("-", "_")
     params = list(ir.parameters.keys())
-    sig = ", ".join(params) if params else ""
-    if ir.procedure.program:
-        body_line = f"return {ir.procedure.program!r}"
-    else:
-        body_line = f"return {ir.procedure.steps!r}"
+    sig = ", ".join(
+        params + ["dry_run=True", "allow_network=None"]
+    ) if params else "dry_run=True, allow_network=None"
+    body = render_executable_steps(ir, indent="    ")
+    requires_net = "True" if ir.requires_network else "False"
 
     schema = parameters_to_jsonschema(ir)
     memory_block = {
@@ -28,12 +34,17 @@ def compile(ir: SkillIR) -> CompiledArtefact:
         "metadata": {"intent_cluster": ir.metadata.get("intent_cluster", "")},
     }
     src = (
-        f'"""Auto-generated Letta tool for {ir.name}."""\n'
+        f'"""Auto-generated Letta tool for {ir.name} (guarded execution)."""\n'
         f"\n"
+        f"{EXEC_PREAMBLE}\n"
         f"\n"
         f"def {fn_name}({sig}):\n"
         f'    """{ir.description}"""\n'
-        f"    {body_line}\n"
+        f"    results = []\n"
+        f"    if allow_network is None:\n"
+        f"        allow_network = {requires_net}\n"
+        f"{body}\n"
+        f"    return results\n"
         f"\n"
         f"\n"
         f"TOOL_SCHEMA = {json.dumps(schema, indent=4)}\n"
@@ -53,4 +64,7 @@ def validate(artefact: CompiledArtefact) -> bool:
         ast.parse(artefact.content)
     except SyntaxError:
         return False
-    return "TOOL_SCHEMA" in artefact.content and "CORE_MEMORY_BLOCK" in artefact.content
+    if not ("TOOL_SCHEMA" in artefact.content and "CORE_MEMORY_BLOCK" in artefact.content):
+        return False
+    # Non-triviality: the tool function must execute, not return a literal.
+    return "_run_cmd(" in artefact.content or "results.append(" in artefact.content

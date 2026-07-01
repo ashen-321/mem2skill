@@ -10,8 +10,8 @@ from mem2skills.core.synthesizer import SkillSynthesizer
 
 
 def _insert_pattern(conn, pattern_id, pattern_type="tool_sequence",
-                    description="Tool sequence: Read → Grep → Edit",
-                    tool_sequence="Read|Grep|Edit", score=0.75, frequency=5,
+                    description="Tool sequence: Read → Agent → Edit",
+                    tool_sequence="Read|Agent|Edit", score=0.75, frequency=5,
                     context_tags="proj-a|proj-b", metadata=None,
                     source_type=None):
     """Helper to insert a pattern row."""
@@ -144,6 +144,7 @@ class TestSynthesize:
             description="Error recovery: Bash error → Read → Edit",
             tool_sequence="Bash|Read|Edit",
             score=0.6,
+            metadata='{"error_type": "test-failure"}',
         )
         stats = synth.synthesize()
         assert stats["created"] == 1
@@ -155,6 +156,52 @@ class TestSynthesize:
         assert "Diagnostic Reasoning" in content
         assert "Recovery Process" in content
         assert "Self-Learning" in content
+
+    def test_low_value_stored_patterns_skipped(self, synth, db_conn, test_config):
+        """Legacy DB rows that predate the analyzer's value gates (trivial
+        commands, same-project co-edits) must never mint skills."""
+        _insert_pattern(
+            db_conn, "pat-triv-cmd",
+            pattern_type="command_pattern",
+            description="Command pattern: ls",
+            tool_sequence="ls",
+            score=0.82,
+            metadata='{"command": "ls"}',
+        )
+        _insert_pattern(
+            db_conn, "pat-git-status",
+            pattern_type="command_pattern",
+            description="Command pattern: git status",
+            tool_sequence="git status",
+            score=0.8,
+            metadata='{"command": "git status"}',
+        )
+        _insert_pattern(
+            db_conn, "pat-same-proj-fa",
+            pattern_type="file_association",
+            description="File association: /a/x.py <-> /a/y.py",
+            tool_sequence="/a/x.py|/a/y.py",
+            score=0.7,
+            metadata='{"file_a": "/a/x.py", "file_b": "/a/y.py", "projects": ["proj-a"]}',
+        )
+        stats = synth.synthesize()
+
+        assert stats["created"] == 0
+        assert stats["skipped"] == 3
+        staging = test_config.get("paths.staging")
+        assert not any(staging.rglob("SKILL.md"))
+
+    def test_high_value_command_pattern_still_minted(self, synth, db_conn):
+        _insert_pattern(
+            db_conn, "pat-pytest",
+            pattern_type="command_pattern",
+            description="Command pattern: pytest",
+            tool_sequence="pytest",
+            score=0.8,
+            metadata='{"command": "pytest"}',
+        )
+        stats = synth.synthesize()
+        assert stats["created"] == 1
 
 
 # ---------------------------------------------------------------

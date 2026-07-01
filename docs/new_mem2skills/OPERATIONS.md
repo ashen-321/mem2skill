@@ -1,14 +1,14 @@
-# mem2skills v0.2 — Operations Runbook
+# mem2skills v0.3 — Operations Runbook
 
 **Audience.** SREs, platform owners, and operators who run mem2skills against real session data.
 **Pre-reads.** [`getting_started.md`](./getting_started.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`QA_TESTING.md`](./QA_TESTING.md).
 
-> **Implementation status (v0.2.0-dev).** The runbook below is the design-level operating
-> contract. The CLI shipped in `0.2.0-dev` covers the core pipeline; some operator
+> **Implementation status (v0.3.0-dev).** The runbook below is the design-level operating
+> contract. The CLI shipped in `0.3.0-dev` covers the core pipeline; some operator
 > conveniences are still on the roadmap. Run `m2s <command> --help` for the authoritative
 > surface.
 >
-> **Shipped in 0.2.0-dev:**
+> **Shipped in 0.3.0-dev:**
 > `m2s init`, `m2s extract`, `m2s abstract`, `m2s verify [--enable-game]`,
 > `m2s curate`, `m2s compile --framework {claude_code|mcp|langgraph|crewai|letta|all}`,
 > `m2s skill {show,validate}`, plus all v0.1.1 legacy commands.
@@ -138,7 +138,7 @@ Disk:
 - DB grows ~5 MB / 1000 episodes (mostly redacted text + tool args).
 - Compiled artefacts: ~50 KB/skill across all five targets.
 
-For a single power user (~50 episodes/day, ~50 skills active), a year's growth is well under 2 GB. For a fleet deployment, run a per-user instance — v0.2 is single-user scope (DESIGN.md §9 open question 5).
+For a single power user (~50 episodes/day, ~50 skills active), a year's growth is well under 2 GB. For a fleet deployment, run a per-user instance — v0.3 is single-user scope (DESIGN.md §9 open question 5).
 
 ---
 

@@ -40,6 +40,8 @@ DEFAULT_CONFIG = {
         "entropy_threshold": 3.5,
         "custom_redact_strings": [],
         "patterns_file": None,
+        "project_roots": [],  # Extra non-home path roots to anonymize, e.g. ["/codes"]
+        "redact_episode_output": True,  # Redact EpisodeBundles before persistence
     },
     "analysis": {
         "min_frequency": 2,
@@ -50,6 +52,10 @@ DEFAULT_CONFIG = {
         "include_memory": False,
         "min_cluster_size": 3,
         "lookback_days": 180,
+        # file_association is the lowest-value pattern type and the dominant
+        # noise source; off by default. When on, only cross-project,
+        # non-scratch co-edits survive.
+        "emit_file_associations": False,
     },
     "synthesis": {
         "auto_promote": False,
@@ -94,6 +100,7 @@ DEFAULT_CONFIG = {
         "intent_clusters_min_episodes": 5,  # cold-start floor (DESIGN.md §9.7)
         "prefer_program_form": True,
         "intent_similarity_tau": 0.55,
+        "min_cluster_value": 0.55,
     },
     "verifier": {
         "enabled": False,                   # global gate for stages 3 & 4
@@ -112,6 +119,10 @@ DEFAULT_CONFIG = {
             "epsilon_equilibrium": 0.05,
             "admit_threshold": 0.80,
             "refine_threshold": 0.60,
+            "escalation_margin": 0.08,
+            "max_prompt_chars": 1200,
+            "mantle_endpoint": None,
+            "mantle_api_key_env": "MANTLE_API_KEY",
             "judges": [
                 {"provider": "mock", "model": "mock-claude"},
                 {"provider": "mock", "model": "mock-gpt"},
