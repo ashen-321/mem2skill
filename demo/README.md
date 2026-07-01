@@ -38,7 +38,7 @@ cd mem2skills/demo
 uv run mem2skills-demo
 ```
 
-Then open **http://127.0.0.1:8000**.
+Then open **http://0.0.0.0:8080**.
 
 That single command:
 1. creates a virtualenv,
@@ -130,4 +130,4 @@ demo/
   (the same `_is_destructive` guard the pipeline uses).
 - **Defensive redaction:** every payload is scrubbed of your home directory and username
   before it reaches the browser, on top of the pipeline's own redaction.
-- **Localhost only:** the server binds to `127.0.0.1`.
+- **Network bind:** the server binds to `0.0.0.0`.

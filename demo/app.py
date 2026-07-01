@@ -138,8 +138,8 @@ def spa_fallback(request, exc):  # noqa: ANN001
 def main() -> None:
     import uvicorn
 
-    print("\n  mem2skills demo → http://127.0.0.1:8000\n")
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")
+    print("\n  mem2skills demo → http://0.0.0.0:8080\n")
+    uvicorn.run(app, host="0.0.0.0", port=8080, log_level="info")
 
 
 if __name__ == "__main__":

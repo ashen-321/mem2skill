@@ -1,274 +1,194 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" font-family="'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 70 1280 680">
   <defs>
-    <!-- Arrow marker -->
-    <marker id="arrow" viewBox="0 0 10 7" refX="9" refY="3.5" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 3.5 L 0 7 z" fill="#475569"/>
+    <style>
+      .bg { fill: #ffffff; }
+      .panel { fill: #f8fafc; stroke: #111827; stroke-width: 1.4; }
+      .panel-soft { fill: #ffffff; stroke: #d1d5db; stroke-width: 1.2; }
+      .accent-blue { fill: #eff6ff; stroke: #2563eb; }
+      .accent-red { fill: #fef2f2; stroke: #b91c1c; }
+      .accent-green { fill: #ecfdf5; stroke: #047857; }
+      .accent-amber { fill: #fffbeb; stroke: #b45309; }
+      .accent-purple { fill: #f5f3ff; stroke: #6d28d9; }
+      .ink { fill: #111827; }
+      .muted { fill: #4b5563; }
+      .faint { fill: #6b7280; }
+      .title { font: 700 26px Arial, Helvetica, sans-serif; letter-spacing: 0; }
+      .subtitle { font: 400 13px Arial, Helvetica, sans-serif; letter-spacing: 0; }
+      .stage { font: 700 15px Arial, Helvetica, sans-serif; letter-spacing: 0; }
+      .stage-num { font: 700 11px Arial, Helvetica, sans-serif; letter-spacing: .08em; }
+      .label { font: 600 12px Arial, Helvetica, sans-serif; letter-spacing: 0; }
+      .body { font: 400 11px Arial, Helvetica, sans-serif; letter-spacing: 0; }
+      .small { font: 400 9.5px Arial, Helvetica, sans-serif; letter-spacing: 0; }
+      .chip { fill: #ffffff; stroke: #cbd5e1; stroke-width: .9; }
+      .line { fill: none; stroke: #374151; stroke-width: 1.7; marker-end: url(#arrow); }
+      .line-soft { fill: none; stroke: #6b7280; stroke-width: 1.3; marker-end: url(#arrow-soft); }
+      .line-red { fill: none; stroke: #b91c1c; stroke-width: 1.5; marker-end: url(#arrow-red); }
+      .line-dash { fill: none; stroke: #6b7280; stroke-width: 1.4; stroke-dasharray: 6 5; marker-end: url(#arrow-soft); }
+      .line-dash-red { fill: none; stroke: #b91c1c; stroke-width: 1.4; stroke-dasharray: 6 5; marker-end: url(#arrow-red); }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="9" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#374151"/>
     </marker>
-    <marker id="arrow-dashed" viewBox="0 0 10 7" refX="9" refY="3.5" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 3.5 L 0 7 z" fill="#8b5cf6"/>
+    <marker id="arrow-soft" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#6b7280"/>
     </marker>
-    <!-- Drop shadow -->
-    <filter id="shadow" x="-4%" y="-4%" width="108%" height="116%">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
-    </filter>
-    <!-- Gradient backgrounds -->
-    <linearGradient id="grad-input" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#dbeafe"/>
-      <stop offset="100%" stop-color="#bfdbfe"/>
-    </linearGradient>
-    <linearGradient id="grad-extract" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#e0f2fe"/>
-      <stop offset="100%" stop-color="#bae6fd"/>
-    </linearGradient>
-    <linearGradient id="grad-privacy" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#fce7f3"/>
-      <stop offset="100%" stop-color="#fbcfe8"/>
-    </linearGradient>
-    <linearGradient id="grad-db" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#fef3c7"/>
-      <stop offset="100%" stop-color="#fde68a"/>
-    </linearGradient>
-    <linearGradient id="grad-analyze" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#d1fae5"/>
-      <stop offset="100%" stop-color="#a7f3d0"/>
-    </linearGradient>
-    <linearGradient id="grad-synth" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ede9fe"/>
-      <stop offset="100%" stop-color="#ddd6fe"/>
-    </linearGradient>
-    <linearGradient id="grad-staging" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#e0e7ff"/>
-      <stop offset="100%" stop-color="#c7d2fe"/>
-    </linearGradient>
-    <linearGradient id="grad-promote" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#dcfce7"/>
-      <stop offset="100%" stop-color="#bbf7d0"/>
-    </linearGradient>
-    <linearGradient id="grad-lifecycle" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffedd5"/>
-      <stop offset="100%" stop-color="#fed7aa"/>
-    </linearGradient>
-    <linearGradient id="grad-pref" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#f3e8ff"/>
-      <stop offset="100%" stop-color="#e9d5ff"/>
-    </linearGradient>
+    <marker id="arrow-red" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 4 L 0 8 Z" fill="#b91c1c"/>
+    </marker>
   </defs>
 
-  <!-- Background -->
-  <rect width="960" height="620" rx="12" fill="#f8fafc"/>
+  <rect class="bg" width="1280" height="820"/>
 
-  <!-- Title bar -->
-  <rect x="0" y="0" width="960" height="44" rx="12" fill="#1e293b"/>
-  <rect x="0" y="20" width="960" height="24" fill="#1e293b"/>
-  <text x="480" y="28" text-anchor="middle" font-size="15" font-weight="600" fill="#f1f5f9" letter-spacing="0.5">mem2skills Architecture — Four-Phase Pipeline</text>
+  <!-- Inputs -->
+  <rect x="40" y="108" width="180" height="170" rx="8" class="panel-soft"/>
+  <text x="60" y="132" class="stage-num faint">INPUTS</text>
+  <rect x="60" y="148" width="140" height="28" rx="5" class="chip"/>
+  <text x="130" y="167" text-anchor="middle" class="label ink">Session JSONL</text>
+  <rect x="60" y="186" width="140" height="28" rx="5" class="chip"/>
+  <text x="130" y="205" text-anchor="middle" class="label ink">Memory files</text>
+  <rect x="60" y="224" width="140" height="28" rx="5" class="chip"/>
+  <text x="130" y="243" text-anchor="middle" class="label ink">Project context</text>
+  <text x="130" y="264" text-anchor="middle" class="small muted">typed tool calls + outcomes</text>
 
-  <!-- Phase labels -->
-  <rect x="30" y="60" width="6" height="120" rx="3" fill="#3b82f6" opacity="0.7"/>
-  <text x="22" y="125" text-anchor="middle" font-size="10" font-weight="700" fill="#3b82f6" transform="rotate(-90,22,125)" letter-spacing="1">EXTRACT</text>
+  <!-- Stage 1 -->
+  <rect x="260" y="98" width="220" height="190" rx="8" class="panel accent-blue"/>
+  <text x="282" y="123" class="stage-num" fill="#1d4ed8">STAGE 1</text>
+  <text x="282" y="147" class="stage ink">Mine Episodes</text>
+  <text x="282" y="172" class="body muted">two-pass parser</text>
+  <text x="282" y="191" class="body muted">goal-bounded segmentation</text>
+  <text x="282" y="210" class="body muted">success/outcome signals</text>
+  <line x1="282" y1="226" x2="458" y2="226" stroke="#bfdbfe" stroke-width="1"/>
+  <text x="282" y="246" class="label ink">Privacy boundary</text>
+  <text x="282" y="264" class="small muted">48 secret patterns, entropy filter,</text>
+  <text x="282" y="278" class="small muted">path/user scrubbing on every write</text>
 
-  <rect x="30" y="200" width="6" height="100" rx="3" fill="#10b981" opacity="0.7"/>
-  <text x="22" y="255" text-anchor="middle" font-size="10" font-weight="700" fill="#10b981" transform="rotate(-90,22,255)" letter-spacing="1">ANALYZE</text>
+  <!-- Gate -->
+  <rect x="520" y="88" width="235" height="210" rx="8" class="panel accent-red"/>
+  <text x="542" y="113" class="stage-num" fill="#b91c1c">SHARED GATE</text>
+  <text x="542" y="137" class="stage ink">Skill-Value Gate</text>
+  <text x="542" y="162" class="body muted">single module used by mining,</text>
+  <text x="542" y="181" class="body muted">abstraction, synthesis, lifecycle</text>
+  <rect x="542" y="198" width="91" height="24" rx="4" class="chip"/>
+  <text x="587.5" y="214" text-anchor="middle" class="small ink">command signal</text>
+  <rect x="642" y="198" width="91" height="24" rx="4" class="chip"/>
+  <text x="687.5" y="214" text-anchor="middle" class="small ink">tool signal</text>
+  <rect x="542" y="230" width="91" height="24" rx="4" class="chip"/>
+  <text x="587.5" y="246" text-anchor="middle" class="small ink">failure source</text>
+  <rect x="642" y="230" width="91" height="24" rx="4" class="chip"/>
+  <text x="687.5" y="246" text-anchor="middle" class="small ink">transfer tests</text>
+  <text x="637" y="274" text-anchor="middle" class="small" fill="#991b1b">rejects trivial commands and all-basic traces</text>
+  <text x="637" y="288" text-anchor="middle" class="small" fill="#991b1b">filters local co-edits before skill creation</text>
 
-  <rect x="30" y="320" width="6" height="100" rx="3" fill="#8b5cf6" opacity="0.7"/>
-  <text x="22" y="375" text-anchor="middle" font-size="10" font-weight="700" fill="#8b5cf6" transform="rotate(-90,22,375)" letter-spacing="1">SYNTHESIZE</text>
+  <!-- Stage 2 -->
+  <rect x="795" y="98" width="210" height="190" rx="8" class="panel accent-purple"/>
+  <text x="817" y="123" class="stage-num" fill="#6d28d9">STAGE 2</text>
+  <text x="817" y="147" class="stage ink">Abstract to Skill IR</text>
+  <text x="817" y="172" class="body muted">LCS anti-unification</text>
+  <text x="817" y="191" class="body muted">typed parameters</text>
+  <text x="817" y="210" class="body muted">pre/post conditions</text>
+  <text x="817" y="229" class="body muted">program induction for shell traces</text>
+  <line x1="817" y1="245" x2="983" y2="245" stroke="#ddd6fe" stroke-width="1"/>
+  <text x="817" y="266" class="label ink">Canonical YAML</text>
+  <text x="817" y="281" class="small muted">procedure + provenance + skill_value</text>
 
-  <rect x="30" y="440" width="6" height="140" rx="3" fill="#f59e0b" opacity="0.7"/>
-  <text x="22" y="515" text-anchor="middle" font-size="10" font-weight="700" fill="#f59e0b" transform="rotate(-90,22,515)" letter-spacing="1">UPDATE</text>
+  <!-- Stage 3 -->
+  <rect x="1040" y="98" width="200" height="190" rx="8" class="panel accent-green"/>
+  <text x="1062" y="123" class="stage-num" fill="#047857">STAGE 3</text>
+  <text x="1062" y="147" class="stage ink">Verify by Rollout</text>
+  <text x="1062" y="172" class="body muted">sandboxed execution</text>
+  <text x="1062" y="191" class="body muted">reward from exit codes</text>
+  <text x="1062" y="210" class="body muted">no network, timeout, tempdir</text>
+  <text x="1062" y="229" class="body muted">destructive commands refused</text>
+  <line x1="1062" y1="245" x2="1218" y2="245" stroke="#bbf7d0" stroke-width="1"/>
+  <text x="1062" y="266" class="small muted">pass_rate &gt;= 0.70, gap &lt;= 0.15</text>
+  <text x="1062" y="281" class="small muted">method: sandbox or heuristic</text>
 
-  <!-- ============ ROW 1: EXTRACT ============ -->
+  <!-- Stage 4 -->
+  <rect x="260" y="374" width="220" height="155" rx="8" class="panel accent-red"/>
+  <text x="282" y="399" class="stage-num" fill="#b91c1c">STAGE 4, OPT-IN</text>
+  <text x="282" y="423" class="stage ink">Adversarial Game</text>
+  <text x="282" y="448" class="body muted">proposer / defender stress tests</text>
+  <text x="282" y="467" class="body muted">judge panel score</text>
+  <text x="282" y="486" class="body muted">API egress only when enabled</text>
+  <line x1="282" y1="502" x2="458" y2="502" stroke="#fecaca" stroke-width="1"/>
+  <text x="282" y="516" class="small muted">mock judge panel is explicitly labeled</text>
 
-  <!-- Session Logs -->
-  <rect x="60" y="75" rx="10" width="150" height="56" fill="url(#grad-input)" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="135" y="98" text-anchor="middle" font-size="13" font-weight="600" fill="#1e40af">Session Logs</text>
-  <text x="135" y="117" text-anchor="middle" font-size="11" fill="#3b82f6">(JSONL files)</text>
+  <!-- Stage 5 -->
+  <rect x="520" y="342" width="240" height="215" rx="8" class="panel accent-amber"/>
+  <text x="542" y="367" class="stage-num" fill="#b45309">STAGE 5</text>
+  <text x="542" y="391" class="stage ink">Curate and Manage</text>
+  <text x="542" y="416" class="body muted">MMR selection and cluster dedupe</text>
+  <text x="542" y="435" class="body muted">bounded active set and context budget</text>
+  <text x="542" y="454" class="body muted">drift quarantine from live failures</text>
+  <line x1="542" y1="470" x2="738" y2="470" stroke="#fed7aa" stroke-width="1"/>
+  <text x="542" y="491" class="label ink">Lifecycle engine</text>
+  <text x="542" y="509" class="small muted">decay, refresh, merge proposals, pinning</text>
+  <text x="542" y="524" class="small muted">retroactive low-value retirement</text>
+  <text x="542" y="539" class="small muted">audited state transitions</text>
 
-  <!-- Memory Files -->
-  <rect x="60" y="148" rx="10" width="150" height="56" fill="url(#grad-input)" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="135" y="171" text-anchor="middle" font-size="13" font-weight="600" fill="#1e40af">Memory Files</text>
-  <text x="135" y="190" text-anchor="middle" font-size="11" fill="#3b82f6">(MEMORY.md)</text>
-
-  <!-- Extract -->
-  <rect x="270" y="75" rx="10" width="150" height="56" fill="url(#grad-extract)" stroke="#0284c7" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="345" y="98" text-anchor="middle" font-size="13" font-weight="600" fill="#0c4a6e">Extract</text>
-  <text x="345" y="117" text-anchor="middle" font-size="11" fill="#0369a1">(2-pass parser)</text>
-
-  <!-- Redact -->
-  <rect x="480" y="75" rx="10" width="150" height="56" fill="url(#grad-privacy)" stroke="#db2777" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="555" y="98" text-anchor="middle" font-size="13" font-weight="600" fill="#9d174d">Redact</text>
-  <text x="555" y="117" text-anchor="middle" font-size="11" fill="#be185d">(48 patterns + entropy)</text>
-
-  <!-- SQLite DB (cylinder shape) -->
-  <g filter="url(#shadow)">
-    <ellipse cx="765" cy="80" rx="70" ry="14" fill="#fde68a" stroke="#d97706" stroke-width="1.5"/>
-    <rect x="695" y="80" width="140" height="46" fill="url(#grad-db)" stroke="#d97706" stroke-width="1.5"/>
-    <line x1="695" y1="80" x2="695" y2="126" stroke="#d97706" stroke-width="1.5"/>
-    <line x1="835" y1="80" x2="835" y2="126" stroke="#d97706" stroke-width="1.5"/>
-    <ellipse cx="765" cy="126" rx="70" ry="14" fill="url(#grad-db)" stroke="#d97706" stroke-width="1.5"/>
-    <text x="765" y="100" text-anchor="middle" font-size="13" font-weight="600" fill="#92400e">SQLite v3</text>
-    <text x="765" y="118" text-anchor="middle" font-size="11" fill="#b45309">WAL + FTS5</text>
-  </g>
-  <!-- DB detail (shifted right to avoid DB→Analyze line) -->
-  <text x="820" y="158" text-anchor="middle" font-size="9" fill="#78716c">13 tables · 4 FTS indexes</text>
-
-  <!-- ============ ROW 2: ANALYZE ============ -->
-
-  <!-- Analyze -->
-  <rect x="480" y="215" rx="10" width="200" height="70" fill="url(#grad-analyze)" stroke="#059669" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="580" y="240" text-anchor="middle" font-size="13" font-weight="600" fill="#064e3b">Analyze (5 types)</text>
-  <!-- Pattern type chips -->
-  <g font-size="8" fill="#065f46">
-    <rect x="490" y="249" width="58" height="14" rx="4" fill="#a7f3d0" stroke="#6ee7b7" stroke-width="0.5"/>
-    <text x="519" y="259" text-anchor="middle">ToolSeq</text>
-    <rect x="553" y="249" width="60" height="14" rx="4" fill="#a7f3d0" stroke="#6ee7b7" stroke-width="0.5"/>
-    <text x="583" y="259" text-anchor="middle">ErrRecov</text>
-    <rect x="618" y="249" width="54" height="14" rx="4" fill="#a7f3d0" stroke="#6ee7b7" stroke-width="0.5"/>
-    <text x="645" y="259" text-anchor="middle">FileAssoc</text>
-    <rect x="490" y="267" width="54" height="14" rx="4" fill="#a7f3d0" stroke="#6ee7b7" stroke-width="0.5"/>
-    <text x="517" y="277" text-anchor="middle">CmdPat</text>
-    <rect x="549" y="267" width="64" height="14" rx="4" fill="#a7f3d0" stroke="#6ee7b7" stroke-width="0.5"/>
-    <text x="581" y="277" text-anchor="middle">PrefSignal</text>
-  </g>
-
-  <!-- Scoring box -->
-  <rect x="730" y="215" rx="8" width="180" height="70" fill="#f0fdf4" stroke="#86efac" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
-  <text x="820" y="237" text-anchor="middle" font-size="11" font-weight="600" fill="#166534">Composite Scoring</text>
-  <text x="820" y="254" text-anchor="middle" font-size="9" fill="#15803d">s = 0.35·freq + 0.25·recency</text>
-  <text x="820" y="267" text-anchor="middle" font-size="9" fill="#15803d">+ 0.20·complex + 0.10·xproj</text>
-  <text x="820" y="280" text-anchor="middle" font-size="9" fill="#15803d">+ 0.10·success (per-type weights)</text>
-
-  <!-- ============ ROW 3: SYNTHESIZE ============ -->
-
-  <!-- Synthesize -->
-  <rect x="270" y="340" rx="10" width="180" height="56" fill="url(#grad-synth)" stroke="#7c3aed" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="360" y="363" text-anchor="middle" font-size="13" font-weight="600" fill="#4c1d95">Synthesize</text>
-  <text x="360" y="382" text-anchor="middle" font-size="11" fill="#6d28d9">(4 Jinja2 templates)</text>
-
-  <!-- Bash Scope box -->
-  <rect x="500" y="340" rx="8" width="170" height="56" fill="#faf5ff" stroke="#c4b5fd" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
-  <text x="585" y="360" text-anchor="middle" font-size="11" font-weight="600" fill="#5b21b6">Bash Scope Parsing</text>
-  <text x="585" y="376" text-anchor="middle" font-size="9" fill="#7c3aed">pytest → Bash(pytest *)</text>
-  <text x="585" y="389" text-anchor="middle" font-size="9" fill="#7c3aed">npm run → Bash(npm run *)</text>
-
-  <!-- Preference Routing -->
-  <rect x="710" y="340" rx="10" width="170" height="56" fill="url(#grad-pref)" stroke="#a855f7" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="795" y="360" text-anchor="middle" font-size="13" font-weight="600" fill="#581c87">Preference Routing</text>
-  <text x="795" y="379" text-anchor="middle" font-size="11" fill="#7e22ce">→ memory/prefs-m2s.md</text>
-  <text x="795" y="393" text-anchor="middle" font-size="9" fill="#9333ea" font-style="italic">"use X not Y" → memory</text>
-
-  <!-- ============ ROW 4: UPDATE / STAGING ============ -->
-
-  <!-- Staging -->
-  <rect x="60" y="460" rx="10" width="150" height="56" fill="url(#grad-staging)" stroke="#4f46e5" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="135" y="483" text-anchor="middle" font-size="13" font-weight="600" fill="#312e81">Staging</text>
-  <text x="135" y="502" text-anchor="middle" font-size="11" fill="#4338ca">(human review)</text>
-
-  <!-- Promoted Skills -->
-  <rect x="270" y="460" rx="10" width="170" height="56" fill="url(#grad-promote)" stroke="#16a34a" stroke-width="2" filter="url(#shadow)"/>
-  <text x="355" y="483" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">Active Skills</text>
-  <text x="355" y="502" text-anchor="middle" font-size="11" fill="#166534">(SKILL.md installed)</text>
-
-  <!-- Lifecycle Engine -->
-  <rect x="500" y="448" rx="10" width="200" height="80" fill="url(#grad-lifecycle)" stroke="#d97706" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="600" y="471" text-anchor="middle" font-size="13" font-weight="600" fill="#78350f">Lifecycle Engine</text>
-  <!-- Lifecycle detail chips -->
-  <g font-size="8" fill="#7c2d12">
-    <rect x="510" y="480" width="40" height="13" rx="4" fill="#fed7aa" stroke="#fdba74" stroke-width="0.5"/>
-    <text x="530" y="490" text-anchor="middle">Decay</text>
-    <rect x="555" y="480" width="48" height="13" rx="4" fill="#fed7aa" stroke="#fdba74" stroke-width="0.5"/>
-    <text x="579" y="490" text-anchor="middle">Refresh</text>
-    <rect x="608" y="480" width="40" height="13" rx="4" fill="#fed7aa" stroke="#fdba74" stroke-width="0.5"/>
-    <text x="628" y="490" text-anchor="middle">Merge</text>
-    <rect x="653" y="480" width="40" height="13" rx="4" fill="#fed7aa" stroke="#fdba74" stroke-width="0.5"/>
-    <text x="673" y="490" text-anchor="middle">Retire</text>
-  </g>
-  <!-- Tier labels -->
-  <g font-size="8" font-weight="500">
-    <rect x="514" y="499" width="36" height="13" rx="4" fill="#16a34a" opacity="0.85"/>
-    <text x="532" y="509" text-anchor="middle" fill="white">Pinned</text>
-    <rect x="554" y="499" width="32" height="13" rx="4" fill="#22c55e" opacity="0.85"/>
-    <text x="570" y="509" text-anchor="middle" fill="white">Fresh</text>
-    <rect x="590" y="499" width="36" height="13" rx="4" fill="#84cc16" opacity="0.85"/>
-    <text x="608" y="509" text-anchor="middle" fill="white">Active</text>
-    <rect x="630" y="499" width="34" height="13" rx="4" fill="#eab308" opacity="0.85"/>
-    <text x="647" y="509" text-anchor="middle" fill="white">Aging</text>
-    <rect x="668" y="499" width="30" height="13" rx="4" fill="#ef4444" opacity="0.85"/>
-    <text x="683" y="509" text-anchor="middle" fill="white">Stale</text>
+  <!-- Compile outputs -->
+  <rect x="805" y="342" width="240" height="215" rx="8" class="panel accent-green"/>
+  <text x="827" y="367" class="stage-num" fill="#047857">COMPILE</text>
+  <text x="827" y="391" class="stage ink">Portable Skill Artifacts</text>
+  <text x="827" y="416" class="body muted">one Skill IR emits runnable, guarded</text>
+  <text x="827" y="435" class="body muted">framework-native outputs</text>
+  <g>
+    <rect x="827" y="456" width="88" height="25" rx="4" class="chip"/>
+    <text x="871" y="473" text-anchor="middle" class="small ink">Claude Code</text>
+    <rect x="925" y="456" width="88" height="25" rx="4" class="chip"/>
+    <text x="969" y="473" text-anchor="middle" class="small ink">MCP</text>
+    <rect x="827" y="489" width="88" height="25" rx="4" class="chip"/>
+    <text x="871" y="506" text-anchor="middle" class="small ink">LangGraph</text>
+    <rect x="925" y="489" width="88" height="25" rx="4" class="chip"/>
+    <text x="969" y="506" text-anchor="middle" class="small ink">CrewAI</text>
+    <rect x="876" y="522" width="88" height="25" rx="4" class="chip"/>
+    <text x="920" y="539" text-anchor="middle" class="small ink">Letta</text>
   </g>
 
-  <!-- Auto-promote badge -->
-  <rect x="500" y="536" rx="6" width="200" height="18" fill="#fefce8" stroke="#ca8a04" stroke-width="0.8"/>
-  <text x="600" y="549" text-anchor="middle" font-size="9" fill="#854d0e">Auto-promote if score ≥ 0.85 &amp; under cap</text>
+  <!-- Operator surfaces -->
+  <rect x="1085" y="374" width="155" height="155" rx="8" class="panel-soft"/>
+  <text x="1105" y="399" class="stage-num faint">USABILITY</text>
+  <text x="1105" y="423" class="stage ink">Operator Surface</text>
+  <text x="1105" y="448" class="body muted">phase-by-phase CLI</text>
+  <text x="1105" y="467" class="body muted">staging + review</text>
+  <text x="1105" y="486" class="body muted">pin / retire / audit</text>
+  <text x="1105" y="505" class="body muted">read-only local demo</text>
 
-  <!-- Context budget -->
-  <rect x="750" y="460" rx="8" width="170" height="56" fill="#fffbeb" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
-  <text x="835" y="482" text-anchor="middle" font-size="11" font-weight="600" fill="#92400e">Context Budget</text>
-  <text x="835" y="498" text-anchor="middle" font-size="9" fill="#b45309">∑ desc(k) ≤ 16,000 chars</text>
-  <text x="835" y="511" text-anchor="middle" font-size="9" fill="#b45309">max_active_skills ≤ 20</text>
+  <!-- Rails -->
+  <rect x="40" y="628" width="370" height="96" rx="8" class="panel-soft"/>
+  <text x="62" y="654" class="label ink">Privacy and locality</text>
+  <text x="62" y="676" class="body muted">Local SQLite store, no cloud dependency in default path.</text>
+  <text x="62" y="695" class="body muted">Redaction is repeated at each persistence boundary,</text>
+  <text x="62" y="714" class="body muted">including derived episodes and compiled artifacts.</text>
 
-  <!-- ============ ARROWS ============ -->
+  <rect x="455" y="628" width="370" height="96" rx="8" class="panel-soft"/>
+  <text x="477" y="654" class="label ink">Scientific commitments</text>
+  <text x="477" y="676" class="body muted">No language-model inference in the core loop.</text>
+  <text x="477" y="695" class="body muted">Verification records provenance for every score.</text>
+  <text x="477" y="714" class="body muted">Deterministic runs are byte-identical under stable seeds.</text>
 
-  <!-- Session Logs → Extract -->
-  <line x1="210" y1="103" x2="268" y2="103" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <rect x="870" y="628" width="370" height="96" rx="8" class="panel-soft"/>
+  <text x="892" y="654" class="label ink">Empirical status</text>
+  <text x="892" y="676" class="body muted">129-session real-world corpus; 439 passing tests.</text>
+  <text x="892" y="695" class="body muted">Order-of-magnitude pattern noise reduction.</text>
+  <text x="892" y="714" class="body muted">192 legacy low-value skills retired with audit trails.</text>
 
-  <!-- Memory → Extract (curved) -->
-  <path d="M 210 176 Q 240 176 240 130 Q 240 103 268 103" stroke="#475569" stroke-width="1.5" fill="none" marker-end="url(#arrow)" stroke-dasharray="6,3"/>
+  <!-- Data flow arrows -->
+  <path class="line" d="M 220 193 L 258 193"/>
+  <path class="line" d="M 480 193 L 518 193"/>
+  <path class="line" d="M 755 193 L 793 193"/>
+  <path class="line" d="M 1005 193 L 1038 193"/>
+  <path class="line-soft" d="M 1140 288 L 1140 318 L 230 318 L 230 451.5 L 260 451.5"/>
+  <text x="735" y="311" text-anchor="middle" class="small muted">admitted candidates</text>
 
-  <!-- Extract → Redact -->
-  <line x1="420" y1="103" x2="478" y2="103" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <!-- Optional game to curation -->
+  <path class="line" d="M 480 452 L 518 452"/>
 
-  <!-- Redact → DB -->
-  <line x1="630" y1="103" x2="693" y2="103" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <!-- Curate to compile and operator -->
+  <path class="line" d="M 760 450 L 803 450"/>
+  <path class="line-soft" d="M 1045 450 L 1083 450"/>
 
-  <!-- DB → Analyze (routed left then down to avoid Scoring box) -->
-  <path d="M 735 142 L 735 170 Q 735 185 700 185 L 580 185 Q 565 185 565 200 L 565 213" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-
-  <!-- Analyze → Scoring (internal) -->
-  <line x1="680" y1="250" x2="728" y2="250" stroke="#86efac" stroke-width="1.2" marker-end="url(#arrow)"/>
-
-  <!-- Analyze → Synthesize -->
-  <path d="M 480 270 Q 460 290 430 310 Q 410 325 400 338" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-
-  <!-- Analyze → Preference Routing (routed right, horizontal at y=310 for arrow clearance) -->
-  <path d="M 680 265 L 710 265 Q 720 265 720 280 L 720 305 Q 720 310 730 310 L 795 310 L 795 338" stroke="#8b5cf6" stroke-width="1.5" fill="none" marker-end="url(#arrow-dashed)" stroke-dasharray="6,3"/>
-  <text x="752" y="305" font-size="8" fill="#7c3aed" font-style="italic">pref signals</text>
-
-  <!-- Synthesize → Bash Scope -->
-  <line x1="450" y1="368" x2="498" y2="368" stroke="#c4b5fd" stroke-width="1.2" marker-end="url(#arrow)"/>
-
-  <!-- Synthesize → Staging -->
-  <path d="M 270 380 Q 220 410 180 440 L 160 458" stroke="#475569" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
-
-  <!-- Staging → Promoted Skills -->
-  <line x1="210" y1="488" x2="268" y2="488" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-
-  <!-- Lifecycle → Promoted Skills -->
-  <line x1="500" y1="488" x2="442" y2="488" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-
-  <!-- DB → Lifecycle (routed along far right margin x=948 to clear all boxes) -->
-  <path d="M 835 126 Q 948 126 948 160 L 948 410 Q 948 418 930 418 L 680 418 Q 660 418 660 446" stroke="#475569" stroke-width="1.3" fill="none" marker-end="url(#arrow)" stroke-dasharray="6,3" opacity="0.5"/>
-  <text x="953" y="290" font-size="8" fill="#64748b" transform="rotate(90,953,290)">pattern data</text>
-
-  <!-- Lifecycle → Context Budget -->
-  <line x1="700" y1="488" x2="748" y2="488" stroke="#f59e0b" stroke-width="1" marker-end="url(#arrow)" stroke-dasharray="4,3"/>
-
-  <!-- ============ LEGEND ============ -->
-  <rect x="60" y="570" rx="8" width="860" height="36" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1"/>
-  <line x1="90" y1="588" x2="120" y2="588" stroke="#475569" stroke-width="1.8" marker-end="url(#arrow)"/>
-  <text x="128" y="592" font-size="10" fill="#475569">Data flow</text>
-  <line x1="210" y1="588" x2="240" y2="588" stroke="#475569" stroke-width="1.5" stroke-dasharray="6,3" marker-end="url(#arrow)"/>
-  <text x="248" y="592" font-size="10" fill="#475569">Optional / conditional</text>
-  <line x1="395" y1="588" x2="425" y2="588" stroke="#8b5cf6" stroke-width="1.5" stroke-dasharray="6,3" marker-end="url(#arrow-dashed)"/>
-  <text x="433" y="592" font-size="10" fill="#7c3aed">Preference routing</text>
-
-  <rect x="570" y="582" width="10" height="10" rx="2" fill="url(#grad-input)" stroke="#3b82f6" stroke-width="1"/>
-  <text x="586" y="592" font-size="10" fill="#475569">Input</text>
-  <rect x="625" y="582" width="10" height="10" rx="2" fill="url(#grad-analyze)" stroke="#059669" stroke-width="1"/>
-  <text x="641" y="592" font-size="10" fill="#475569">Processing</text>
-  <rect x="700" y="582" width="10" height="10" rx="2" fill="url(#grad-db)" stroke="#d97706" stroke-width="1"/>
-  <text x="716" y="592" font-size="10" fill="#475569">Storage</text>
-  <rect x="762" y="582" width="10" height="10" rx="2" fill="url(#grad-promote)" stroke="#16a34a" stroke-width="1"/>
-  <text x="778" y="592" font-size="10" fill="#475569">Output</text>
-  <rect x="830" y="582" width="28" height="10" rx="2" fill="#f0fdf4" stroke="#86efac" stroke-width="1" stroke-dasharray="3,2"/>
-  <text x="864" y="592" font-size="10" fill="#475569">Detail</text>
-
+  <!-- Retroactive lifecycle gate -->
+  <path class="line-dash-red" d="M 620 342 L 620 300"/>
+  <text x="525" y="336" class="small" fill="#991b1b">retroactive gate</text>
 </svg>
