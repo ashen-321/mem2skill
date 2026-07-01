@@ -134,6 +134,11 @@ def test_basic_tools_filter():
     assert "NotebookEdit" not in BASIC_TOOLS
 
 
+def test_trivial_commands_include_dir():
+    """Windows-style directory listing is just as low-value as ls."""
+    assert "dir" in TRIVIAL_COMMANDS
+
+
 def test_extract_sequences(populated_db):
     """Test extracting tool sequences from sessions."""
     analyzer = PatternAnalyzer(populated_db, min_frequency=1, sequence_length=3)
@@ -599,10 +604,11 @@ def test_trivial_commands_filtered(temp_dir):
 
 
 def test_single_token_commands_filtered(temp_dir):
-    """Single-word command patterns (e.g. 'tectonic', 'pytest' with no
-    MODULE_PREFIX) are not actionable enough to merit a skill — the
-    generated SKILL.md ends up with empty Commands / Reasoning sections.
-    They must be filtered before reaching synthesis.
+    """Unknown single-word commands (e.g. 'tectonic') carry too little
+    signal to merit a skill — the generated SKILL.md ends up with empty
+    Commands / Reasoning sections. They must be filtered before synthesis.
+    (Recognized procedures like 'pytest' survive — see
+    test_high_value_commands_survive.)
     """
     import json as _json
 
@@ -638,10 +644,109 @@ def test_single_token_commands_filtered(temp_dir):
     patterns = analyzer.analyze(include_memory=False)
 
     cmd_patterns = [p for p in patterns if p.pattern_type == PatternType.COMMAND_PATTERN]
-    for p in cmd_patterns:
-        assert len(p.metadata["command"].split()) >= 2, (
-            f"Single-token command '{p.metadata['command']}' should be filtered"
+    assert not any(
+        p.metadata["command"] == "tectonic" for p in cmd_patterns
+    ), "Unknown single-token command 'tectonic' should be filtered"
+
+
+def test_high_value_commands_survive(temp_dir):
+    """Recognized procedures (pytest) and read-only git sub-commands must be
+    judged by value, not token count: pytest survives as a single token,
+    `git status` is dropped despite being multi-token."""
+    import json as _json
+
+    db_path = temp_dir / "test_value_cmd.db"
+    conn = init_database(db_path)
+
+    now = datetime.now(timezone.utc)
+
+    for i in range(3):
+        session_id = f"value_session_{i}"
+        timestamp = (now - timedelta(days=i)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, "proj_v", f"/path/{session_id}.jsonl", timestamp),
         )
+        msg_id = 8000 + i
+        conn.execute(
+            "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (msg_id, session_id, "assistant", "msg", timestamp),
+        )
+        for j, cmd in enumerate(["pytest tests/ -x", "git status", "git log --oneline"]):
+            conn.execute(
+                "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"val_{i}_{j}", session_id, msg_id, "Bash", _json.dumps({"command": cmd}), "ok", timestamp),
+            )
+
+    conn.commit()
+    conn.close()
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    cmds = {p.metadata["command"] for p in patterns
+            if p.pattern_type == PatternType.COMMAND_PATTERN}
+    assert "pytest" in cmds, "high-value single-token command should survive"
+    assert "git status" not in cmds, "read-only git sub-command should be filtered"
+    assert "git log" not in cmds
+
+
+def test_trivial_command_errors_not_recovery_seeds(temp_dir):
+    """A failing trivial command (cat missing-file) must not seed an
+    error_recovery pattern; a failing pytest must."""
+    import json as _json
+
+    db_path = temp_dir / "test_err_seed.db"
+    conn = init_database(db_path)
+
+    now = datetime.now(timezone.utc)
+
+    for i in range(3):
+        session_id = f"err_session_{i}"
+        timestamp = (now - timedelta(days=i)).isoformat()
+        conn.execute(
+            "INSERT INTO sessions (session_id, project_name, file_path, created_at) VALUES (?, ?, ?, ?)",
+            (session_id, "proj_e", f"/path/{session_id}.jsonl", timestamp),
+        )
+        msg_id = 9000 + i
+        conn.execute(
+            "INSERT INTO messages (message_id, session_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (msg_id, session_id, "assistant", "msg", timestamp),
+        )
+        rows = [
+            # trivial failure followed by "recovery" — must be ignored
+            ("Bash", _json.dumps({"command": "cat missing.txt"}),
+             "cat: missing.txt: No such file or directory error"),
+            ("Glob", _json.dumps({"pattern": "*.txt"}), "found"),
+            ("Read", _json.dumps({"file_path": "/repo/found.txt"}), "ok"),
+            # high-value failure followed by recovery — must be kept
+            ("Bash", _json.dumps({"command": "pytest tests/"}),
+             "FAILED tests/test_x.py - AssertionError"),
+            ("Edit", _json.dumps({"file_path": "/repo/src/x.py"}), "ok"),
+            ("Write", _json.dumps({"file_path": "/repo/src/y.py"}), "ok"),
+        ]
+        for j, (tool, params, output) in enumerate(rows):
+            conn.execute(
+                "INSERT INTO tool_uses (tool_use_id, session_id, message_id, tool_name, input_params, output, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (f"err_{i}_{j}", session_id, msg_id, tool, params, output, timestamp),
+            )
+
+    conn.commit()
+    conn.close()
+
+    analyzer = PatternAnalyzer(db_path=db_path, min_frequency=2, min_score=0.0)
+    patterns = analyzer.analyze(include_memory=False)
+
+    recoveries = [p for p in patterns if p.pattern_type == PatternType.ERROR_RECOVERY]
+    # The trivial `cat` failure recovered with Glob|Read|Bash must not appear
+    for p in recoveries:
+        assert p.tool_sequence != "Bash|Glob|Read|Bash", (
+            "trivial-command failure should not seed error_recovery"
+        )
+    # The pytest failure (test-failure, Edit/Write recovery) must appear
+    assert any(
+        p.metadata.get("error_type") == "test-failure" for p in recoveries
+    ), "pytest failure should seed an error_recovery pattern"
 
 
 def test_preference_signal_patterns(temp_dir):

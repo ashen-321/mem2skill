@@ -1,13 +1,16 @@
 """Unit tests for Stage 3 (RLVR) and Stage 4 (Game) verifiers."""
 
-import pytest
-
 from mem2skills.core.skill_ir import (
     Procedure,
     Provenance,
     SkillIR,
 )
-from mem2skills.core.verifier_game import GameConfig, disposition, verify_game
+from mem2skills.core.verifier_game import (
+    GameConfig,
+    build_panel_from_config,
+    disposition,
+    verify_game,
+)
 from mem2skills.core.verifier_rlvr import RLVRConfig, passes, verify_rlvr
 
 
@@ -107,3 +110,55 @@ class TestGame:
         ir = verify_game(_ir(), config=GameConfig(proposer_rounds_max=20, sgs_guard=True))
         # With sgs_guard the per-judge vote count should be < proposer_rounds_max
         assert any(j.votes < 20 for j in ir.verification.judges)
+
+    def test_build_panel_from_config_uses_mantle_tiers(self):
+        class FakeMantleClient:
+            def __init__(self):
+                self.calls = []
+
+            def judge(self, *, model: str, prompt: str, max_tokens: int) -> float:
+                self.calls.append((model, prompt, max_tokens))
+                return 0.78 if model == "cheap-model" else 0.91
+
+        client = FakeMantleClient()
+        cfg = GameConfig(
+            proposer_rounds_max=1,
+            admit_threshold=0.80,
+            refine_threshold=0.60,
+            escalation_margin=0.03,
+        )
+        panel = build_panel_from_config(
+            [
+                {
+                    "provider": "bedrock-mantle",
+                    "model": "cheap-model",
+                    "fallback_model": "strong-model",
+                    "endpoint": "https://mantle.example",
+                }
+            ],
+            config=cfg,
+            mantle_client=client,
+        )
+        ir = verify_game(_ir(), config=cfg, panel=panel)
+        assert [call[0] for call in client.calls] == ["cheap-model", "strong-model"]
+        assert ir.verification.judges[0].model == "strong-model"
+
+    def test_build_panel_from_config_falls_back_when_mantle_fails(self):
+        class FailingMantleClient:
+            def judge(self, *, model: str, prompt: str, max_tokens: int) -> float:
+                raise RuntimeError("boom")
+
+        panel = build_panel_from_config(
+            [
+                {
+                    "provider": "mantle",
+                    "model": "cheap-model",
+                    "endpoint": "https://mantle.example",
+                }
+            ],
+            config=GameConfig(),
+            mantle_client=FailingMantleClient(),
+        )
+        ir = verify_game(_ir(), panel=panel)
+        assert ir.verification.judges[0].model == "fallback:cheap-model"
+        assert 0.0 <= ir.verification.prover_verifier_score <= 1.0

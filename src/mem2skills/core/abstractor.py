@@ -22,6 +22,7 @@ from mem2skills.core.skill_ir import (
     SkillIR,
     canonical_name,
 )
+from mem2skills.core.skill_value import cluster_skill_value, is_high_value_cluster
 
 
 def cluster_label(bundles: List[EpisodeBundle]) -> str:
@@ -47,11 +48,15 @@ def abstract_cluster(
     *,
     cluster_id: Optional[str] = None,
     prefer_program_form: bool = True,
+    min_cluster_value: float = 0.55,
 ) -> Optional[SkillIR]:
     """Anti-unify a cluster and emit a candidate SkillIR.
 
     Returns None when the cluster has insufficient structure to abstract.
     """
+    if not is_high_value_cluster(bundles, min_value=min_cluster_value):
+        return None
+
     trace = anti_unify(bundles)
     if trace is None:
         return None
@@ -75,6 +80,7 @@ def abstract_cluster(
         "intent_cluster": cluster_id or name,
         "cluster_size": len(bundles),
         "coverage": trace.coverage,
+        "skill_value": round(cluster_skill_value(bundles), 4),
     }
     # Concrete content harvested from the source episodes — promoted to
     # first-class IR fields so ``m2s skill show`` and downstream consumers

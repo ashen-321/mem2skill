@@ -36,17 +36,18 @@ def _insert_active_skill(conn, skill_id, skill_name, score=0.5, tier="fresh",
     conn.commit()
 
 
-def _insert_pattern(conn, pattern_id, tool_sequence="Read|Grep|Edit",
-                    last_seen=None):
+def _insert_pattern(conn, pattern_id, tool_sequence="Read|Agent|Edit",
+                    last_seen=None, pattern_type="tool_sequence",
+                    metadata=None):
     """Helper to insert a pattern."""
     now = datetime.now(timezone.utc).isoformat()
     conn.execute(
         """
         INSERT INTO patterns (pattern_id, pattern_type, description, tool_sequence,
-                             frequency, score, first_seen, last_seen, created_at)
-        VALUES (?, 'tool_sequence', 'test pattern', ?, 5, 0.6, ?, ?, ?)
+                             frequency, score, first_seen, last_seen, created_at, metadata)
+        VALUES (?, ?, 'test pattern', ?, 5, 0.6, ?, ?, ?, ?)
         """,
-        (pattern_id, tool_sequence, now, last_seen or now, now),
+        (pattern_id, pattern_type, tool_sequence, now, last_seen or now, now, metadata),
     )
     conn.commit()
 
@@ -96,6 +97,95 @@ class TestRefresh:
         assert stats["refreshed"] == 1
         row = db_conn.execute("SELECT tier FROM skills WHERE skill_id = 's1'").fetchone()
         assert row[0] == "fresh"
+
+
+class TestRetireLowValue:
+    def test_trivial_command_skill_retired(self, updater, db_conn, test_config):
+        """Skills minted from trivial command patterns (ls-cmd era) are
+        archived and retired with an audit transition."""
+        skills_dir = test_config.get("paths.claude_skills")
+        skill_dir = skills_dir / "ls-cmd"
+        skill_dir.mkdir(parents=True)
+        skill_file = skill_dir / "SKILL.md"
+        skill_file.write_text("# ls-cmd")
+
+        _insert_pattern(db_conn, "p-ls", tool_sequence="ls",
+                        pattern_type="command_pattern",
+                        metadata='{"command": "ls"}')
+        _insert_active_skill(db_conn, "s-ls", "ls-cmd", pattern_id="p-ls",
+                             score=0.82, install_path=str(skill_file))
+
+        stats = updater.update()
+        assert stats["low_value_retired"] == 1
+
+        row = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-ls'"
+        ).fetchone()
+        assert row[0] == "retired"
+        assert not skill_file.exists()  # archived away
+        reasons = [r[0] for r in db_conn.execute(
+            "SELECT reason FROM skill_transitions WHERE skill_id = 's-ls'"
+        ).fetchall()]
+        assert any("triviality gate" in r for r in reasons)
+
+    def test_pinned_trivial_skill_untouched(self, updater, db_conn):
+        _insert_pattern(db_conn, "p-pin-ls", tool_sequence="ls",
+                        pattern_type="command_pattern",
+                        metadata='{"command": "ls"}')
+        _insert_active_skill(db_conn, "s-pin-ls", "ls-cmd-pinned",
+                             pattern_id="p-pin-ls", pinned=1)
+
+        stats = updater.update()
+        assert stats["low_value_retired"] == 0
+        row = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-pin-ls'"
+        ).fetchone()
+        assert row[0] == "active"
+
+    def test_orphaned_trivial_skill_retired_via_description(self, updater, db_conn):
+        """Skills whose pattern row no longer exists are judged from their
+        synthesized description — an all-basic tool sequence is still retired."""
+        _insert_active_skill(db_conn, "s-orph", "write-edit-edit")
+        db_conn.execute(
+            "UPDATE skills SET description = 'Tool sequence: Write → Edit → Edit' "
+            "WHERE skill_id = 's-orph'"
+        )
+        db_conn.commit()
+
+        stats = updater.update()
+        assert stats["low_value_retired"] == 1
+        row = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-orph'"
+        ).fetchone()
+        assert row[0] == "retired"
+
+    def test_orphaned_distinctive_skill_untouched(self, updater, db_conn):
+        _insert_active_skill(db_conn, "s-orph-hi", "agent-workflow")
+        db_conn.execute(
+            "UPDATE skills SET description = 'Tool sequence: Read → Agent → Edit' "
+            "WHERE skill_id = 's-orph-hi'"
+        )
+        db_conn.commit()
+
+        stats = updater.update()
+        assert stats["low_value_retired"] == 0
+        row = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-orph-hi'"
+        ).fetchone()
+        assert row[0] == "active"
+
+    def test_high_value_skill_untouched(self, updater, db_conn):
+        _insert_pattern(db_conn, "p-pyt", tool_sequence="pytest",
+                        pattern_type="command_pattern",
+                        metadata='{"command": "pytest"}')
+        _insert_active_skill(db_conn, "s-pyt", "pytest-cmd", pattern_id="p-pyt")
+
+        stats = updater.update()
+        assert stats["low_value_retired"] == 0
+        row = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-pyt'"
+        ).fetchone()
+        assert row[0] == "active"
 
 
 class TestAutoRetire:
@@ -174,8 +264,8 @@ class TestMaxSkills:
 class TestMergeDetection:
     def test_similar_skills_proposed(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
-        _insert_pattern(db_conn, "p-a", tool_sequence="Read|Grep|Edit")
-        _insert_pattern(db_conn, "p-b", tool_sequence="Read|Grep|Edit|Write")
+        _insert_pattern(db_conn, "p-a", tool_sequence="Read|Agent|Edit")
+        _insert_pattern(db_conn, "p-b", tool_sequence="Read|Agent|Edit|Write")
         _insert_active_skill(db_conn, "s-a", "skill-a", pattern_id="p-a", promoted_at=now)
         _insert_active_skill(db_conn, "s-b", "skill-b", pattern_id="p-b", promoted_at=now)
 
@@ -187,8 +277,8 @@ class TestMergeDetection:
 
     def test_no_duplicate_proposals(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
-        _insert_pattern(db_conn, "p-c", tool_sequence="Read|Edit")
-        _insert_pattern(db_conn, "p-d", tool_sequence="Read|Edit")
+        _insert_pattern(db_conn, "p-c", tool_sequence="Agent|Edit")
+        _insert_pattern(db_conn, "p-d", tool_sequence="Agent|Edit")
         _insert_active_skill(db_conn, "s-c", "skill-c", pattern_id="p-c", promoted_at=now)
         _insert_active_skill(db_conn, "s-d", "skill-d", pattern_id="p-d", promoted_at=now)
         updater.merge_threshold = 0.5
@@ -322,8 +412,8 @@ class TestGenerateMergedName:
 class TestExecuteMerges:
     def test_merges_two_skills(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
-        _insert_pattern(db_conn, "p-m1", tool_sequence="Read|Grep|Edit")
-        _insert_pattern(db_conn, "p-m2", tool_sequence="Read|Grep|Edit|Write")
+        _insert_pattern(db_conn, "p-m1", tool_sequence="Read|Agent|Edit")
+        _insert_pattern(db_conn, "p-m2", tool_sequence="Read|Agent|Edit|Write")
         _insert_active_skill(db_conn, "s-m1", "skill-merge-a", pattern_id="p-m1",
                             score=0.6, promoted_at=now)
         _insert_active_skill(db_conn, "s-m2", "skill-merge-b", pattern_id="p-m2",
@@ -355,8 +445,8 @@ class TestExecuteMerges:
 
     def test_pinned_skill_survives(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
-        _insert_pattern(db_conn, "p-pin1", tool_sequence="Read|Edit")
-        _insert_pattern(db_conn, "p-pin2", tool_sequence="Read|Edit")
+        _insert_pattern(db_conn, "p-pin1", tool_sequence="Agent|Edit")
+        _insert_pattern(db_conn, "p-pin2", tool_sequence="Agent|Edit")
         # Higher score but not pinned
         _insert_active_skill(db_conn, "s-pin1", "skill-high", pattern_id="p-pin1",
                             score=0.9, promoted_at=now)
@@ -381,8 +471,8 @@ class TestExecuteMerges:
 
     def test_no_merge_when_disabled(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
-        _insert_pattern(db_conn, "p-no1", tool_sequence="Read|Edit")
-        _insert_pattern(db_conn, "p-no2", tool_sequence="Read|Edit")
+        _insert_pattern(db_conn, "p-no1", tool_sequence="Agent|Edit")
+        _insert_pattern(db_conn, "p-no2", tool_sequence="Agent|Edit")
         _insert_active_skill(db_conn, "s-no1", "skill-no1", pattern_id="p-no1",
                             score=0.5, promoted_at=now)
         _insert_active_skill(db_conn, "s-no2", "skill-no2", pattern_id="p-no2",
@@ -405,7 +495,7 @@ class TestExecuteMerges:
     def test_cluster_merge_three_skills(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
         for i in range(3):
-            _insert_pattern(db_conn, f"p-c{i}", tool_sequence="Read|Edit|Bash")
+            _insert_pattern(db_conn, f"p-c{i}", tool_sequence="Read|Agent|Bash")
             _insert_active_skill(db_conn, f"s-c{i}", f"skill-cluster-{i}",
                                 pattern_id=f"p-c{i}", score=0.3 + 0.2 * i,
                                 promoted_at=now)
@@ -433,8 +523,8 @@ class TestExecuteMerges:
 
     def test_transition_logged_for_merge(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
-        _insert_pattern(db_conn, "p-tl1", tool_sequence="Read|Edit")
-        _insert_pattern(db_conn, "p-tl2", tool_sequence="Read|Edit")
+        _insert_pattern(db_conn, "p-tl1", tool_sequence="Agent|Edit")
+        _insert_pattern(db_conn, "p-tl2", tool_sequence="Agent|Edit")
         _insert_active_skill(db_conn, "s-tl1", "skill-tl1", pattern_id="p-tl1",
                             score=0.7, promoted_at=now)
         _insert_active_skill(db_conn, "s-tl2", "skill-tl2", pattern_id="p-tl2",

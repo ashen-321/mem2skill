@@ -63,6 +63,7 @@ class SkillUpdater:
             "user_edits_detected": 0,
             "refreshed": 0,
             "tier_changes": 0,
+            "low_value_retired": 0,
             "auto_retired": 0,
             "evicted": 0,
             "merge_proposals": 0,
@@ -76,6 +77,7 @@ class SkillUpdater:
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             stats["user_edits_detected"] = self._detect_user_edits(conn)
+            stats["low_value_retired"] = self._retire_low_value(conn)
             stats["refreshed"] = self._refresh_skills(conn)
             stats["tier_changes"] = self._compute_decay_tiers(conn)
             stats["auto_retired"] = self._auto_retire(conn)
@@ -144,6 +146,80 @@ class SkillUpdater:
                 logger.info("Auto-pinned skill '%s' (user edit detected)", row["skill_name"])
                 count += 1
         return count
+
+    def _retire_low_value(self, conn: sqlite3.Connection) -> int:
+        """Retire unpinned skills whose source pattern is low-value.
+
+        Skills minted before the triviality gates existed (e.g. `ls-cmd`,
+        `git-status`-style command skills, same-project file co-edits) are
+        archived and retired with an audit trail. Runs after user-edit
+        detection so freshly auto-pinned skills are protected.
+        """
+        import json as _json
+
+        from mem2skills.core.skill_value import pattern_is_low_value
+
+        rows = conn.execute(
+            """
+            SELECT s.skill_id, s.skill_name, s.state, s.tier, s.install_path,
+                   s.description AS skill_description,
+                   p.pattern_type, p.tool_sequence, p.metadata
+            FROM skills s
+            LEFT JOIN patterns p ON p.pattern_id = s.pattern_id
+            WHERE s.state IN ('active', 'staged') AND s.pinned = 0
+            """
+        ).fetchall()
+
+        now = _utcnow_iso()
+        count = 0
+        for row in rows:
+            try:
+                meta = _json.loads(row["metadata"]) if row["metadata"] else {}
+            except (_json.JSONDecodeError, TypeError):
+                meta = {}
+            ptype, tool_seq = row["pattern_type"], row["tool_sequence"]
+            if ptype is None:
+                # Orphaned skill (pattern row gone) — recover type + sequence
+                # from the synthesizer's description format so legacy trivial
+                # skills can't hide behind a deleted pattern.
+                ptype, tool_seq = self._parse_skill_description(row["skill_description"])
+                if ptype is None:
+                    continue
+            if not pattern_is_low_value(ptype, tool_seq, meta):
+                continue
+
+            if row["install_path"]:
+                self._archive_skill_file(row["install_path"], row["skill_name"])
+            self._log_transition(
+                conn, row["skill_id"], row["state"], "retired",
+                row["tier"], row["tier"],
+                "retired: low-value pattern (triviality gate)",
+            )
+            conn.execute(
+                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
+                (now, row["skill_id"]),
+            )
+            count += 1
+            logger.info(
+                "Retired low-value skill '%s' (%s)",
+                row["skill_name"], ptype,
+            )
+        return count
+
+    @staticmethod
+    def _parse_skill_description(description: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+        """Recover (pattern_type, tool_sequence) from a synthesized skill's
+        description (e.g. "Tool sequence: Read → Edit → Bash",
+        "Command pattern: ls"). Returns (None, None) when unrecognized."""
+        if not description:
+            return None, None
+        d = description.strip()
+        if d.startswith("Tool sequence:"):
+            tools = [t.strip() for t in d.split(":", 1)[1].split("→") if t.strip()]
+            return "tool_sequence", "|".join(tools)
+        if d.startswith("Command pattern:"):
+            return "command_pattern", d.split(":", 1)[1].strip()
+        return None, None
 
     def _refresh_skills(self, conn: sqlite3.Connection) -> int:
         """Match recent patterns to existing skills. Bump tier to fresh.

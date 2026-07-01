@@ -386,6 +386,7 @@ def update(ctx: click.Context) -> None:
     stats = updater.update()
 
     click.echo(f"  User edits detected: {stats['user_edits_detected']}")
+    click.echo(f"  Low-value retired: {stats.get('low_value_retired', 0)}")
     click.echo(f"  Skills refreshed: {stats['refreshed']}")
     click.echo(f"  Tier changes: {stats['tier_changes']}")
     click.echo(f"  Auto-retired: {stats['auto_retired']}")
@@ -808,6 +809,7 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
     from mem2skills.core.episode import EpisodeBundle
 
     config = ctx.obj["config"]
+    min_cluster_value = float(config.get("abstract.min_cluster_value", 0.55))
     db_path = config.get("paths.database")
     conn = _open_db_readonly(db_path)
     rows = conn.execute(
@@ -838,7 +840,12 @@ def abstract(ctx: click.Context, min_cluster_size: int, out: Optional[Path]) -> 
     for key, members in clusters.items():
         if len(members) < min_cluster_size:
             continue
-        ir = abstract_cluster(members, cluster_id=key)
+        ir = abstract_cluster(
+            members,
+            cluster_id=key,
+            prefer_program_form=bool(config.get("abstract.prefer_program_form", True)),
+            min_cluster_value=min_cluster_value,
+        )
         if ir is not None:
             irs.append(ir)
     click.echo(f"Induced {len(irs)} candidate Skill IRs from {len(bundles)} episodes.")
@@ -886,14 +893,31 @@ def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enab
     --ir-dir to operate on YAML files instead.
     """
     from mem2skills.core.skill_ir import SkillIR
-    from mem2skills.core.verifier_rlvr import verify_rlvr, passes
-    from mem2skills.core.verifier_game import verify_game
+    from mem2skills.core.verifier_game import GameConfig, build_panel_from_config, verify_game
+    from mem2skills.core.verifier_rlvr import RLVRConfig, passes, verify_rlvr
     from mem2skills.db.queries import (
         get_skill_irs, record_verification, set_skill_ir_status,
     )
 
     config = ctx.obj["config"]
     db_path = config.get("paths.database")
+    rlvr_cfg = RLVRConfig(
+        group_size=int(config.get("verifier.rlvr.group_size", 8)),
+        pass_threshold=float(config.get("verifier.rlvr.pass_threshold", 0.70)),
+        gap_threshold=float(config.get("verifier.rlvr.gap_threshold", 0.15)),
+    )
+    game_cfg = GameConfig(
+        proposer_rounds_max=int(config.get("verifier.game.proposer_rounds_max", 20)),
+        epsilon_equilibrium=float(config.get("verifier.game.epsilon_equilibrium", 0.05)),
+        admit_threshold=float(config.get("verifier.game.admit_threshold", 0.80)),
+        refine_threshold=float(config.get("verifier.game.refine_threshold", 0.60)),
+        sgs_guard=bool(config.get("verifier.game.sgs_guard", True)),
+        escalation_margin=float(config.get("verifier.game.escalation_margin", 0.08)),
+        max_prompt_chars=int(config.get("verifier.game.max_prompt_chars", 1200)),
+        mantle_endpoint=config.get("verifier.game.mantle_endpoint"),
+        mantle_api_key_env=str(config.get("verifier.game.mantle_api_key_env", "MANTLE_API_KEY")),
+    )
+    game_panel = build_panel_from_config(config.get("verifier.game.judges"), config=game_cfg)
 
     if out:
         out.mkdir(parents=True, exist_ok=True)
@@ -918,9 +942,9 @@ def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enab
     try:
         for skill_id, version, ir, fname in items:
             n_in += 1
-            ir = verify_rlvr(ir)
+            ir = verify_rlvr(ir, config=rlvr_cfg)
             if enable_game:
-                ir = verify_game(ir)
+                ir = verify_game(ir, config=game_cfg, panel=game_panel)
             if out:
                 (out / fname).write_text(ir.to_yaml())
             if wconn is not None:
@@ -936,9 +960,9 @@ def verify(ctx: click.Context, ir_dir: Optional[Path], out: Optional[Path], enab
                         prover_verifier_score=v.prover_verifier_score,
                         judges=[jr.__dict__ for jr in v.judges],
                     )
-                if passes(ir):
+                if passes(ir, rlvr_cfg):
                     set_skill_ir_status(wconn, skill_id, version, "rlvr_passed")
-            if passes(ir):
+            if passes(ir, rlvr_cfg):
                 n_pass += 1
     finally:
         if wconn is not None:
