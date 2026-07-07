@@ -1,0 +1,71 @@
+{
+  "corpus": {
+    "sessions": 7,
+    "messages": 206,
+    "tool_uses": 713
+  },
+  "baseline_counts": {
+    "command_pattern": 5,
+    "file_association": 0
+  },
+  "gated_mined_counts": {
+    "file_association": 0
+  },
+  "file_assoc_share": 0.0,
+  "gated_command_patterns": [],
+  "top_baseline_commands": [
+    [
+      "sed",
+      4
+    ],
+    [
+      "rg",
+      3
+    ],
+    [
+      "git status",
+      2
+    ],
+    [
+      "find",
+      2
+    ],
+    [
+      "ls",
+      2
+    ],
+    [
+      "UV_CACHE_DIR=/tmp/mem2skills-uv-cache",
+      1
+    ],
+    [
+      "uv run",
+      1
+    ],
+    [
+      "command",
+      1
+    ],
+    [
+      "cmp",
+      1
+    ],
+    [
+      "which",
+      1
+    ],
+    [
+      "/bin/bash",
+      1
+    ],
+    [
+      "pwd",
+      1
+    ]
+  ],
+  "failure_provenance": {
+    "bash_error_rows": 7,
+    "trivial_command_failures": 5,
+    "trivial_share": 0.7143
+  }
+}

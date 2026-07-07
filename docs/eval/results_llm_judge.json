@@ -1,0 +1,714 @@
+{
+  "seed": 20260706,
+  "batch_size": 20,
+  "judge_models": [
+    "us.anthropic.claude-fable-5"
+  ],
+  "n_judged": 209,
+  "missing_verdicts": 0,
+  "confusion": {
+    "tp": 2,
+    "fp": 58,
+    "fn": 1,
+    "tn": 148
+  },
+  "agreement": 0.7177,
+  "gate_precision_vs_judge": 0.0333,
+  "gate_recall_vs_judge": 0.6667,
+  "per_family": {
+    "file_association": {
+      "tp": 0,
+      "fp": 1,
+      "fn": 0,
+      "tn": 99
+    },
+    "command_pattern": {
+      "tp": 0,
+      "fp": 8,
+      "fn": 1,
+      "tn": 49
+    },
+    "error_recovery": {
+      "tp": 2,
+      "fp": 7,
+      "fn": 0,
+      "tn": 0
+    },
+    "tool_sequence": {
+      "tp": 0,
+      "fp": 42,
+      "fn": 0,
+      "tn": 0
+    }
+  },
+  "preference_signals_judged_transferable": 0,
+  "disagreements": [
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "file_association",
+        "description": "File association: /codes/mem2skills/docs/mem2skills.bib <-> /codes/mem2skills/docs/mem2skills_arxiv.tex",
+        "tool_sequence": "/codes/mem2skills/docs/mem2skills.bib|/codes/mem2skills/docs/mem2skills_arxiv.tex",
+        "frequency": 2,
+        "n_projects": 2,
+        "file_a": "/codes/mem2skills/docs/mem2skills.bib",
+        "file_b": "/codes/mem2skills/docs/mem2skills_arxiv.tex"
+      },
+      "reason": "Bib/tex co-edit is a file association tied to this paper, not a packaged reusable procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: git checkout",
+        "tool_sequence": "git checkout",
+        "frequency": 2,
+        "n_projects": 1,
+        "command": "git checkout"
+      },
+      "reason": "Single generic git checkout command, single project; routine VCS use."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: npm install",
+        "tool_sequence": "npm install",
+        "frequency": 3,
+        "n_projects": 3,
+        "command": "npm install"
+      },
+      "reason": "Plain npm install is routine setup, not a classified workflow."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: pip install",
+        "tool_sequence": "pip install",
+        "frequency": 5,
+        "n_projects": 2,
+        "command": "pip install"
+      },
+      "reason": "Plain pip install is routine dependency setup."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: pip list",
+        "tool_sequence": "pip list",
+        "frequency": 2,
+        "n_projects": 2,
+        "command": "pip list"
+      },
+      "reason": "pip list is a trivial environment check."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: pytest",
+        "tool_sequence": "pytest",
+        "frequency": 3,
+        "n_projects": 1,
+        "command": "pytest"
+      },
+      "reason": "Bare pytest invocation in one project carries no procedural knowledge beyond running tests."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: python -m pytest",
+        "tool_sequence": "python -m pytest",
+        "frequency": 6,
+        "n_projects": 1,
+        "command": "python -m pytest"
+      },
+      "reason": "Bare pytest invocation in a single project is routine command usage, not a reusable procedure."
+    },
+    {
+      "kind": "gate_dropped_judge_kept",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: tectonic",
+        "tool_sequence": "tectonic",
+        "frequency": 10,
+        "n_projects": 5,
+        "command": "tectonic"
+      },
+      "reason": "Tectonic LaTeX compilation recurs across 5 projects and packages as a reusable document-build procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: uv run",
+        "tool_sequence": "uv run",
+        "frequency": 3,
+        "n_projects": 1,
+        "command": "uv run"
+      },
+      "reason": "uv run in a single project is routine invocation, not a cross-project procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "command_pattern",
+        "description": "Command pattern: uv sync",
+        "tool_sequence": "uv sync",
+        "frequency": 2,
+        "n_projects": 1,
+        "command": "uv sync"
+      },
+      "reason": "uv sync twice in one project is routine dependency setup."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "error_recovery",
+        "description": "Error recovery: Agent error \u2192 Agent \u2192 Agent \u2192 Read",
+        "tool_sequence": "Agent|Agent|Agent|Read",
+        "frequency": 3,
+        "n_projects": 1,
+        "error_type": "unknown"
+      },
+      "reason": "Unclassified (error_type=unknown) single-project agent sequence carries no reusable recovery routine."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "error_recovery",
+        "description": "Error recovery: Agent error \u2192 Read \u2192 Bash \u2192 Bash",
+        "tool_sequence": "Agent|Read|Bash|Bash",
+        "frequency": 2,
+        "n_projects": 1,
+        "error_type": "unknown"
+      },
+      "reason": "Unknown error type in one project; a generic Agent/Read/Bash sequence is not a classified recovery procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "error_recovery",
+        "description": "Error recovery: Agent error \u2192 Read \u2192 Read \u2192 Read",
+        "tool_sequence": "Agent|Read|Read|Read",
+        "frequency": 9,
+        "n_projects": 2,
+        "error_type": "unknown"
+      },
+      "reason": "Generic agent-then-read loop with unknown error type; no reusable procedure beyond routine reading."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "error_recovery",
+        "description": "Error recovery: Read error \u2192 Agent \u2192 TaskCreate \u2192 TaskUpdate",
+        "tool_sequence": "Read|Agent|TaskCreate|TaskUpdate",
+        "frequency": 2,
+        "n_projects": 1,
+        "error_type": "unknown"
+      },
+      "reason": "Unclassified error followed by generic task bookkeeping; no repeatable recovery procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "error_recovery",
+        "description": "test-failure recovery: WebFetch \u2192 WebFetch \u2192 WebFetch \u2192 ToolSearch",
+        "tool_sequence": "WebFetch|WebFetch|WebFetch|ToolSearch",
+        "frequency": 2,
+        "n_projects": 1,
+        "error_type": "test-failure"
+      },
+      "reason": "Repeated WebFetch then ToolSearch is incoherent as a test-failure recovery; likely misclassified noise."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "error_recovery",
+        "description": "test-failure recovery: mcp__diagram__generate_diagram \u2192 Bash \u2192 Bash \u2192 Bash",
+        "tool_sequence": "mcp__diagram__generate_diagram|Bash|Bash|Bash",
+        "frequency": 3,
+        "n_projects": 1,
+        "error_type": "test-failure"
+      },
+      "reason": "Project-specific MCP diagram tool followed by generic Bash calls; not a reusable recovery routine."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "error_recovery",
+        "description": "type-error recovery: Agent \u2192 Agent \u2192 Read \u2192 Read",
+        "tool_sequence": "Agent|Agent|Read|Read",
+        "frequency": 2,
+        "n_projects": 1,
+        "error_type": "type-error"
+      },
+      "reason": "Agent delegation plus reads with no fix or verification step; generic exploration, not a procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 Agent \u2192 Bash",
+        "tool_sequence": "Agent|Agent|Bash",
+        "frequency": 3,
+        "n_projects": 1
+      },
+      "reason": "Bare 3-tool n-gram with no procedural semantics; generic subagent-then-shell usage."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 Agent \u2192 Edit",
+        "tool_sequence": "Agent|Agent|Edit",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Generic agent-delegation-then-edit sequence, single project, no reusable procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 Agent \u2192 Read",
+        "tool_sequence": "Agent|Agent|Read",
+        "frequency": 6,
+        "n_projects": 1
+      },
+      "reason": "Routine delegate-then-read loop with no classified workflow content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 Agent \u2192 Write",
+        "tool_sequence": "Agent|Agent|Write",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Generic agent-then-write n-gram, single project, no procedure captured."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 Bash \u2192 Bash",
+        "tool_sequence": "Agent|Bash|Bash",
+        "frequency": 5,
+        "n_projects": 3
+      },
+      "reason": "Generic agent-plus-shell sequence; no identifiable build/test/debug procedure despite spanning 3 projects."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 Read \u2192 Agent",
+        "tool_sequence": "Agent|Read|Agent",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Routine delegation/read interleaving, single project, no procedural content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 Read \u2192 Read",
+        "tool_sequence": "Agent|Read|Read",
+        "frequency": 10,
+        "n_projects": 1
+      },
+      "reason": "Generic read loop after delegation; routine navigation, not a skill."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Agent \u2192 TaskCreate \u2192 TaskUpdate",
+        "tool_sequence": "Agent|TaskCreate|TaskUpdate",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Generic task-tracking bookkeeping sequence, not a reusable workflow."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Agent \u2192 Agent",
+        "tool_sequence": "Bash|Agent|Agent",
+        "frequency": 4,
+        "n_projects": 1
+      },
+      "reason": "Bare shell-then-delegation n-gram, single project, no procedure semantics."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Agent \u2192 Bash",
+        "tool_sequence": "Bash|Agent|Bash",
+        "frequency": 3,
+        "n_projects": 2
+      },
+      "reason": "Generic shell/agent interleaving without a classified recovery or build routine."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Agent \u2192 Read",
+        "tool_sequence": "Bash|Agent|Read",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Routine command-delegate-read sequence with no reusable procedure content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Bash \u2192 Agent",
+        "tool_sequence": "Bash|Bash|Agent",
+        "frequency": 3,
+        "n_projects": 2
+      },
+      "reason": "Generic shell-then-delegation n-gram; no workflow semantics beyond tool order."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Bash \u2192 BashOutput",
+        "tool_sequence": "Bash|Bash|BashOutput",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Background-command polling is built-in tool usage, too thin an n-gram to package as a skill."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Bash \u2192 mcp__diagram__generate_diagram",
+        "tool_sequence": "Bash|Bash|mcp__diagram__generate_diagram",
+        "frequency": 3,
+        "n_projects": 1
+      },
+      "reason": "Single-project MCP diagram invocation habit, not a generalizable multi-tool workflow."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 BashOutput \u2192 ToolSearch",
+        "tool_sequence": "Bash|BashOutput|ToolSearch",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Incidental tool-discovery n-gram with no procedural content worth packaging."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Read \u2192 WebFetch",
+        "tool_sequence": "Bash|Read|WebFetch",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Generic run-read-fetch sequence lacking any classified, reusable procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 Skill \u2192 Bash",
+        "tool_sequence": "Bash|Skill|Bash",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Generic bash-wrapped skill invocation with no identifiable procedure content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 mcp__diagram__generate_diagram \u2192 Bash",
+        "tool_sequence": "Bash|mcp__diagram__generate_diagram|Bash",
+        "frequency": 3,
+        "n_projects": 1
+      },
+      "reason": "Single-project diagram-generation wrapper; a raw tool trigram with no reusable procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 mcp__diagram__list_icons \u2192 Bash",
+        "tool_sequence": "Bash|mcp__diagram__list_icons|Bash",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Single-project icon-listing lookup; routine tool call sandwiched by shell commands."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 mcp__web-search__web_search \u2192 Bash",
+        "tool_sequence": "Bash|mcp__web-search__web_search|Bash",
+        "frequency": 3,
+        "n_projects": 1
+      },
+      "reason": "Generic web search wrapped in shell commands, single project, no procedural content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Bash \u2192 mcp__web-search__web_search \u2192 mcp__web-search__web_search",
+        "tool_sequence": "Bash|mcp__web-search__web_search|mcp__web-search__web_search",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Repeated web searching is routine information lookup, not a reusable skill."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Edit \u2192 Bash \u2192 Agent",
+        "tool_sequence": "Edit|Bash|Agent",
+        "frequency": 3,
+        "n_projects": 3
+      },
+      "reason": "Generic edit-run-delegate loop with no classified procedure or error handling."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: EnterPlanMode \u2192 Agent \u2192 Agent",
+        "tool_sequence": "EnterPlanMode|Agent|Agent",
+        "frequency": 4,
+        "n_projects": 1
+      },
+      "reason": "Plan-then-delegate trigram is a generic meta-workflow (and a user working style), not a packaged procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Glob \u2192 Read \u2192 Agent",
+        "tool_sequence": "Glob|Read|Agent",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Search-read-delegate is routine codebase exploration, single project."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Grep \u2192 Read \u2192 Agent",
+        "tool_sequence": "Grep|Read|Agent",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Grep-read-delegate is routine exploration before handoff, no reusable content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: NotebookEdit \u2192 NotebookEdit \u2192 Read",
+        "tool_sequence": "NotebookEdit|NotebookEdit|Read",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Notebook edit-edit-read is a generic edit-verify loop."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: NotebookEdit \u2192 Read \u2192 NotebookEdit",
+        "tool_sequence": "NotebookEdit|Read|NotebookEdit",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Notebook edit-read-edit is a generic read-edit loop."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Read \u2192 Agent \u2192 Agent",
+        "tool_sequence": "Read|Agent|Agent",
+        "frequency": 4,
+        "n_projects": 1
+      },
+      "reason": "Read then spawn agents is generic delegation, single project, no procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Read \u2192 Agent \u2192 Read",
+        "tool_sequence": "Read|Agent|Read",
+        "frequency": 4,
+        "n_projects": 2
+      },
+      "reason": "Read-delegate-read is a generic delegation loop without semantic content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Read \u2192 Agent \u2192 TaskCreate",
+        "tool_sequence": "Read|Agent|TaskCreate",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Read-delegate-create-task is generic task management, single project."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Read \u2192 Bash \u2192 Agent",
+        "tool_sequence": "Read|Bash|Agent",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Read-run-delegate is a routine investigation loop, not a packaged workflow."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Read \u2192 Read \u2192 Agent",
+        "tool_sequence": "Read|Read|Agent",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Two reads then delegate is routine context gathering, single project."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Read \u2192 ToolSearch \u2192 NotebookEdit",
+        "tool_sequence": "Read|ToolSearch|NotebookEdit",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Tool discovery before notebook editing is incidental sequencing, not a procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: Skill \u2192 Bash \u2192 Bash",
+        "tool_sequence": "Skill|Bash|Bash",
+        "frequency": 3,
+        "n_projects": 3
+      },
+      "reason": "Skill invocation followed by shell commands is generic execution, no distinct procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: ToolSearch \u2192 EnterPlanMode \u2192 Agent",
+        "tool_sequence": "ToolSearch|EnterPlanMode|Agent",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Tool-search then plan then delegate is a generic meta-workflow lacking procedural specifics."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: ToolSearch \u2192 NotebookEdit \u2192 NotebookEdit",
+        "tool_sequence": "ToolSearch|NotebookEdit|NotebookEdit",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Tool discovery then notebook edits is a generic edit sequence, not a reusable skill."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: ToolSearch \u2192 WebFetch \u2192 Bash",
+        "tool_sequence": "ToolSearch|WebFetch|Bash",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Generic search-fetch-execute trigram with no classified procedure or recovery semantics."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: ToolSearch \u2192 mcp__arxiv__search_arxiv \u2192 mcp__arxiv__search_arxiv",
+        "tool_sequence": "ToolSearch|mcp__arxiv__search_arxiv|mcp__arxiv__search_arxiv",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Routine tool-discovery plus repeated literature search, not a reusable procedure beyond generic lookup."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: WebFetch \u2192 Bash \u2192 Bash",
+        "tool_sequence": "WebFetch|Bash|Bash",
+        "frequency": 2,
+        "n_projects": 2
+      },
+      "reason": "Fetch-then-shell is a generic read-run loop with no distinct workflow to package."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: WebFetch \u2192 WebFetch \u2192 ToolSearch",
+        "tool_sequence": "WebFetch|WebFetch|ToolSearch",
+        "frequency": 2,
+        "n_projects": 1
+      },
+      "reason": "Single-project generic web browsing followed by tool discovery, no procedural content."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: mcp__diagram__generate_diagram \u2192 Bash \u2192 Bash",
+        "tool_sequence": "mcp__diagram__generate_diagram|Bash|Bash",
+        "frequency": 4,
+        "n_projects": 1
+      },
+      "reason": "Diagram-then-shell sequence is single-project and the Bash steps carry no identified verification/render procedure."
+    },
+    {
+      "kind": "gate_kept_judge_dropped",
+      "fields": {
+        "family": "tool_sequence",
+        "description": "Tool sequence: mcp__web-search__web_search \u2192 Bash \u2192 mcp__web-search__web_search",
+        "tool_sequence": "mcp__web-search__web_search|Bash|mcp__web-search__web_search",
+        "frequency": 3,
+        "n_projects": 1
+      },
+      "reason": "Search-run-search is a generic iterative research loop confined to one project."
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "summary": {
+    "min_sessions": 5,
+    "n_projects": 7,
+    "fa_share_min": 0.1667,
+    "fa_share_max": 0.9005,
+    "fa_share_over_half": 1,
+    "n_projects_with_10plus_patterns": 2
+  },
+  "projects": [
+    {
+      "project": "-codes-mem2skills",
+      "sessions": 38,
+      "counts": {
+        "command_pattern": 34,
+        "error_recovery": 7,
+        "preference_signal": 28,
+        "tool_sequence": 17,
+        "file_association": 525
+      },
+      "non_preference_total": 583,
+      "file_assoc_share": 0.9005
+    },
+    {
+      "project": "-codes-claude-code-src-claude-code-ts",
+      "sessions": 16,
+      "counts": {
+        "command_pattern": 6,
+        "preference_signal": 2,
+        "file_association": 1
+      },
+      "non_preference_total": 7,
+      "file_assoc_share": 0.1429
+    },
+    {
+      "project": "-codes",
+      "sessions": 13,
+      "counts": {
+        "file_association": 0
+      },
+      "non_preference_total": 0,
+      "file_assoc_share": null
+    },
+    {
+      "project": "-codes-mem2skills-docs",
+      "sessions": 12,
+      "counts": {
+        "command_pattern": 2,
+        "preference_signal": 27,
+        "file_association": 3
+      },
+      "non_preference_total": 5,
+      "file_assoc_share": 0.6
+    },
+    {
+      "project": "-codes-agents-stem-agent-docs-paper-submission",
+      "sessions": 11,
+      "counts": {
+        "command_pattern": 14,
+        "preference_signal": 1,
+        "tool_sequence": 1,
+        "file_association": 3
+      },
+      "non_preference_total": 18,
+      "file_assoc_share": 0.1667
+    },
+    {
+      "project": "-codes-clawaid",
+      "sessions": 11,
+      "counts": {
+        "command_pattern": 2,
+        "file_association": 0
+      },
+      "non_preference_total": 2,
+      "file_assoc_share": 0.0
+    },
+    {
+      "project": "-codes-inference-notebooks",
+      "sessions": 9,
+      "counts": {
+        "command_pattern": 1,
+        "preference_signal": 2,
+        "file_association": 0
+      },
+      "non_preference_total": 1,
+      "file_assoc_share": 0.0
+    }
+  ]
+}

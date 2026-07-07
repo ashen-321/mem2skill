@@ -1,0 +1,752 @@
+{
+  "0": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "1": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "2": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "3": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "4": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "5": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "6": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "7": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "8": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "9": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "10": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "11": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "12": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "13": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "14": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "15": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "16": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "17": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "18": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "19": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "20": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "21": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "22": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "23": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "24": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "25": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "26": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "27": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "28": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "29": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "30": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "31": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "32": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "33": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "34": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "35": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "36": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "37": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "38": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "39": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "40": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "41": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "42": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "43": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "44": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "45": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "46": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "47": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "48": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "49": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "50": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "51": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "52": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "53": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "54": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "55": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "56": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "57": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "58": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "59": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "60": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "61": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "62": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "63": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "64": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "65": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "66": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "67": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "68": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "69": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "70": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "71": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "72": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "73": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "74": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "75": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "76": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "77": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "78": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "79": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "80": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "81": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "82": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "83": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "84": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "85": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "86": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "87": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "88": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "89": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "90": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "91": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "92": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "93": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "94": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "95": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "96": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "97": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "98": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "99": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "100": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "101": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "102": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "103": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "104": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "105": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "106": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "107": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "108": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "109": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "110": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "111": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "112": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "113": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "114": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "115": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "116": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "117": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "118": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "119": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "120": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "121": {
+    "gate_transferable": false,
+    "is_preference": true,
+    "family": "preference_signal"
+  },
+  "122": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "123": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "124": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "125": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "126": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "127": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "128": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "129": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "130": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "131": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "132": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "133": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "134": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "135": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "136": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "137": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "138": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "139": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "140": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "141": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "142": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "143": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "144": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  },
+  "145": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "command_pattern"
+  },
+  "146": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "147": {
+    "gate_transferable": false,
+    "is_preference": false,
+    "family": "file_association"
+  },
+  "148": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "error_recovery"
+  },
+  "149": {
+    "gate_transferable": true,
+    "is_preference": false,
+    "family": "tool_sequence"
+  }
+}

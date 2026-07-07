@@ -1,0 +1,433 @@
+{
+  "snapshot": "2026-07-05 frozen copy of live deployment DB (155 sessions)",
+  "table1": {
+    "corpus": {
+      "sessions": 155,
+      "messages": 12376,
+      "tool_uses": 4812,
+      "episodes": 188,
+      "episode_sessions": 76,
+      "projects": 25
+    },
+    "min_frequency": 2,
+    "baseline_counts": {
+      "command_pattern": 58,
+      "error_recovery": 9,
+      "preference_signal": 57,
+      "tool_sequence": 42,
+      "file_association": 596
+    },
+    "gated_mined_counts": {
+      "command_pattern": 8,
+      "error_recovery": 7,
+      "file_association": 6,
+      "preference_signal": 57,
+      "tool_sequence": 42
+    },
+    "pattern_gate_on_baseline": {
+      "command_pattern": {
+        "total": 58,
+        "kept": 8
+      },
+      "preference_signal": {
+        "total": 57,
+        "kept": 57
+      },
+      "tool_sequence": {
+        "total": 42,
+        "kept": 42
+      },
+      "error_recovery": {
+        "total": 9,
+        "kept": 9
+      }
+    },
+    "error_recovery_survivor_types": {
+      "unknown": 4,
+      "test-failure": 3,
+      "type-error": 2
+    },
+    "gated_command_patterns": [
+      "git checkout",
+      "npm install",
+      "pip install",
+      "pip list",
+      "pytest",
+      "python -m pytest",
+      "uv run",
+      "uv sync"
+    ],
+    "failure_provenance": {
+      "bash_error_rows": 237,
+      "trivial_command_failures": 124,
+      "trivial_share": 0.5232
+    },
+    "gcmd_over_baseline_commands": {
+      "histogram": {
+        "0.0": 28,
+        "0.35": 22,
+        "0.7": 5,
+        "1.0": 3
+      },
+      "rows": [
+        {
+          "command": "pytest",
+          "g_cmd": 1.0
+        },
+        {
+          "command": "python -m pytest",
+          "g_cmd": 1.0
+        },
+        {
+          "command": "uv run",
+          "g_cmd": 1.0
+        },
+        {
+          "command": "git checkout",
+          "g_cmd": 0.7
+        },
+        {
+          "command": "npm install",
+          "g_cmd": 0.7
+        },
+        {
+          "command": "pip install",
+          "g_cmd": 0.7
+        },
+        {
+          "command": "pip list",
+          "g_cmd": 0.7
+        },
+        {
+          "command": "uv sync",
+          "g_cmd": 0.7
+        },
+        {
+          "command": "#",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "(uv",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "/home/user-7b2b547a/anaconda3/envs/dev/bin/pip",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "/home/user-7b2b547a/anaconda3/envs/dev/bin/python",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "/home/user-7b2b547a/anaconda3/envs/dev/bin/tectonic",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "/home/user-7b2b547a/anaconda3/envs/inf/bin/python",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "DB=/home/user-7b2b547a/.claude/mem2skills/mem2skills.db",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "claude",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "conda",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "curl",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "for",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "m2s",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "npx",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "nvidia-smi",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "pdfinfo",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "pdftotext",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "pkill",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "rsvg-convert",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "source",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "sqlite3",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "sudo",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "tectonic",
+          "g_cmd": 0.35
+        },
+        {
+          "command": "cat",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "cd",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "cp",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "echo",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "file",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "find",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "git diff",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "git log",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "grep",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "head",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "ls",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "mkdir",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "node",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "pip show",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "printf",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "ps",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "pwd",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "python -c",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "python3 -c",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "python3 <<",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "python3 <<PY",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "rm",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "sed",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "set",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "sleep",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "tail",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "wc",
+          "g_cmd": 0.0
+        },
+        {
+          "command": "which",
+          "g_cmd": 0.0
+        }
+      ]
+    },
+    "top_baseline_commands": [
+      [
+        "ls",
+        54
+      ],
+      [
+        "grep",
+        23
+      ],
+      [
+        "find",
+        19
+      ],
+      [
+        "cd",
+        19
+      ],
+      [
+        "python3 -c",
+        19
+      ],
+      [
+        "which",
+        16
+      ],
+      [
+        "cat",
+        14
+      ],
+      [
+        "cp",
+        11
+      ],
+      [
+        "wc",
+        10
+      ],
+      [
+        "tectonic",
+        10
+      ],
+      [
+        "pwd",
+        10
+      ],
+      [
+        "node",
+        9
+      ]
+    ]
+  },
+  "episode_values": {
+    "episode_value_hist": {
+      "0.1": 35,
+      "0.8": 27,
+      "0.9": 1,
+      "1.0": 125
+    },
+    "n": 188,
+    "pass_at": {
+      "0.40": 153,
+      "0.55": 153,
+      "0.70": 153
+    }
+  },
+  "ir_stats": {
+    "forms": {
+      "steps": 14
+    },
+    "rlvr_method": {
+      "trace_replay": 13,
+      "sandbox": 1
+    },
+    "status": {
+      "candidate": 4,
+      "admitted": 10
+    }
+  },
+  "verification": {
+    "n_ir": 14,
+    "methods": {
+      "trace_replay": 13,
+      "sandbox": 1,
+      "heuristic": 0
+    },
+    "pass_rlvr": 10,
+    "admitted": 10,
+    "pass_rates": {
+      "trace_replay_pass": 10,
+      "trace_replay_fail": 3,
+      "sandbox_pass": 1
+    },
+    "determinism_two_pass": "byte-identical"
+  },
+  "tau_sweep": {
+    "0.40": 14,
+    "0.55": 14,
+    "0.70": 11,
+    "note": "ir_0.40 and ir_0.55 byte-identical; 0.70 drops dova-analyze-code, error-info-this, thorogh-review-code (cluster means in (0.55,0.70])"
+  },
+  "compile": {
+    "artifacts": 70,
+    "frameworks": 5,
+    "behavioral_validation": {
+      "claude_code": {
+        "pass": 14,
+        "fail": 0
+      },
+      "crewai": {
+        "pass": 14,
+        "fail": 0
+      },
+      "langgraph": {
+        "pass": 14,
+        "fail": 0
+      },
+      "letta": {
+        "pass": 14,
+        "fail": 0
+      },
+      "mcp": {
+        "pass": 14,
+        "fail": 0
+      }
+    }
+  }
+}

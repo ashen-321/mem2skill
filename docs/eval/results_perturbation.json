@@ -1,0 +1,577 @@
+{
+  "summary": {
+    "n_pattern_rows": 58,
+    "n_error_rows": 237,
+    "baseline_kept_patterns": [
+      "git checkout",
+      "npm install",
+      "pip install",
+      "pip list",
+      "pytest",
+      "python -m pytest",
+      "uv run",
+      "uv sync"
+    ],
+    "baseline_admitted_error_rows": 113,
+    "n_perturbations": 61,
+    "pattern_flips_max": 3,
+    "pattern_flips_median": 0,
+    "pattern_flips_nonzero": 28,
+    "by_table_max": {
+      "TRIVIAL_COMMANDS": 3,
+      "HIGH_VALUE_COMMANDS": 2,
+      "LOW_VALUE_SUBCOMMANDS": 1
+    },
+    "add_unknown_max_flips": 1,
+    "error_row_delta_max": 50
+  },
+  "perturbations": [
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "cat",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 6
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "cd",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 50
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "cp",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "echo",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 6
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "file",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "find",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "grep",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 17
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "head",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "ls",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 10
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "mkdir",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "node",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 2
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "printf",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "ps",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "pwd",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "python",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "python -c"
+      ],
+      "error_rows_delta": 2
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "python3",
+      "pattern_flips": 3,
+      "patterns_admitted": [
+        "python3 -c",
+        "python3 <<",
+        "python3 <<PY"
+      ],
+      "error_rows_delta": 18
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "rm",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "sed",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 5
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "set",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "sleep",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "tail",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "type",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "wc",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "TRIVIAL_COMMANDS",
+      "op": "remove",
+      "entry": "which",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "git bisect",
+      "pattern_flips": 0,
+      "patterns_dropped": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "git cherry-pick",
+      "pattern_flips": 0,
+      "patterns_dropped": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "git merge",
+      "pattern_flips": 0,
+      "patterns_dropped": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "git rebase",
+      "pattern_flips": 0,
+      "patterns_dropped": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "npm run",
+      "pattern_flips": 0,
+      "patterns_dropped": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "npm test",
+      "pattern_flips": 0,
+      "patterns_dropped": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "pytest",
+      "pattern_flips": 2,
+      "patterns_dropped": [
+        "pytest",
+        "python -m pytest"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "remove",
+      "entry": "uv run",
+      "pattern_flips": 0,
+      "patterns_dropped": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "LOW_VALUE_SUBCOMMANDS",
+      "op": "remove",
+      "entry": "git branch",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "LOW_VALUE_SUBCOMMANDS",
+      "op": "remove",
+      "entry": "git diff",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "git diff"
+      ],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "LOW_VALUE_SUBCOMMANDS",
+      "op": "remove",
+      "entry": "git log",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "git log"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "LOW_VALUE_SUBCOMMANDS",
+      "op": "remove",
+      "entry": "git show",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "LOW_VALUE_SUBCOMMANDS",
+      "op": "remove",
+      "entry": "git status",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "LOW_VALUE_SUBCOMMANDS",
+      "op": "remove",
+      "entry": "npm list",
+      "pattern_flips": 0,
+      "patterns_admitted": [],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "LOW_VALUE_SUBCOMMANDS",
+      "op": "remove",
+      "entry": "pip show",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "pip show"
+      ],
+      "error_rows_delta": 1
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "#",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "#"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "(uv",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "(uv"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "/home/user-7b2b547a/anaconda3/envs/dev/bin/pip",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "/home/user-7b2b547a/anaconda3/envs/dev/bin/pip"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "/home/user-7b2b547a/anaconda3/envs/dev/bin/python",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "/home/user-7b2b547a/anaconda3/envs/dev/bin/python"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "/home/user-7b2b547a/anaconda3/envs/dev/bin/tectonic",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "/home/user-7b2b547a/anaconda3/envs/dev/bin/tectonic"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "/home/user-7b2b547a/anaconda3/envs/inf/bin/python",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "/home/user-7b2b547a/anaconda3/envs/inf/bin/python"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "DB=/home/user-7b2b547a/.claude/mem2skills/mem2skills.db",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "DB=/home/user-7b2b547a/.claude/mem2skills/mem2skills.db"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "claude",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "claude"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "conda",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "conda"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "curl",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "curl"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "for",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "for"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "m2s",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "m2s"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "npx",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "npx"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "nvidia-smi",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "nvidia-smi"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "pdfinfo",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "pdfinfo"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "pdftotext",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "pdftotext"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "pkill",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "pkill"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "rsvg-convert",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "rsvg-convert"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "source",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "source"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "sqlite3",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "sqlite3"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "sudo",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "sudo"
+      ],
+      "error_rows_delta": 0
+    },
+    {
+      "table": "HIGH_VALUE_COMMANDS",
+      "op": "add",
+      "entry": "tectonic",
+      "pattern_flips": 1,
+      "patterns_admitted": [
+        "tectonic"
+      ],
+      "error_rows_delta": 0
+    }
+  ]
+}

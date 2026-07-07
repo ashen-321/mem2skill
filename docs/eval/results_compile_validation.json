@@ -1,0 +1,22 @@
+{
+  "claude_code": {
+    "pass": 14,
+    "fail": 0
+  },
+  "crewai": {
+    "pass": 14,
+    "fail": 0
+  },
+  "langgraph": {
+    "pass": 14,
+    "fail": 0
+  },
+  "letta": {
+    "pass": 14,
+    "fail": 0
+  },
+  "mcp": {
+    "pass": 14,
+    "fail": 0
+  }
+}

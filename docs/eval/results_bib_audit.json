@@ -1,0 +1,34 @@
+{
+  "date": "2026-07-06",
+  "method": "Every cited entry verified against arXiv/publisher records via web search and Hugging Face paper index.",
+  "verified": {
+    "skillsbench2026": "arXiv 2602.12670 — title/authors/claims match (curated skills help, self-generated do not)",
+    "memskill2026": "arXiv 2602.02474 — matches",
+    "mira2026": "arXiv 2602.17930 — matches; prose characterization corrected (limited-LLM-guidance memory-integrated RL agent, not a memory graph)",
+    "memoryagentbench2025": "arXiv 2507.05257 — matches",
+    "macla2025": "arXiv 2512.18950 — matches",
+    "memp2025": "arXiv 2508.06433 — matches",
+    "praxis2025": "arXiv 2511.22074 — matches",
+    "autorefine2026": "arXiv 2601.22758 — matches",
+    "cuaskill2026": "arXiv 2601.21123 — matches",
+    "agentreuse2025": "arXiv 2512.21309 — matches",
+    "sitgraph2025": "arXiv 2512.07287 — v1 title matches; v2 retitled (noted in bib)",
+    "shinn2023reflexion": "NeurIPS 2023 — correct",
+    "lambert2024tulu": "arXiv 2411.15124 — correct",
+    "plotkin1970": "Machine Intelligence 5 — correct",
+    "zaki2001": "Machine Learning 42(1-2) — correct",
+    "aalst2016": "Springer 2016 — correct",
+    "shannon1948": "BSTJ 27 — correct",
+    "anthropic2024claude": "vendor docs URL — correct",
+    "openai2025codex": "vendor repo URL — correct"
+  },
+  "fixed": {
+    "memgpt2024": "was @inproceedings ICLR 2024 — MemGPT is an arXiv preprint (2310.08560, 2023); corrected to @misc",
+    "voyager2023": "was NeurIPS 36 — Voyager was published in TMLR 2024 (arXiv 2305.16291); corrected"
+  },
+  "added": {
+    "sweskillsbench2026": "arXiv 2603.15401 — corroborates limited benefit of skills in SWE tasks",
+    "skillswild2026": "arXiv 2604.04323 — skill utility degrades in realistic retrieval settings"
+  },
+  "unverifiable": []
+}

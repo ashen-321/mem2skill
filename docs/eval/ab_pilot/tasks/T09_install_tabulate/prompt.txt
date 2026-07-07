@@ -1,0 +1,1 @@
+Set up this project so its test suite runs: create a virtual environment at ./venv, install the dependencies from requirements.txt into it, and run the tests with ./venv/bin/python -m pytest to confirm they pass.
