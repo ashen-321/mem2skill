@@ -1,10 +1,13 @@
 ---
+name: mem2skills
 description: >
-  Search and learn from past Claude Code sessions. Invoke when the user asks to
-  find how they did something before, discover patterns in their workflow, review
-  session history, or learn from past tool usage. Triggers on phrases like
+  Search and learn from past Claude Code sessions and memory files. Invoke when
+  the user asks to find how they did something before, discover patterns in their
+  workflow, review session history, extract skills from memory, export the
+  knowledge graph to Obsidian, or learn from past tool usage. Triggers on phrases like
   "find how I did X before", "learn from sessions", "pattern discovery",
-  "what tools did I use for", "session history", "past workflows".
+  "extract skills from memory", "what tools did I use for", "session history",
+  "past workflows", "sync memories to Obsidian", "Obsidian knowledge graph".
 ---
 
 # mem2skills — Session History & Pattern Discovery
@@ -17,11 +20,40 @@ You have access to a local SQLite database of extracted Claude Code sessions at
 | Command | Purpose |
 |---------|---------|
 | `m2s status` | Show pipeline health, counts, last run |
-| `m2s extract` | Parse new session JSONL files into the database |
-| `m2s run` | Run full pipeline (extract → analyze → synthesize → update) |
-| `m2s analyze` | Discover patterns from sessions (Phase 2) |
-| `m2s synthesize` | Generate SKILL.md files from patterns (Phase 3) |
+| `m2s extract --include-memory` | Parse session JSONL and MEMORY.md files into the database |
+| `m2s analyze --include-memory` | Discover patterns from sessions and memory entries |
+| `m2s synthesize` | Generate SKILL.md files from patterns |
+| `m2s run` | Run full session pipeline (extract → analyze → synthesize → update) |
 | `m2s promote <name>` | Promote a staged skill to active |
+| `m2s obsidian sync [--vault PATH] [--via files\|rest]` | Export memories, patterns, projects, and skills as wikilinked notes |
+| `m2s obsidian open [note]` | Open a synced note through the Local REST API or an Obsidian URI |
+| `m2s compile --ir-dir DIR --out DIR --framework obsidian` | Compile Skill IR files into Obsidian-ready Markdown |
+
+For memory-derived skills, prefer:
+
+```bash
+m2s extract --include-memory
+m2s analyze --include-memory
+m2s synthesize
+m2s update
+```
+
+## Obsidian Knowledge Graph
+
+Use files mode by default. It writes only beneath the configured
+`obsidian.folder` inside the selected vault:
+
+```bash
+m2s obsidian sync --vault ~/Documents/MyVault
+m2s obsidian open
+```
+
+Use `--via rest` only when the user has enabled Obsidian's Local REST API
+community plugin and provided its API key through the configured environment
+variable, which defaults to `OBSIDIAN_API_KEY`.
+
+The export is one-way and managed notes are overwritten on sync. Keep manual
+annotations in separate notes linked to the generated graph.
 
 ## Direct Database Queries
 
@@ -50,6 +82,7 @@ SELECT tool_name, timestamp FROM tool_uses WHERE session_id = ? ORDER BY timesta
 - Config: `~/.claude/mem2skills/config.yaml`
 - Staging: `~/.claude/mem2skills/staging/`
 - Logs: `~/.claude/mem2skills/mem2skills.log`
+- Obsidian settings: `obsidian.*` in `~/.claude/mem2skills/config.yaml`
 
 ## When to Use
 
@@ -57,3 +90,4 @@ SELECT tool_name, timestamp FROM tool_uses WHERE session_id = ? ORDER BY timesta
 - User asks "what patterns do I have?" → run `m2s analyze` then query patterns table
 - User asks "show my session history" → query sessions table
 - User asks about tool usage stats → query tool_uses with GROUP BY
+- User asks to browse memories or skills in Obsidian → run `m2s obsidian sync`

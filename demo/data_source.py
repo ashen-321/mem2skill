@@ -76,6 +76,88 @@ def _loads(raw: Optional[str], default: Any) -> Any:
         return default
 
 
+def _empty_obsidian(reason: str) -> dict:
+    return {"available": False, "reason": reason, "counts": {}, "edges_total": 0,
+            "unresolved_links": 0, "graph": {"nodes": [], "edges": []}, "sample_note": None}
+
+
+_WIKILINK = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
+
+
+def _summarize_notes(notes: list) -> dict:
+    """Reduce the exporter's VaultNote list to a JSON graph summary.
+
+    The Home index note links to *every* note by design, so it is excluded
+    from the preview graph — otherwise one hub node hides the real
+    memory → pattern → skill → project structure.
+    """
+    paths = {n.path for n in notes}
+    kinds: dict[str, int] = {}
+    links: dict[str, list[str]] = {}
+    edges: list[tuple[str, str]] = []
+    # Wikilinks present in the *source memory text* that point outside the
+    # exported corpus (e.g. personal memories never promoted into the DB).
+    # Not exporter-generated links — those all resolve by construction.
+    unresolved = 0
+    home = None
+    for n in notes:
+        kind = n.frontmatter.get("kind", "?")
+        kinds[kind] = kinds.get(kind, 0) + 1
+        targets = _WIKILINK.findall(n.body)
+        links[n.path] = targets
+        unresolved += sum(1 for t in targets if t not in paths)
+        if kind == "index":
+            home = n.path
+            continue
+        edges.extend((n.path, t) for t in targets if t in paths)
+
+    degree: dict[str, int] = {}
+    for s, t in edges:
+        degree[s] = degree.get(s, 0) + 1
+        degree[t] = degree.get(t, 0) + 1
+
+    # Stratified preview: pure degree ranking would show only hub projects and
+    # their skills; reserving slots per kind keeps the memory → pattern →
+    # skill → project story visible. Connected notes first within each kind.
+    by_path = {n.path: n for n in notes}
+    quota = {"memory": 40, "pattern": 30, "skill": 30, "project": 15}
+    default_quota = 5
+    grouped: dict[str, list[str]] = {}
+    for p in paths - ({home} if home else set()):
+        grouped.setdefault(by_path[p].frontmatter.get("kind", "?"), []).append(p)
+    keep: list[str] = []
+    for kind, members in sorted(grouped.items()):
+        members.sort(key=lambda p: (-degree.get(p, 0), p))
+        keep.extend(members[:quota.get(kind, default_quota)])
+    index = {p: i for i, p in enumerate(keep)}
+    nodes = [{
+        "label": p.rsplit("/", 1)[-1],
+        "kind": by_path[p].frontmatter.get("kind", "?"),
+        "degree": degree.get(p, 0),
+    } for p in keep]
+    preview_edges = [[index[s], index[t]] for s, t in edges
+                     if s in index and t in index][:400]
+
+    # Sample note: the best-connected memory shows the redaction + linking story.
+    sample = None
+    memory_notes = [n for n in notes if n.frontmatter.get("kind") == "memory"]
+    pool = memory_notes or [n for n in notes if n.frontmatter.get("kind") != "index"]
+    if pool:
+        best = max(pool, key=lambda n: len(links.get(n.path, [])))
+        sample = {"path": best.path, "markdown": best.render()[:1400]}
+
+    return {
+        "available": True,
+        "counts": {**kinds, "total": len(notes)},
+        "edges_total": len(edges),
+        "unresolved_links": unresolved,
+        "graph": {"nodes": nodes, "edges": preview_edges,
+                  "shown": len(nodes),
+                  "of": len(paths) - (1 if home else 0)},
+        "sample_note": sample,
+    }
+
+
 def _pattern_gated(pattern_type: str, tool_sequence: Optional[str], metadata: Any) -> Optional[bool]:
     """True if the real pipeline's triviality gate would reject this pattern.
 
@@ -123,6 +205,7 @@ class LiveDB:
         uri = f"file:{path}?immutable=1&mode=ro"
         self.conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
+        self._obsidian_cache: dict | None = None
 
     def _rows(self, sql: str, params: tuple = ()) -> list[dict]:
         cur = self.conn.execute(sql, params)
@@ -334,6 +417,29 @@ class LiveDB:
                 continue
         return None
 
+    # -- obsidian knowledge graph ----------------------------------------
+    def obsidian_graph(self) -> dict:
+        """Build the real Obsidian vault export in memory (nothing is written).
+
+        Runs the same ``ObsidianVaultExporter`` that ``m2s obsidian sync``
+        uses — including its redaction boundary — then summarizes the note
+        graph for the UI. Cached: the corpus only changes when the pipeline
+        re-runs.
+        """
+        if self._obsidian_cache is not None:
+            return self._obsidian_cache
+        try:
+            from mem2skills.adapters.obsidian import ObsidianVaultExporter
+            from mem2skills.privacy.redactor import Redactor
+        except Exception:  # pragma: no cover - partial installs
+            return _empty_obsidian("mem2skills not importable")
+        try:
+            notes = ObsidianVaultExporter(self.conn, Redactor()).build_notes()
+            self._obsidian_cache = scrub(_summarize_notes(notes))
+        except sqlite3.Error as e:
+            return _empty_obsidian(f"database predates the export tables ({e})")
+        return self._obsidian_cache
+
     # -- lifecycle ------------------------------------------------------
     def lifecycle(self) -> dict:
         transitions = []
@@ -406,6 +512,11 @@ class Snapshot:
 
     def lifecycle(self) -> dict:
         return self.data["lifecycle"]
+
+    def obsidian_graph(self) -> dict:
+        return self.data.get("obsidian") or _empty_obsidian(
+            "snapshot predates the Obsidian export — run against a live DB"
+        )
 
 
 @lru_cache(maxsize=1)

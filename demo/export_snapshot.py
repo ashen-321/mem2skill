@@ -87,6 +87,7 @@ def build() -> dict:
         "patterns": src.patterns(limit=60),
         "skills": skills,
         "lifecycle": src.lifecycle(),
+        "obsidian": src.obsidian_graph(),
         "skill_details": skill_details,
         "episode_details": episode_details,
     }

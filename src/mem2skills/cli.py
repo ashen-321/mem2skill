@@ -1079,18 +1079,19 @@ def curate(ctx: click.Context, ir_dir: Path | None, out: Path | None, k: int) ->
 @click.option("--ir-dir", type=click.Path(exists=True, path_type=Path), required=True)
 @click.option("--out", type=click.Path(path_type=Path), required=True)
 @click.option("--framework",
-              type=click.Choice(["claude_code", "mcp", "langgraph", "crewai", "letta", "all"]),
+              type=click.Choice(["claude_code", "mcp", "langgraph", "crewai", "letta",
+                                 "obsidian", "all"]),
               default="claude_code")
 @click.pass_context
 def compile_cmd(ctx: click.Context, ir_dir: Path, out: Path, framework: str) -> None:
     """Phase 6: emit framework-native artefacts from Skill IRs."""
-    from mem2skills.adapters import claude_code, crewai, langgraph, letta, mcp
+    from mem2skills.adapters import claude_code, crewai, langgraph, letta, mcp, obsidian
     from mem2skills.core.skill_ir import SkillIR
     from mem2skills.core.verifier_rlvr import RLVRConfig, passes
 
     targets = {
         "claude_code": claude_code, "mcp": mcp, "langgraph": langgraph,
-        "crewai": crewai, "letta": letta,
+        "crewai": crewai, "letta": letta, "obsidian": obsidian,
     }
     chosen = list(targets.values()) if framework == "all" else [targets[framework]]
     config = ctx.obj["config"]
@@ -1241,6 +1242,115 @@ def skill_list(ctx: click.Context, ir_dir: Path | None, status: str) -> None:
     click.echo(f"{'-' * name_w}  ------------  -----------")
     for name, st, desc in rows:
         click.echo(f"{name.ljust(name_w)}  {st.ljust(12)}  {desc}")
+
+
+@cli.group()
+def obsidian() -> None:
+    """Obsidian vault integration (knowledge-graph export)."""
+
+
+def _obsidian_rest_client(config):  # type: ignore[no-untyped-def]
+    """Build an ObsidianRestClient from config; None if no API key is set."""
+    import os
+
+    from mem2skills.adapters.obsidian import ObsidianRestClient
+
+    api_key_env = config.get("obsidian.rest_api.api_key_env", "OBSIDIAN_API_KEY")
+    api_key = os.environ.get(api_key_env, "")
+    if not api_key:
+        return None
+    return ObsidianRestClient(
+        base_url=config.get("obsidian.rest_api.base_url", "http://127.0.0.1:27123"),
+        api_key=api_key,
+        verify_tls=bool(config.get("obsidian.rest_api.verify_tls", False)),
+    )
+
+
+@obsidian.command("sync")
+@click.option("--vault", type=click.Path(path_type=Path), default=None,
+              help="Vault root directory (default: obsidian.vault from config).")
+@click.option("--via", type=click.Choice(["files", "rest"]), default="files",
+              help="Transport: direct file writes, or Local REST API of a running instance.")
+@click.pass_context
+def obsidian_sync(ctx: click.Context, vault: Path | None, via: str) -> None:
+    """Export memories, patterns, and skills into an Obsidian vault as a note graph."""
+    from mem2skills.adapters.obsidian import ObsidianRestError, ObsidianVaultExporter
+    from mem2skills.privacy.redactor import Redactor
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' first.", err=True)
+        sys.exit(1)
+
+    redactor = Redactor(
+        entropy_threshold=config.get("privacy.entropy_threshold", 3.5),
+        anonymize_paths=config.get("privacy.anonymize_paths", True),
+        redact_secrets=config.get("privacy.redact_secrets", True),
+        project_roots=config.get("privacy.project_roots", []),
+    )
+    conn = _open_db_readonly(db_path)
+    try:
+        exporter = ObsidianVaultExporter(
+            conn, redactor, folder=config.get("obsidian.folder", "mem2skills")
+        )
+        if via == "rest":
+            client = _obsidian_rest_client(config)
+            if client is None:
+                env = config.get("obsidian.rest_api.api_key_env", "OBSIDIAN_API_KEY")
+                click.echo(f"✗ No API key in ${env}. Enable the 'Local REST API' plugin "
+                           f"in Obsidian and export its key.", err=True)
+                sys.exit(1)
+            try:
+                stats = exporter.sync_to_rest(client)
+            except ObsidianRestError as e:
+                click.echo(f"✗ {e}", err=True)
+                sys.exit(1)
+        else:
+            vault_root = vault or config.get("obsidian.vault")
+            if not vault_root:
+                click.echo("✗ No vault path. Pass --vault or set obsidian.vault in config.",
+                           err=True)
+                sys.exit(1)
+            vault_root = Path(str(vault_root)).expanduser()
+            if not vault_root.is_dir():
+                click.echo(f"✗ Vault directory not found: {vault_root}", err=True)
+                sys.exit(1)
+            stats = exporter.sync_to_files(vault_root)
+        click.echo(f"✓ Synced {stats.written} notes ({stats.unchanged} unchanged) via {via}")
+        click.echo(f"  Open '{config.get('obsidian.folder', 'mem2skills')}/Home' in Obsidian "
+                   f"to browse the graph.")
+    finally:
+        conn.close()
+
+
+@obsidian.command("open")
+@click.argument("note", default="Home")
+@click.pass_context
+def obsidian_open(ctx: click.Context, note: str) -> None:
+    """Open a synced note in the running Obsidian app (REST API, URI fallback)."""
+    from mem2skills.adapters.obsidian import ObsidianRestError, obsidian_open_uri
+
+    config = ctx.obj["config"]
+    folder = config.get("obsidian.folder", "mem2skills")
+    note_path = note if note.startswith(f"{folder}/") else f"{folder}/{note}"
+
+    client = _obsidian_rest_client(config)
+    if client is not None:
+        try:
+            client.open_note(f"{note_path}.md")
+            click.echo(f"✓ Opened {note_path} in Obsidian")
+            return
+        except ObsidianRestError as e:
+            click.echo(f"⚠ REST open failed ({e}); falling back to obsidian:// URI.")
+
+    vault_root = config.get("obsidian.vault")
+    vault_name = Path(str(vault_root)).expanduser().name if vault_root else ""
+    if not vault_name:
+        click.echo("✗ Cannot build obsidian:// URI: set obsidian.vault in config.", err=True)
+        sys.exit(1)
+    uri = obsidian_open_uri(vault_name, note_path)
+    click.echo(f"Open this URI (or run: xdg-open '{uri}'):\n  {uri}")
 
 
 if __name__ == "__main__":

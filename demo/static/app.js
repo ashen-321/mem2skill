@@ -34,6 +34,7 @@ const ROUTES = [
   ['patterns', 'Patterns', renderPatterns],
   ['skills', 'Skills', renderSkills],
   ['lifecycle', 'Lifecycle', renderLifecycle],
+  ['graph', 'Knowledge Graph', renderGraph],
   ['verify', 'Live Verify', renderVerify],
   ['honesty', 'Honesty Map', renderHonesty],
 ];
@@ -130,7 +131,9 @@ async function renderOverview() {
       <div class="callout"><span class="ic">→</span><div>
         Explore the <a href="#pipeline" class="link">5-stage pipeline</a> that produced these skills,
         open the <a href="#skills" class="link">Skill Explorer</a> to inspect provenance and the generated
-        <span class="mono">SKILL.md</span>, or run the <a href="#verify" class="link">real RLVR verifier</a> yourself.
+        <span class="mono">SKILL.md</span>, browse the whole corpus as an
+        <a href="#graph" class="link">Obsidian knowledge graph</a>, or run the
+        <a href="#verify" class="link">real RLVR verifier</a> yourself.
       </div></div>
     </section>
   </div>`;
@@ -170,7 +173,7 @@ async function renderPipeline() {
         <span class="st" style="color:var(--accent)">Skill IR (candidate)</span> →
         <span class="st" style="color:var(--rlvr)">rlvr_passed</span> →
         <span class="st" style="color:var(--curate)">admitted</span> →
-        <span class="st">SKILL.md / 5 frameworks</span>
+        <span class="st">SKILL.md / 5 frameworks / <a href="#graph" class="link">Obsidian vault</a></span>
       </div>
       <p class="muted" style="margin-bottom:0">
         Click a stage above for its command. The <a href="#verify" class="link">Live Verify</a> tab runs Stage 3
@@ -469,6 +472,174 @@ async function renderLifecycle() {
       <div class="timeline">${tl || '<div class="empty">No transitions</div>'}</div>
     </section>
   </div>`;
+}
+
+// ---- knowledge graph (Obsidian export) --------------------------------------
+
+const KIND_CLR = {
+  memory: 'var(--mine)', pattern: 'var(--abstract)',
+  skill: 'var(--rlvr)', 'skill-ir': 'var(--curate)', project: 'var(--game)',
+};
+
+async function renderGraph() {
+  const g = await API('/obsidian');
+  const c = g.counts || {};
+
+  const why = `
+    <section class="hero" style="padding-bottom:0">
+      <h1>Your agent's experience, as a <span class="grad">knowledge graph</span></h1>
+      <div class="tagline">m2s obsidian sync — the whole corpus as wikilinked Markdown in an Obsidian vault</div>
+      <div class="prob-sol">
+        <div class="card prob"><h3>✕ Without it</h3><p>
+          The derivation chain <span class="mono">memory → pattern → skill → project</span> exists only as
+          foreign keys in SQLite. Auditing <em>why</em> a skill exists means writing SQL joins; memories are
+          invisible rows no human ever rereads.
+        </p></div>
+        <div class="card sol"><h3>✓ With the Obsidian export</h3><p>
+          One command renders every memory, pattern, and skill as a plain-Markdown note whose
+          <span class="mono">[[wikilinks]]</span> <em>are</em> the provenance edges. Obsidian's graph view and
+          backlinks make evidence browsable: open a skill, walk backlinks to the patterns and memories that
+          produced it. No lock-in — it's just Markdown on disk.
+        </p></div>
+      </div>
+      <div class="principles">
+        <div class="principle"><span class="ic">◆</span><span>Browsable provenance — backlinks answer "why does this skill exist?" without SQL.</span></div>
+        <div class="principle"><span class="ic">◆</span><span>Native curation UX — review staged skills as notes; tag, annotate, and search with Obsidian tools (<span class="mono">tag:#mem2skills/skill</span>).</span></div>
+        <div class="principle"><span class="ic">◆</span><span>Redacted at the boundary — every note passes the same secret/username scrubbing as the DB, so a synced vault can't leak PII.</span></div>
+        <div class="principle"><span class="ic">◆</span><span>Idempotent & portable — content-hashed writes (re-sync = 0 churn); plain files work with git, grep, and any Markdown tool.</span></div>
+      </div>
+    </section>`;
+
+  const how = `
+    <section class="card hl">
+      <h2 class="section-title">How to get it</h2>
+      <pre class="code">m2s obsidian sync --vault ~/Documents/MyVault   # export the graph (files mode)
+m2s obsidian open                               # open mem2skills/Home in Obsidian
+m2s obsidian sync --via rest                    # live mode: Local REST API plugin</pre>
+      <div class="arrow-flow" style="flex-wrap:wrap;gap:14px;line-height:2.4;margin-top:10px">
+        <span class="st" style="color:${KIND_CLR.memory}">Memories/</span> →
+        <span class="st" style="color:${KIND_CLR.pattern}">Patterns/</span> →
+        <span class="st" style="color:${KIND_CLR.skill}">Skills/</span> →
+        <span class="st" style="color:${KIND_CLR.project}">Projects/</span> →
+        <span class="st">Home.md index</span>
+      </div>
+      <p class="muted" style="margin-bottom:0">
+        Everything lives under one <span class="mono">mem2skills/</span> subfolder — your own notes are never
+        touched. See <span class="mono">docs/obsidian_user_guide.md</span>.
+      </p>
+    </section>`;
+
+  if (!g.available) {
+    el.innerHTML = `<div class="view">${why}${how}
+      <section><div class="empty">Live preview unavailable: ${esc(g.reason || 'no data')}</div></section>
+    </div>`;
+    return;
+  }
+
+  const stat = (v, l, clr) => `<div class="stat"><div class="v" ${clr ? `style="color:${clr}"` : ''}>${v}</div><div class="l">${l}</div></div>`;
+  const legend = Object.entries(KIND_CLR)
+    .filter(([k]) => c[k])
+    .map(([k, clr]) => `<span style="display:inline-flex;align-items:center;gap:6px;margin-right:16px">
+      <span style="width:9px;height:9px;border-radius:50%;background:${clr};display:inline-block"></span>
+      <span class="faint" style="font-size:12px">${esc(k)} · ${num(c[k])}</span></span>`).join('');
+
+  const sample = g.sample_note ? `
+    <div class="card">
+      <h2 class="section-title">A real exported note <span class="faint">(redacted, as written to the vault)</span></h2>
+      <div class="faint mono" style="font-size:12px;margin-bottom:8px">${esc(g.sample_note.path)}.md</div>
+      <pre class="code" style="max-height:340px;overflow:auto">${esc(g.sample_note.markdown)}</pre>
+      <p class="muted" style="margin-bottom:0;font-size:13px">
+        Frontmatter = typed properties; <span class="mono">[[wikilinks]]</span> = graph edges; the
+        <span class="mono">managed by mem2skills</span> marker tells you the note is regenerated on sync.
+      </p>
+    </div>` : '';
+
+  el.innerHTML = `
+  <div class="view">
+    ${why}
+    <section>
+      <h2 class="section-title">Built live from your data <span class="faint">(in memory — nothing written)</span></h2>
+      <p class="muted" style="max-width:760px;margin-top:-6px">
+        This is the exact note set <span class="mono">m2s obsidian sync</span> would write, produced by the real
+        exporter — including its redaction pass.
+      </p>
+      <div class="stats">
+        ${stat(num(c.total), 'Notes', '')}
+        ${stat(num(c.memory || 0), 'Memories', KIND_CLR.memory)}
+        ${stat(num(c.pattern || 0), 'Patterns', KIND_CLR.pattern)}
+        ${stat(num((c.skill || 0) + (c['skill-ir'] || 0)), 'Skills', KIND_CLR.skill)}
+        ${stat(num(g.edges_total), 'Graph edges (wikilinks)', 'var(--accent)')}
+        ${stat(num(c.project || 0), 'Project hubs', KIND_CLR.project)}
+      </div>
+    </section>
+    <section class="col2">
+      <div class="card">
+        <h2 class="section-title">Graph preview <span class="faint">· ${num(g.graph.shown)} best-connected of ${num(g.graph.of)} notes</span></h2>
+        <canvas id="kgraph" style="width:100%;height:380px;border-radius:10px;background:var(--bg-elev)"></canvas>
+        <div style="margin-top:10px">${legend}</div>
+        <p class="muted" style="margin-bottom:0;font-size:13px">
+          A miniature of Obsidian's graph view: each dot is a note, each line a wikilink. The full graph —
+          hover, filter, cluster — lives in Obsidian itself.
+        </p>
+      </div>
+      ${sample}
+    </section>
+    ${how}
+  </div>`;
+  drawGraph(g.graph);
+}
+
+function drawGraph(graph) {
+  const cv = document.getElementById('kgraph');
+  if (!cv || !graph.nodes.length) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight || 380;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const ctx = cv.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  // Deterministic starting ring, then a few hundred force iterations.
+  const N = graph.nodes.length;
+  const pos = graph.nodes.map((n, i) => {
+    const a = (i / N) * Math.PI * 2;
+    return { x: W / 2 + Math.cos(a) * H * 0.36, y: H / 2 + Math.sin(a) * H * 0.36, vx: 0, vy: 0 };
+  });
+  const K = 22;                              // spring rest length
+  for (let it = 0; it < 260; it++) {
+    for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+      const a = pos[i], b = pos[j];
+      let dx = a.x - b.x, dy = a.y - b.y;
+      let d2 = dx * dx + dy * dy || 1;
+      const f = Math.min(1400 / d2, 4);      // repulsion
+      dx *= f / Math.sqrt(d2); dy *= f / Math.sqrt(d2);
+      a.vx += dx; a.vy += dy; b.vx -= dx; b.vy -= dy;
+    }
+    for (const [s, t] of graph.edges) {
+      const a = pos[s], b = pos[t];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const f = (d - K) * 0.012;             // attraction along edges
+      a.vx += dx / d * f; a.vy += dy / d * f;
+      b.vx -= dx / d * f; b.vy -= dy / d * f;
+    }
+    for (const p of pos) {
+      p.vx += (W / 2 - p.x) * 0.004; p.vy += (H / 2 - p.y) * 0.004;  // gravity
+      p.x += Math.max(-6, Math.min(6, p.vx)); p.y += Math.max(-6, Math.min(6, p.vy));
+      p.vx *= 0.6; p.vy *= 0.6;
+      p.x = Math.max(8, Math.min(W - 8, p.x)); p.y = Math.max(8, Math.min(H - 8, p.y));
+    }
+  }
+
+  const clr = (k) => ({ memory: '#38bdf8', pattern: '#818cf8', skill: '#34d399', 'skill-ir': '#f472b6', project: '#fbbf24' }[k] || '#9aa7bd');
+  ctx.strokeStyle = 'rgba(102,115,140,.28)'; ctx.lineWidth = 1;
+  for (const [s, t] of graph.edges) {
+    ctx.beginPath(); ctx.moveTo(pos[s].x, pos[s].y); ctx.lineTo(pos[t].x, pos[t].y); ctx.stroke();
+  }
+  graph.nodes.forEach((n, i) => {
+    const r = Math.min(3 + Math.sqrt(n.degree || 0), 9);
+    ctx.beginPath(); ctx.arc(pos[i].x, pos[i].y, r, 0, Math.PI * 2);
+    ctx.fillStyle = clr(n.kind); ctx.fill();
+  });
 }
 
 let VERIFY_PRESETS = [];

@@ -19,6 +19,7 @@ A local web UI that explains **what mem2skills is**, **why it matters**, and let
 | **Patterns** | Recurring behaviour mined from sessions, scored and typed (error-recovery, command, tool-sequence…). A shared **triviality gate** keeps routine shell activity (`ls`, `cat`, `git status`…) from ever becoming a pattern — only transferable know-how survives. |
 | **Skill Explorer** | Every synthesised skill with its state/tier/score. Open one to see its **provenance** (source pattern + sessions), its **lifecycle transitions**, and the actual generated `SKILL.md`. |
 | **Lifecycle** | The "evolution": state transitions (staged → active → retired), tier decay, merge proposals, and **triviality-gate retirements** — skills minted from low-value patterns before the gates existed are retired with an audit trail. |
+| **Knowledge Graph** | The [Obsidian](https://obsidian.md/) export (`m2s obsidian sync`): why turning the memory → pattern → skill → project chain into wikilinked Markdown matters (browsable provenance, native curation, no lock-in), live counts and a force-directed preview of the **real** note graph built in memory by the real exporter — redaction included, nothing written — plus an actual exported note. |
 | **Live Verify** | Press a button and run the **real** `verify_rlvr` sandbox on a command. Watch a passing command score reward `1.0` and a failing one score `0.0` — the same code path `m2s verify` uses. |
 | **Honesty Map** | The project's own real-vs-placeholder capability table. The demo never claims a placeholder is real. |
 
@@ -114,6 +115,7 @@ demo/
 | GET | `/api/patterns` | scored, typed patterns |
 | GET | `/api/skills` · `/api/skills/{id}` | skills + provenance + transitions + `SKILL.md` |
 | GET | `/api/lifecycle` | transitions, edge counts, merge proposals |
+| GET | `/api/obsidian` | the Obsidian vault export summarized: note counts by kind, wikilink edges, graph preview, sample note (built in memory by the real exporter — no files written) |
 | GET | `/api/status-map` | the real-vs-placeholder capability map |
 | GET | `/api/verify/presets` | safe, read-only verification presets |
 | POST | `/api/verify` | run the real RLVR sandbox on a preset/skill |

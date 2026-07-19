@@ -69,7 +69,10 @@ m2s compile  --ir-dir ir/active   --out dist/ --framework claude_code
 > Keep them in separate dirs (e.g. `ir/staging`) to avoid mixing the two formats; `m2s list`
 > shows v0.1 SKILL.md skills, `m2s skill list` shows v0.4 IRs.
 
-`m2s compile --framework all` emits artefacts for **claude_code, mcp, langgraph, crewai, letta**.
+`m2s compile --framework all` emits artefacts for **claude_code, mcp, langgraph, crewai, letta, obsidian**.
+`m2s obsidian sync` additionally exports memories + patterns + skills into an
+[Obsidian](https://obsidian.md/) vault as a wikilinked knowledge graph
+(see `docs/obsidian_integration.md`).
 See `docs/new_mem2skills/` for the full architecture, deployment plan, and ops runbook.
 
 ## How It Works
@@ -250,6 +253,7 @@ uv run mypy src/mem2skills
 - [Getting Started Guide](docs/getting_started.md)
 - [Architecture Overview](docs/architecture.md)
 - [Platform Adapters](docs/adapters.md)
+- [Obsidian User Guide](docs/obsidian_user_guide.md)
 - [Design Document](DESIGN.md)
 - [Skills Registry Spec](SKILLS.md)
 

@@ -1,0 +1,40 @@
+{
+  "name": "mem2skills",
+  "version": "0.4.1-dev",
+  "description": "Extracts reusable skills from local agent history and exports the resulting knowledge graph to Obsidian.",
+  "author": {
+    "name": "mem2skills contributors"
+  },
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "skills",
+    "codex",
+    "mcp",
+    "obsidian",
+    "local-first"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "mem2skills",
+    "shortDescription": "Learn from local agent history and sync it to Obsidian.",
+    "longDescription": "Local-first plugin for searching agent sessions, mining memory files, synthesizing reusable skills, and exporting memories, patterns, projects, and skills as an Obsidian knowledge graph.",
+    "developerName": "mem2skills contributors",
+    "category": "Productivity",
+    "capabilities": [
+      "MCP",
+      "Local processing",
+      "Memory discovery",
+      "Skill synthesis",
+      "Obsidian knowledge graph"
+    ],
+    "defaultPrompt": [
+      "Show mem2skills status.",
+      "Extract skills from memory.",
+      "Search past sessions for a workflow.",
+      "Sync my mem2skills knowledge graph to Obsidian."
+    ],
+    "brandColor": "#2563EB"
+  }
+}

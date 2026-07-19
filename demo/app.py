@@ -85,6 +85,12 @@ def lifecycle() -> dict:
     return data_source.get_source().lifecycle()
 
 
+@app.get("/api/obsidian")
+def obsidian() -> dict:
+    """The Obsidian vault export, built in memory by the real exporter (no writes)."""
+    return data_source.get_source().obsidian_graph()
+
+
 @app.get("/api/status-map")
 def status_map() -> dict:
     """The honest real-vs-placeholder capability map (from ARCHITECTURE.md)."""

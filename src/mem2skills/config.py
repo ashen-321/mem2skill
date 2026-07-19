@@ -141,6 +141,15 @@ DEFAULT_CONFIG = {
         "enabled": ["claude_code"],
         "output_root": "~/.claude/mem2skills/compiled",
     },
+    "obsidian": {
+        "vault": None,                 # vault root dir; required for files-mode sync
+        "folder": "mem2skills",        # subfolder inside the vault owned by mem2skills
+        "rest_api": {
+            "base_url": "http://127.0.0.1:27123",  # Local REST API plugin (HTTPS: :27124)
+            "api_key_env": "OBSIDIAN_API_KEY",     # key read from env, never stored
+            "verify_tls": False,                   # plugin ships a self-signed localhost cert
+        },
+    },
 }
 
 

@@ -27,6 +27,7 @@ VALUE_PROP = {
         "High-value only: a shared triviality gate rejects routine shell activity (ls, cd, git status…) at every minting path — only transferable know-how becomes a skill.",
         "Honest by construction: every capability is labelled real or placeholder — no overselling.",
         "Portable: one Skill IR compiles to Claude Code, MCP, LangGraph, CrewAI, and Letta.",
+        "Inspectable: the whole memory → pattern → skill derivation graph exports to an Obsidian vault — provenance you can browse, not just query.",
     ],
 }
 
@@ -108,6 +109,10 @@ STATUS_MAP = [
     {"capability": "MMR selection + drift monitor",
      "status": "real", "stage": "curate"},
     {"capability": "DB-backed pipeline (m2s run --v2), deterministic verifier seeding",
+     "status": "real", "stage": "curate"},
+    {"capability": "Obsidian knowledge-graph export (m2s obsidian sync): wikilinked, "
+                    "redacted vault notes for memories/patterns/skills, idempotent, "
+                    "files or Local-REST-API transport",
      "status": "real", "stage": "curate"},
     {"capability": "GRPO/DCPO advantage updates; noisy-verifier correction",
      "status": "placeholder", "stage": "rlvr",

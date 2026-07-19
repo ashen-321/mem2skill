@@ -14,6 +14,7 @@ mem2skills generates skills in a platform-neutral representation and exports the
 | **Windsurf** | `.md` (plain Markdown, no frontmatter) | Always On, Glob, Model Decision, or Manual | Planned |
 | **OpenAI Codex CLI** | `AGENTS.md` sections (plain Markdown) | Directory-walk merge, always loaded | Planned |
 | **Aider** | `CONVENTIONS.md` + `.aider.conf.yml` | Explicit via `read:` config | Planned |
+| **Obsidian** | Wikilinked Markdown notes (YAML properties) | Knowledge-graph vault; `m2s obsidian sync` or `m2s compile --framework obsidian` | **Implemented** — see [obsidian_integration.md](obsidian_integration.md) |
 
 ## Agent Skills Open Standard
 

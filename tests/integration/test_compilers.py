@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from mem2skills.adapters import claude_code, crewai, langgraph, letta, mcp
+from mem2skills.adapters import claude_code, crewai, langgraph, letta, mcp, obsidian
 from mem2skills.core.skill_ir import (
     ParamSpec,
     Procedure,
@@ -41,6 +41,7 @@ COMPILERS = [
     ("langgraph", langgraph),
     ("crewai", crewai),
     ("letta", letta),
+    ("obsidian", obsidian),
 ]
 
 

@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/on-session-end.sh",
+            "command": "HOOK=\"${CLAUDE_PLUGIN_ROOT:-}/hooks/on-session-end.sh\"; [ ! -x \"$HOOK\" ] || \"$HOOK\"",
             "timeout": 15000
           }
         ]

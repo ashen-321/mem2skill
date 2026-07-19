@@ -149,6 +149,18 @@ Configuration lives at `~/.claude/mem2skills/config.yaml`. Edit it directly or u
 | `lifecycle.stale_days` | `180` | Days before a skill is eligible for auto-retire |
 | `lifecycle.merge_similarity_threshold` | `0.8` | Jaccard threshold for merging similar skills |
 
+### Obsidian
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `obsidian.vault` | `null` | Vault root directory (required for `m2s obsidian sync` in files mode) |
+| `obsidian.folder` | `mem2skills` | Subfolder inside the vault owned by mem2skills |
+| `obsidian.rest_api.base_url` | `http://127.0.0.1:27123` | Local REST API plugin endpoint (HTTPS: `https://127.0.0.1:27124`) |
+| `obsidian.rest_api.api_key_env` | `OBSIDIAN_API_KEY` | Env var holding the API key (the key is never stored in config) |
+| `obsidian.rest_api.verify_tls` | `false` | Accept the plugin's self-signed localhost certificate |
+
+See the [Obsidian User Guide](obsidian_user_guide.md) for setup and usage.
+
 ## Common Workflows
 
 ### Search past sessions
@@ -175,6 +187,19 @@ m2s export --target cursor
 m2s export --target copilot
 m2s export --target all
 ```
+
+### Browse the knowledge graph in Obsidian
+
+Export memories, patterns, and skills into an Obsidian vault as a wikilinked
+note graph:
+
+```bash
+m2s obsidian sync --vault ~/Documents/MyVault   # or set obsidian.vault in config
+m2s obsidian open                               # open the Home index note
+```
+
+See the [Obsidian User Guide](obsidian_user_guide.md) for graph navigation,
+live sync into a running instance, and troubleshooting.
 
 ## Upgrading
 
@@ -204,7 +229,7 @@ m2s init    # idempotent; creates the v0.4 tables alongside v0.1.1's
 | `m2s abstract --out <dir>` | 2 | Anti-unify episode clusters into candidate Skill IR YAMLs |
 | `m2s verify --ir-dir <in> --out <out> [--enable-game]` | 3+4 | RLVR (deterministic) and optional game stage |
 | `m2s curate --ir-dir <in> --out <out>` | 5 | MMR + cluster-dedupe selection of the active set |
-| `m2s compile --ir-dir <in> --out <dist> --framework <fw\|all>` | — | Emit framework-native artefacts (claude_code, mcp, langgraph, crewai, letta) |
+| `m2s compile --ir-dir <in> --out <dist> --framework <fw\|all>` | — | Emit framework-native artefacts (claude_code, mcp, langgraph, crewai, letta, obsidian) |
 | `m2s skill list [--ir-dir <dir>] [--status candidate\|rlvr_passed\|admitted]` | — | List Skill IRs with derived lifecycle status |
 | `m2s skill show <path>` | — | Print one IR or every `*.yaml` in a directory |
 | `m2s skill validate <file>` | — | Validate a Skill IR YAML against the schema |
@@ -261,5 +286,6 @@ m2s run
 
 - Read the [Architecture Overview](architecture.md) for system internals
 - Read the [Platform Adapters](adapters.md) for multi-platform export details
+- Read the [Obsidian User Guide](obsidian_user_guide.md) to browse your knowledge graph in Obsidian
 - See [DESIGN.md](../DESIGN.md) for the full design document
 - See [SKILLS.md](../SKILLS.md) for the skill registry specification

@@ -1,34 +1,50 @@
 #!/usr/bin/env bash
 # Auto-extract session data after Claude Code responds.
 # Throttled: skips if last extraction was < 60s ago.
-set -euo pipefail
+set -uo pipefail
 
 LOCK_DIR="${HOME}/.claude/mem2skills"
 STAMP_FILE="${LOCK_DIR}/last_extract"
-LOG_FILE="${LOCK_DIR}/logs/hook.log"
+LOG_DIR="${LOCK_DIR}/logs"
+LOG_FILE="${LOG_DIR}/hook.log"
+RUN_LOCK="${LOCK_DIR}/extract.lock"
 COOLDOWN=60  # seconds
 
-# Guard: m2s must be installed
-if ! command -v m2s &>/dev/null; then
+# Stop hooks are best-effort and must never block Claude from finishing.
+if ! M2S_BIN="$(command -v m2s 2>/dev/null)"; then
     exit 0
 fi
 
-# Guard: database must exist
 DB="${LOCK_DIR}/mem2skills.db"
 if [ ! -f "$DB" ]; then
     exit 0
 fi
 
-# Throttle: skip if last run was recent
-mkdir -p "${LOCK_DIR}/logs"
-if [ -f "$STAMP_FILE" ]; then
-    last=$(cat "$STAMP_FILE")
-    now=$(date +%s)
-    if (( now - last < COOLDOWN )); then
+if ! mkdir -p "$LOG_DIR" 2>/dev/null; then
+    exit 0
+fi
+
+# Serialize duplicate global/plugin hooks and keep the lock while extraction runs.
+if command -v flock >/dev/null 2>&1; then
+    if ! { exec 9>"$RUN_LOCK"; } 2>/dev/null; then
+        exit 0
+    fi
+    if ! flock -n 9; then
         exit 0
     fi
 fi
 
-# Record timestamp and run in background
-date +%s > "$STAMP_FILE"
-nohup m2s extract >> "$LOG_FILE" 2>&1 &
+if [ -f "$STAMP_FILE" ]; then
+    last=$(cat "$STAMP_FILE" 2>/dev/null || true)
+    now=$(date +%s)
+    if [[ "$last" =~ ^[0-9]+$ ]] && (( now - last < COOLDOWN )); then
+        exit 0
+    fi
+fi
+
+if ! date +%s > "$STAMP_FILE" 2>/dev/null; then
+    exit 0
+fi
+
+nohup "$M2S_BIN" extract </dev/null >> "$LOG_FILE" 2>&1 &
+exit 0
