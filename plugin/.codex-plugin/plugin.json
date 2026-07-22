@@ -1,6 +1,6 @@
 {
   "name": "mem2skills",
-  "version": "0.4.1-dev",
+  "version": "0.4.2-dev",
   "description": "Extracts reusable skills from local agent history and exports the resulting knowledge graph to Obsidian.",
   "author": {
     "name": "mem2skills contributors"
@@ -31,7 +31,6 @@
     ],
     "defaultPrompt": [
       "Show mem2skills status.",
-      "Extract skills from memory.",
       "Search past sessions for a workflow.",
       "Sync my mem2skills knowledge graph to Obsidian."
     ],

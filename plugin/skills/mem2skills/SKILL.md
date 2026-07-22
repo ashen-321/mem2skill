@@ -29,6 +29,10 @@ You have access to a local SQLite database of extracted Claude Code sessions at
 | `m2s obsidian open [note]` | Open a synced note through the Local REST API or an Obsidian URI |
 | `m2s compile --ir-dir DIR --out DIR --framework obsidian` | Compile Skill IR files into Obsidian-ready Markdown |
 
+The plugin MCP server exposes equivalent `m2s_obsidian_sync` and
+`m2s_obsidian_open` tools. Prefer those tools in Codex; they call the same
+Obsidian adapter and return structured results.
+
 For memory-derived skills, prefer:
 
 ```bash

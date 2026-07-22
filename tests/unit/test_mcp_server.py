@@ -8,7 +8,14 @@ import json
 import pytest
 
 import mem2skills.mcp_server as mcp_server
-from mem2skills.mcp_tools import m2s_run_pipeline, m2s_search_sessions, m2s_status
+import mem2skills.mcp_tools as mcp_tools
+from mem2skills.mcp_tools import (
+    m2s_obsidian_open,
+    m2s_obsidian_sync,
+    m2s_run_pipeline,
+    m2s_search_sessions,
+    m2s_status,
+)
 
 
 def _seed_db(conn):
@@ -82,6 +89,41 @@ class TestMcpRunPipeline:
 
 
 @pytest.mark.unit
+class TestMcpObsidian:
+    def test_sync_writes_home_note(self, db_conn, test_config, temp_dir, monkeypatch):
+        vault = temp_dir / "vault"
+        vault.mkdir()
+        test_config.set("obsidian.vault", vault)
+        db_conn.close()
+        monkeypatch.setattr(mcp_tools, "load_config", lambda _path=None: test_config)
+
+        result = json.loads(m2s_obsidian_sync())
+
+        assert result == {
+            "transport": "files",
+            "written": 1,
+            "unchanged": 0,
+            "home": "mem2skills/Home",
+        }
+        assert (vault / "mem2skills" / "Home.md").is_file()
+
+    def test_sync_rejects_invalid_transport(self):
+        result = json.loads(m2s_obsidian_sync(via="socket"))
+        assert "error" in result
+
+    def test_open_returns_encoded_uri(self, test_config, temp_dir, monkeypatch):
+        vault = temp_dir / "My Vault"
+        test_config.set("obsidian.vault", vault)
+        monkeypatch.setattr(mcp_tools, "load_config", lambda _path=None: test_config)
+
+        result = json.loads(m2s_obsidian_open("Skills/incident bisect"))
+
+        assert result["transport"] == "uri"
+        assert result["note"] == "mem2skills/Skills/incident bisect"
+        assert result["uri"].startswith("obsidian://open?vault=My%20Vault")
+
+
+@pytest.mark.unit
 class TestMcpWrapper:
     def test_wrapper_functions_delegate(self, monkeypatch):
         monkeypatch.setattr(mcp_server, "_status", lambda: "status-json")
@@ -91,12 +133,20 @@ class TestMcpWrapper:
             lambda query, project="", limit=20: f"{query}:{project}:{limit}",
         )
         monkeypatch.setattr(mcp_server, "_run_pipeline", lambda phases="extract": phases)
+        monkeypatch.setattr(
+            mcp_server,
+            "_obsidian_sync",
+            lambda vault="", via="files": f"{vault}:{via}",
+        )
+        monkeypatch.setattr(mcp_server, "_obsidian_open", lambda note="Home": note)
 
         assert mcp_server.m2s_status() == "status-json"
         assert mcp_server.status_resource() == "status-json"
         assert mcp_server.m2s_search_sessions("Read", project="p", limit=3) == "Read:p:3"
         assert mcp_server.m2s_run_pipeline("extract,analyze") == "extract,analyze"
+        assert mcp_server.m2s_obsidian_sync("/vault", "rest") == "/vault:rest"
+        assert mcp_server.m2s_obsidian_open("Skills/example") == "Skills/example"
 
     def test_fallback_registers_tools_without_fastmcp(self):
-        assert len(getattr(mcp_server.mcp, "tools", [])) >= 3
+        assert len(getattr(mcp_server.mcp, "tools", [])) >= 5
         assert len(getattr(mcp_server.mcp, "resources", [])) >= 1

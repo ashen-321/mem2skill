@@ -3,15 +3,22 @@
 Pure functions with no fastmcp dependency — testable without the MCP framework.
 """
 
+from __future__ import annotations
+
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from mem2skills.config import load_config
+from mem2skills.config import Config, load_config
 from mem2skills.db.queries import get_sessions_summary, get_top_tools, search_tool_uses
 from mem2skills.db.schema import get_database_stats
+
+if TYPE_CHECKING:
+    from mem2skills.adapters.obsidian import ObsidianRestClient
 
 
 def get_db_path() -> Path:
@@ -101,3 +108,118 @@ def m2s_run_pipeline(phases: str = "extract") -> str:
             break  # stop pipeline on timeout
 
     return json.dumps(results)
+
+
+def _obsidian_rest_client(config: Config) -> ObsidianRestClient | None:
+    """Build the optional Obsidian Local REST API client from config."""
+    from mem2skills.adapters.obsidian import ObsidianRestClient
+
+    api_key_env = config.get("obsidian.rest_api.api_key_env", "OBSIDIAN_API_KEY")
+    api_key = os.environ.get(api_key_env, "")
+    if not api_key:
+        return None
+    return ObsidianRestClient(
+        base_url=config.get("obsidian.rest_api.base_url", "http://127.0.0.1:27123"),
+        api_key=api_key,
+        verify_tls=bool(config.get("obsidian.rest_api.verify_tls", False)),
+    )
+
+
+def m2s_obsidian_sync(
+    vault: str = "",
+    via: str = "files",
+    config_path: Path | None = None,
+) -> str:
+    """Export the mem2skills graph through the Obsidian adapter."""
+    from mem2skills.adapters.obsidian import ObsidianRestError, ObsidianVaultExporter
+    from mem2skills.privacy.redactor import Redactor
+
+    if via not in {"files", "rest"}:
+        return json.dumps({"error": "Invalid transport. Use 'files' or 'rest'."})
+
+    config = load_config(config_path)
+    db_path = Path(config.get("paths.database"))
+    if not db_path.exists():
+        return json.dumps({"error": "Database not initialized. Run 'm2s init' first."})
+
+    redactor = Redactor(
+        entropy_threshold=config.get("privacy.entropy_threshold", 3.5),
+        anonymize_paths=config.get("privacy.anonymize_paths", True),
+        redact_secrets=config.get("privacy.redact_secrets", True),
+        project_roots=config.get("privacy.project_roots", []),
+    )
+    conn = open_readonly(db_path)
+    try:
+        folder = config.get("obsidian.folder", "mem2skills")
+        exporter = ObsidianVaultExporter(conn, redactor, folder=folder)
+        if via == "rest":
+            client = _obsidian_rest_client(config)
+            if client is None:
+                api_key_env = config.get("obsidian.rest_api.api_key_env", "OBSIDIAN_API_KEY")
+                return json.dumps(
+                    {
+                        "error": (
+                            f"No API key in ${api_key_env}. Enable Obsidian's "
+                            "Local REST API plugin and export its key."
+                        )
+                    }
+                )
+            stats = exporter.sync_to_rest(client)
+        else:
+            configured_vault = vault or config.get("obsidian.vault")
+            if not configured_vault:
+                return json.dumps(
+                    {"error": ("No vault path. Pass vault or set obsidian.vault in config.")}
+                )
+            vault_root = Path(str(configured_vault)).expanduser()
+            if not vault_root.is_dir():
+                return json.dumps({"error": f"Vault directory not found: {vault_root}"})
+            stats = exporter.sync_to_files(vault_root)
+        return json.dumps(
+            {
+                "transport": via,
+                "written": stats.written,
+                "unchanged": stats.unchanged,
+                "home": f"{folder}/Home",
+            }
+        )
+    except (ObsidianRestError, OSError, sqlite3.Error) as exc:
+        return json.dumps({"error": str(exc)})
+    finally:
+        conn.close()
+
+
+def m2s_obsidian_open(note: str = "Home", config_path: Path | None = None) -> str:
+    """Open an exported note through REST, with an Obsidian URI fallback."""
+    from mem2skills.adapters.obsidian import ObsidianRestError, obsidian_open_uri
+
+    config = load_config(config_path)
+    folder = config.get("obsidian.folder", "mem2skills")
+    note_path = note if note.startswith(f"{folder}/") else f"{folder}/{note}"
+
+    rest_error = ""
+    client = _obsidian_rest_client(config)
+    if client is not None:
+        try:
+            client.open_note(f"{note_path}.md")
+            return json.dumps({"opened": True, "transport": "rest", "note": note_path})
+        except ObsidianRestError as exc:
+            rest_error = str(exc)
+
+    vault_root = config.get("obsidian.vault")
+    vault_name = Path(str(vault_root)).expanduser().name if vault_root else ""
+    if not vault_name:
+        result = {"error": "Cannot build Obsidian URI: set obsidian.vault in config."}
+        if rest_error:
+            result["rest_error"] = rest_error
+        return json.dumps(result)
+
+    result: dict[str, object] = {
+        "opened": False,
+        "transport": "uri",
+        "note": note_path,
+        "uri": obsidian_open_uri(vault_name, note_path),
+    }
+    if rest_error:
+        result["rest_error"] = rest_error
+    return json.dumps(result)

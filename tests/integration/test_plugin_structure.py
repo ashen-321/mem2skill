@@ -30,7 +30,7 @@ class TestPluginStructure:
         assert manifest.exists()
         data = json.loads(manifest.read_text())
         assert data["name"] == "mem2skills"
-        assert data["version"] == "0.4.1-dev"
+        assert data["version"] == "0.4.2-dev"
         assert data["skills"] == "./skills/"
         assert data["mcpServers"] == "./.mcp.json"
         assert "Obsidian knowledge graph" in data["interface"]["capabilities"]
@@ -43,6 +43,18 @@ class TestPluginStructure:
         assert "mem2skills" in data["mcpServers"]
         server = data["mcpServers"]["mem2skills"]
         assert server["type"] == "stdio"
+        assert server["cwd"] == "."
+        assert server["args"] == ["./scripts/m2s-mcp.sh"]
+
+    def test_mcp_launcher_is_valid_shell(self):
+        script = PLUGIN_ROOT / "scripts" / "m2s-mcp.sh"
+        result = subprocess.run(
+            ["bash", "-n", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        assert result.returncode == 0, result.stderr
 
     def test_hooks_json_valid(self):
         hooks = PLUGIN_ROOT / "hooks" / "hooks.json"

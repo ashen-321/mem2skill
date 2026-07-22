@@ -11,6 +11,7 @@ from collections.abc import Callable
 try:
     from fastmcp import FastMCP  # type: ignore[import-not-found]
 except ImportError:
+
     class FastMCP:  # type: ignore[no-redef]
         """Tiny decorator-compatible fallback when fastmcp is not installed."""
 
@@ -35,6 +36,13 @@ except ImportError:
         def run(self) -> None:
             raise RuntimeError("fastmcp is required to run the MCP server")
 
+
+from mem2skills.mcp_tools import (
+    m2s_obsidian_open as _obsidian_open,
+)
+from mem2skills.mcp_tools import (
+    m2s_obsidian_sync as _obsidian_sync,
+)
 from mem2skills.mcp_tools import (
     m2s_run_pipeline as _run_pipeline,
 )
@@ -75,6 +83,23 @@ def m2s_run_pipeline(phases: str = "extract") -> str:
             Default: extract
     """
     return _run_pipeline(phases=phases)
+
+
+@mcp.tool()
+def m2s_obsidian_sync(vault: str = "", via: str = "files") -> str:
+    """Export memories, patterns, projects, and skills to Obsidian.
+
+    Args:
+        vault: Optional vault root for files mode. Uses configured obsidian.vault when empty.
+        via: Transport to use: "files" or "rest".
+    """
+    return _obsidian_sync(vault=vault, via=via)
+
+
+@mcp.tool()
+def m2s_obsidian_open(note: str = "Home") -> str:
+    """Open a synced note through Obsidian's REST API or return an obsidian:// URI."""
+    return _obsidian_open(note=note)
 
 
 @mcp.resource("mem2skills://status")

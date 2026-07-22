@@ -1,6 +1,6 @@
 [project]
 name = "mem2skills"
-version = "0.4.1-dev"
+version = "0.4.2-dev"
 description = "Continuous learning system that extracts patterns from agent sessions and synthesizes reusable skills"
 readme = "README.md"
 requires-python = ">=3.10"

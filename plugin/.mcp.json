@@ -2,7 +2,8 @@
   "mcpServers": {
     "mem2skills": {
       "command": "bash",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/m2s-mcp.sh"],
+      "args": ["./scripts/m2s-mcp.sh"],
+      "cwd": ".",
       "type": "stdio"
     }
   }
