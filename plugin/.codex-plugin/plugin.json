@@ -1,6 +1,6 @@
 {
   "name": "mem2skills",
-  "version": "0.4.2-dev",
+  "version": "0.4.3-dev",
   "description": "Extracts reusable skills from local agent history and exports the resulting knowledge graph to Obsidian.",
   "author": {
     "name": "mem2skills contributors"

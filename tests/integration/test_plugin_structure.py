@@ -30,7 +30,7 @@ class TestPluginStructure:
         assert manifest.exists()
         data = json.loads(manifest.read_text())
         assert data["name"] == "mem2skills"
-        assert data["version"] == "0.4.2-dev"
+        assert data["version"] == "0.4.3-dev"
         assert data["skills"] == "./skills/"
         assert data["mcpServers"] == "./.mcp.json"
         assert "Obsidian knowledge graph" in data["interface"]["capabilities"]

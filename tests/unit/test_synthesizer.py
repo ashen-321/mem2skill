@@ -101,6 +101,22 @@ class TestSynthesize:
         assert row is not None
         assert row[1] == "staged"
 
+    def test_registration_logged_as_transition(self, synth, db_conn):
+        _insert_pattern(db_conn, "pat-002b", score=0.5)
+        synth.synthesize()
+
+        skill_id = db_conn.execute(
+            "SELECT skill_id FROM skills WHERE pattern_id = 'pat-002b'"
+        ).fetchone()[0]
+        row = db_conn.execute(
+            "SELECT from_state, to_state, to_tier, reason FROM skill_transitions "
+            "WHERE skill_id = ?",
+            (skill_id,),
+        ).fetchone()
+        assert row is not None
+        assert (row[0], row[1], row[2]) == ("new", "staged", "fresh")
+        assert "tool_sequence" in row[3]
+
     def test_auto_promote_high_score(self, synth, db_conn, test_config):
         # Auto-promotion is opt-in (off by default); enable for this test.
         synth.auto_promote_enabled = True
@@ -258,6 +274,23 @@ class TestPromote:
             "SELECT state FROM skills WHERE skill_name = ?", (skill_name,)
         ).fetchone()
         assert row[0] == "active"
+
+    def test_promotion_logged_as_transition(self, synth, db_conn):
+        _insert_pattern(db_conn, "pat-005b", score=0.5)
+        synth.synthesize()
+        skill_id, skill_name = db_conn.execute(
+            "SELECT skill_id, skill_name FROM skills WHERE pattern_id = 'pat-005b'"
+        ).fetchone()
+
+        synth.promote(skill_name)
+
+        rows = db_conn.execute(
+            "SELECT from_state, to_state, reason FROM skill_transitions "
+            "WHERE skill_id = ? ORDER BY transition_id",
+            (skill_id,),
+        ).fetchall()
+        assert [(r[0], r[1]) for r in rows] == [("new", "staged"), ("staged", "active")]
+        assert "promoted" in rows[1][2]
 
     def test_promote_missing_skill_raises(self, synth):
         with pytest.raises(FileNotFoundError):

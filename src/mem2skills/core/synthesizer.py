@@ -18,6 +18,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from mem2skills.config import Config
 from mem2skills.core.skill_value import pattern_is_low_value
+from mem2skills.db.queries import log_skill_transition
 
 logger = logging.getLogger(__name__)
 
@@ -843,6 +844,14 @@ class SkillSynthesizer:
                 skill_name, pattern["pattern_id"],
             )
             return False
+        log_skill_transition(
+            conn,
+            skill_id=skill_id,
+            from_state="new",
+            to_state="staged",
+            to_tier="fresh",
+            reason=f"synthesized from {pattern.get('pattern_type', 'pattern')}",
+        )
         return True
 
     def _promote_skill(self, conn: sqlite3.Connection, skill_name: str) -> str:
@@ -855,6 +864,10 @@ class SkillSynthesizer:
 
         content_hash = hashlib.sha256(install_path.read_bytes()).hexdigest()
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        row = conn.execute(
+            "SELECT skill_id, state, tier FROM skills WHERE skill_name = ?",
+            (skill_name,),
+        ).fetchone()
         conn.execute(
             """
             UPDATE skills
@@ -863,4 +876,14 @@ class SkillSynthesizer:
             """,
             (str(install_path), now, content_hash, skill_name),
         )
+        if row is not None:
+            log_skill_transition(
+                conn,
+                skill_id=row["skill_id"],
+                from_state=row["state"],
+                to_state="active",
+                from_tier=row["tier"],
+                to_tier=row["tier"],
+                reason="promoted: installed to skills directory",
+            )
         return str(install_path)

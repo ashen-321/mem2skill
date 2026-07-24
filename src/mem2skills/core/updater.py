@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from mem2skills.config import Config
+from mem2skills.db.queries import log_skill_transition
 
 logger = logging.getLogger(__name__)
 
@@ -403,13 +404,18 @@ class SkillUpdater:
         return count
 
     def _detect_merges(self, conn: sqlite3.Connection) -> int:
-        """Detect merge candidates via Jaccard similarity on tool sequences."""
+        """Detect merge candidates via Jaccard similarity on tool sequences.
+
+        Considers staged skills as well as active ones: active skills are
+        capped by max_active, so most near-duplicates live in staging and
+        would otherwise never be proposed for merging.
+        """
         rows = conn.execute(
             """
             SELECT s.skill_id, s.skill_name, p.tool_sequence
             FROM skills s
             JOIN patterns p ON s.pattern_id = p.pattern_id
-            WHERE s.state = 'active' AND p.tool_sequence IS NOT NULL
+            WHERE s.state IN ('active', 'staged') AND p.tool_sequence IS NOT NULL
             """
         ).fetchall()
 
@@ -692,13 +698,14 @@ class SkillUpdater:
         reason: str,
     ) -> None:
         """Write to skill_transitions audit table."""
-        conn.execute(
-            """
-            INSERT INTO skill_transitions
-                (skill_id, from_state, to_state, from_tier, to_tier, reason)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (skill_id, from_state, to_state, from_tier, to_tier, reason),
+        log_skill_transition(
+            conn,
+            skill_id=skill_id,
+            from_state=from_state,
+            to_state=to_state,
+            from_tier=from_tier,
+            to_tier=to_tier,
+            reason=reason,
         )
 
     @staticmethod

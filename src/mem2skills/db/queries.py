@@ -138,6 +138,31 @@ def get_top_tools(
     return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
+def log_skill_transition(
+    conn: sqlite3.Connection,
+    *,
+    skill_id: str,
+    from_state: str,
+    to_state: str,
+    from_tier: str | None = None,
+    to_tier: str | None = None,
+    reason: str = "",
+) -> None:
+    """Append one row to the skill_transitions audit log.
+
+    Shared by the synthesizer (creation/promotion) and the updater (decay,
+    merge, retire) so every state change of a skill leaves a trail.
+    """
+    conn.execute(
+        """
+        INSERT INTO skill_transitions
+            (skill_id, from_state, to_state, from_tier, to_tier, reason)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (skill_id, from_state, to_state, from_tier, to_tier, reason),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Skill IR persistence (v0.2 pipeline). Makes skill_ir / verification tables
 # live so `m2s abstract|verify|curate` can run DB-backed, not only file-based.

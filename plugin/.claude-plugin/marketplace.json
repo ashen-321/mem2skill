@@ -7,7 +7,7 @@
     {
       "name": "mem2skills",
       "description": "Continuous learning from agent sessions and memory, with Obsidian knowledge-graph export",
-      "version": "0.4.2-dev",
+      "version": "0.4.3-dev",
       "source": "./"
     }
   ]

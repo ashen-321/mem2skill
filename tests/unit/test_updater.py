@@ -275,6 +275,23 @@ class TestMergeDetection:
         stats = updater.update()
         assert stats["merge_proposals"] >= 1
 
+    def test_staged_skills_are_considered(self, updater, db_conn):
+        """Near-duplicates in staging must be proposed too: the max_active cap
+        keeps most skills staged, so an active-only scan finds nothing."""
+        _insert_pattern(db_conn, "p-s1", tool_sequence="Agent|Edit")
+        _insert_pattern(db_conn, "p-s2", tool_sequence="Agent|Edit")
+        db_conn.execute(
+            "INSERT INTO skills (skill_id, skill_name, pattern_id, state, tier, "
+            "score, pinned, created_at) VALUES "
+            "('s-st1', 'staged-1', 'p-s1', 'staged', 'fresh', 0.5, 0, '2025-01-01'),"
+            "('s-st2', 'staged-2', 'p-s2', 'staged', 'fresh', 0.5, 0, '2025-01-01')"
+        )
+        db_conn.commit()
+        updater.auto_merge = False
+
+        stats = updater.update()
+        assert stats["merge_proposals"] == 1
+
     def test_no_duplicate_proposals(self, updater, db_conn):
         now = datetime.now(timezone.utc).isoformat()
         _insert_pattern(db_conn, "p-c", tool_sequence="Agent|Edit")
