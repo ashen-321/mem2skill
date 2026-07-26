@@ -170,6 +170,11 @@ class SkillSynthesizer:
         self.max_description_chars = config.get(
             "synthesis.max_description_chars", 16000
         )
+        # Near-duplicate suppression uses the same threshold as the updater's
+        # post-mint merge pass, so duplicates are never created in the first place.
+        self.merge_threshold = config.get(
+            "lifecycle.merge_similarity_threshold", 0.8
+        )
         self.claude_projects_dir = Path(
             config.get("paths.claude_projects", "~/.claude/projects")
         ).expanduser()
@@ -233,6 +238,13 @@ class SkillSynthesizer:
                             "Skipping low-value pattern %s (%s)",
                             pattern["pattern_id"], pattern["description"],
                         )
+                        stats["skipped"] += 1
+                        continue
+
+                    # Near-duplicate gate — a pattern covering (almost) the
+                    # same tool set as a live skill would only be merged away
+                    # later by the updater, so never mint it.
+                    if self._is_near_duplicate(conn, pattern):
                         stats["skipped"] += 1
                         continue
 
@@ -333,6 +345,31 @@ class SkillSynthesizer:
         if lowest is None:
             return False  # All pinned, can't evict
         return new_score > float(lowest["score"] or 0.0)
+
+    def _is_near_duplicate(self, conn: sqlite3.Connection, pattern: dict[str, Any]) -> bool:
+        """True if a non-retired skill already covers this pattern's tool set."""
+        from mem2skills.core.updater import SkillUpdater
+
+        tools = [t for t in (pattern.get("tool_sequence") or "").split("|") if t]
+        if not tools:
+            return False
+        rows = conn.execute(
+            """
+            SELECT s.skill_name, p.tool_sequence
+            FROM skills s JOIN patterns p ON p.pattern_id = s.pattern_id
+            WHERE s.state != 'retired' AND p.tool_sequence IS NOT NULL
+            """
+        ).fetchall()
+        for row in rows:
+            existing = [t for t in row["tool_sequence"].split("|") if t]
+            sim = SkillUpdater._jaccard_similarity(tools, existing)
+            if sim > self.merge_threshold:
+                logger.info(
+                    "Skipping near-duplicate pattern %s (similarity=%.2f with '%s')",
+                    pattern["pattern_id"], sim, row["skill_name"],
+                )
+                return True
+        return False
 
     def _generate_skill_name(self, pattern: dict[str, Any]) -> str:
         """Generate kebab-case skill name from pattern.
@@ -871,10 +908,11 @@ class SkillSynthesizer:
         conn.execute(
             """
             UPDATE skills
-            SET state = 'active', install_path = ?, promoted_at = ?, content_hash = ?
+            SET state = 'active', install_path = ?, promoted_at = ?, content_hash = ?,
+                valid_from = ?
             WHERE skill_name = ?
             """,
-            (str(install_path), now, content_hash, skill_name),
+            (str(install_path), now, content_hash, now, skill_name),
         )
         if row is not None:
             log_skill_transition(

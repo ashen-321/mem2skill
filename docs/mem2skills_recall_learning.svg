@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 420" width="1360" height="420"
+     font-family="'Inter','Segoe UI','DejaVu Sans',system-ui,-apple-system,sans-serif">
+  <defs>
+    <marker id="arrow-read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0891b2"/>
+    </marker>
+    <marker id="arrow-learn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0d9488"/>
+    </marker>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1360" height="420" fill="#ffffff"/>
+
+  <text x="40" y="28" font-size="15.5" font-weight="700" fill="#0f172a">Query-time skill recall and the evidence write-back loop</text>
+  <text x="40" y="44" font-size="10" fill="#475569">Both stages are implemented at schema v6 and ship default-off. The read path suggests; the write-back path is what makes a suggestion falsifiable.</text>
+
+  <!-- ============================ BAND A: read path ============================ -->
+  <rect x="24" y="60" width="1312" height="140" rx="10" fill="#f7feff" stroke="#cffafe" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="40" y="76" font-size="9.5" font-weight="700" fill="#0e7490" letter-spacing="0.7">READ PATH &#183; ONE PROMPT TURN &#183; READ-ONLY CONNECTION (?mode=ro)</text>
+
+  <g filter="url(#shadow)">
+    <rect x="40"   y="86" width="190" height="82" rx="9" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.2"/>
+    <rect x="258"  y="86" width="190" height="82" rx="9" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.2"/>
+    <rect x="476"  y="86" width="190" height="82" rx="9" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.2"/>
+    <rect x="694"  y="86" width="190" height="82" rx="9" fill="#e0f7fb" stroke="#22d3ee" stroke-width="1.6"/>
+    <rect x="912"  y="86" width="190" height="82" rx="9" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.2"/>
+    <rect x="1130" y="86" width="190" height="82" rx="9" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.2"/>
+  </g>
+
+  <g text-anchor="middle" fill="#155e75">
+    <text x="135"  y="108" font-size="12" font-weight="600">Prompt q</text>
+    <text x="353"  y="108" font-size="12" font-weight="600">UserPromptSubmit hook</text>
+    <text x="571"  y="108" font-size="12" font-weight="600">Sanitize to terms T(q)</text>
+    <text x="789"  y="108" font-size="12" font-weight="600">Rank over skills_fts</text>
+    <text x="1007" y="108" font-size="12" font-weight="600">RenderContext(B)</text>
+    <text x="1225" y="108" font-size="12" font-weight="600">Injected context</text>
+  </g>
+
+  <g text-anchor="middle" font-size="8.8" fill="#0891b2">
+    <text x="135"  y="126">the user turn, delivered on stdin</text>
+    <text x="135"  y="139">raw text never leaves the process</text>
+
+    <text x="353"  y="126">timeout 3 m2s recall &#8230; || true</text>
+    <text x="353"  y="139">forwards session-key and project</text>
+    <text x="353"  y="152">never blocks or delays the turn</text>
+
+    <text x="571"  y="126">[A-Za-z0-9_]{3,}, capped at 32 terms</text>
+    <text x="571"  y="139">no FTS5 operator can survive</text>
+
+    <text x="789"  y="126" font-size="8.1">bm25 + &#955;r&#183;exp(&#8722;&#916;/h) + &#955;u&#183;log(1+u) + &#955;v&#183;&#957;</text>
+    <text x="789"  y="139">all three &#955; ship at 0 &#8658; pure BM25</text>
+    <text x="789"  y="152">valid_from &#8804; t &lt; valid_to (bitemporal)</text>
+
+    <text x="1007" y="126">greedy prefix under B = 800 tokens</text>
+    <text x="1007" y="139">every field passes the redactor</text>
+    <text x="1007" y="152">trial slots labelled &#8216;unverified&#8217;</text>
+
+    <text x="1225" y="126">top-k prefix of the ranking</text>
+    <text x="1225" y="139">or nothing: holdout arm renders 0</text>
+  </g>
+
+  <g stroke="#0891b2" stroke-width="1.5">
+    <line x1="232" y1="127" x2="254" y2="127" marker-end="url(#arrow-read)"/>
+    <line x1="450" y1="127" x2="472" y2="127" marker-end="url(#arrow-read)"/>
+    <line x1="668" y1="127" x2="690" y2="127" marker-end="url(#arrow-read)"/>
+    <line x1="886" y1="127" x2="908" y2="127" marker-end="url(#arrow-read)"/>
+    <line x1="1104" y1="127" x2="1126" y2="127" marker-end="url(#arrow-read)"/>
+  </g>
+
+  <text x="40" y="190" font-size="8.8" fill="#0e7490">Fail-open at every step: a missing binary, an absent database, empty or malformed stdin, a disabled flag, or an expired timeout all yield exit 0 and no injection.</text>
+
+  <!-- spool tap -->
+  <line x1="1225" y1="170" x2="1225" y2="244" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arrow-learn)"/>
+  <text x="1214" y="208" font-size="8.8" fill="#0f766e" text-anchor="end">one record per surfaced skill, rendered or held out</text>
+
+  <!-- ============================ BAND B: write-back ============================ -->
+  <rect x="24" y="222" width="1312" height="150" rx="10" fill="#f6fffd" stroke="#ccfbf1" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="40" y="238" font-size="9.5" font-weight="700" fill="#0f766e" letter-spacing="0.7">WRITE-BACK PATH &#183; SESSION END &#183; OFF THE PROMPT PATH (flows right to left)</text>
+
+  <g filter="url(#shadow)">
+    <rect x="1130" y="248" width="190" height="82" rx="9" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
+    <rect x="912"  y="248" width="190" height="82" rx="9" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
+    <rect x="694"  y="248" width="190" height="82" rx="9" fill="#e6fbf6" stroke="#14b8a6" stroke-width="1.6"/>
+    <rect x="476"  y="248" width="190" height="82" rx="9" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
+    <rect x="258"  y="248" width="190" height="82" rx="9" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.2"/>
+    <rect x="40"   y="248" width="190" height="82" rx="9" fill="#e6fbf6" stroke="#14b8a6" stroke-width="1.6"/>
+  </g>
+
+  <g text-anchor="middle" fill="#115e59">
+    <text x="1225" y="270" font-size="12" font-weight="600">Impression spool</text>
+    <text x="1007" y="270" font-size="12" font-weight="600">Stop hook</text>
+    <text x="789"  y="270" font-size="12" font-weight="600">Attribution</text>
+    <text x="571"  y="270" font-size="12" font-weight="600">Outcome partition</text>
+    <text x="353"  y="270" font-size="12" font-weight="600">Evidence, recomputed</text>
+    <text x="135"  y="270" font-size="12" font-weight="600">Promote / protect</text>
+  </g>
+
+  <g text-anchor="middle" font-size="8.8" fill="#0d9488">
+    <text x="1225" y="288">impressions.jsonl, O_APPEND, 0600</text>
+    <text x="1225" y="301">one os.write below PIPE_BUF</text>
+    <text x="1225" y="314">sha256(sorted terms) and |T| only</text>
+
+    <text x="1007" y="288">m2s extract &amp;&amp; m2s learn</text>
+    <text x="1007" y="301">one subshell, one lock, 60 s throttle</text>
+    <text x="1007" y="314">drain by atomic rename</text>
+
+    <text x="789"  y="288">bounded-gap subsequence, gap &#8804; 2</text>
+    <text x="789"  y="301">window 60 min, TTL 7 days</text>
+    <text x="789"  y="314">&#8805; 1 non-basic tool required</text>
+
+    <text x="571"  y="288">applied_success | applied_failure</text>
+    <text x="571"  y="301">not_applied | unattributable</text>
+    <text x="571"  y="314">expired (excluded from both terms)</text>
+
+    <text x="353"  y="288">counts = COUNT(*) over impressions</text>
+    <text x="353"  y="301">normalized by opportunity, not use</text>
+    <text x="353"  y="314">Wilson lower bound, z = 1.96</text>
+
+    <text x="135"  y="288">staged &#8594; active iff n &#8805; 2 and LB &#8805; &#964;</text>
+    <text x="135"  y="301">stale + evidence &#8658; skip retirement</text>
+    <text x="135"  y="314">never a new retirement reason</text>
+  </g>
+
+  <g stroke="#0d9488" stroke-width="1.5">
+    <line x1="1128" y1="289" x2="1106" y2="289" marker-end="url(#arrow-learn)"/>
+    <line x1="910"  y1="289" x2="888"  y2="289" marker-end="url(#arrow-learn)"/>
+    <line x1="692"  y1="289" x2="670"  y2="289" marker-end="url(#arrow-learn)"/>
+    <line x1="474"  y1="289" x2="452"  y2="289" marker-end="url(#arrow-learn)"/>
+    <line x1="256"  y1="289" x2="234"  y2="289" marker-end="url(#arrow-learn)"/>
+  </g>
+
+  <text x="40" y="360" font-size="8.8" fill="#0f766e">Replay-safe by construction: impressions are inserted OR IGNORE against a uniqueness key and the four evidence columns are recomputed, never incremented, so learn &#8728; learn = learn.</text>
+
+  <!-- feedback: evidence re-enters the ranking -->
+  <polyline points="135,244 135,211 789,211 789,172" fill="none" stroke="#0d9488" stroke-width="1.6"
+            stroke-dasharray="6 4" marker-end="url(#arrow-learn)"/>
+  <text x="300" y="206" font-size="8.8" fill="#0f766e">evidence and validity re-enter the ranking; the score prior is never revised</text>
+
+  <!-- ============================ gate ledger ============================ -->
+  <g font-size="8.5">
+    <rect x="40"   y="386" width="300" height="18" rx="4" fill="#ccfbf1" stroke="#5eead4" stroke-width="0.6"/>
+    <text x="190"  y="399" text-anchor="middle" fill="#115e59">G8 latency &#183; p95 = 13.2 ms @ 20k (&lt; 50) PASS</text>
+    <rect x="366"  y="386" width="300" height="18" rx="4" fill="#cffafe" stroke="#a5f3fc" stroke-width="0.6"/>
+    <text x="516"  y="399" text-anchor="middle" fill="#155e75">G1&#8211;G7 retrieval &#183; nDCG@5 oracle &#183; withheld</text>
+    <rect x="692"  y="386" width="300" height="18" rx="4" fill="#cffafe" stroke="#a5f3fc" stroke-width="0.6"/>
+    <text x="842"  y="399" text-anchor="middle" fill="#155e75">G9, G10 utility &#183; &#8805; 30 sessions &#183; undecided</text>
+    <rect x="1018" y="386" width="300" height="18" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="0.6"/>
+    <text x="1168" y="399" text-anchor="middle" fill="#475569">impressions recorded to date: 0 (loop off)</text>
+  </g>
+</svg>

@@ -5,6 +5,7 @@ and return plain dicts/lists — no ORM, no side effects.
 """
 
 import json
+import re
 import sqlite3
 
 
@@ -53,6 +54,158 @@ def search_tool_uses(
     cursor = conn.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
     return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
+
+
+def recall_terms(query: str) -> list[str]:
+    """Tokenize a free-text query into the terms handed to FTS5 MATCH.
+
+    Exposed separately because impression logging fingerprints the terms that
+    were actually searched; a second tokenizer would drift from this one.
+
+    Args:
+        query: Free-text query (a raw user prompt is acceptable)
+
+    Returns:
+        Lowercased alphanumeric terms of length >= 3, capped at 32
+    """
+    return re.findall(r"[A-Za-z0-9_]{3,}", query.lower())[:32]
+
+
+def recall_skills(
+    conn: sqlite3.Connection,
+    query: str,
+    *,
+    k: int = 5,
+    state: str = "active",
+    project: str | None = None,
+    as_of: str | None = None,
+) -> list[dict]:
+    """Rank installed skills against a free-text query via FTS5 BM25.
+
+    The query is a raw user prompt, so it is tokenized to alphanumeric terms
+    before it reaches FTS5 MATCH — prompts contain FTS5 operators (`"`, `*`,
+    `NEAR`, `:`) that would otherwise raise sqlite3.OperationalError.
+
+    Args:
+        conn: Database connection
+        query: Free-text query (a raw user prompt is acceptable)
+        k: Maximum results to return
+        state: Skill lifecycle state to filter on
+        project: Optional project name, matched against skills.source_projects
+        as_of: Optional ISO date; keeps only skills valid at that point in time
+
+    Returns:
+        List of matching skill dicts, best match first
+    """
+    terms = recall_terms(query)
+    match = " OR ".join(terms)
+    if not match:
+        return []
+
+    sql = """
+        SELECT s.skill_id, s.skill_name, s.display_name, s.description,
+               s.install_path, s.score, s.state, s.promoted_at
+        FROM skills_fts fts
+        JOIN skills s ON fts.rowid = s.rowid
+        WHERE skills_fts MATCH ? AND s.state = ?
+    """
+    params: tuple[object, ...] = (match, state)
+    if project:
+        sql += " AND s.source_projects LIKE ?"
+        params += (f'%"{project}"%',)
+    if as_of:
+        sql += """
+            AND (s.valid_from IS NULL OR s.valid_from <= ?)
+            AND (s.valid_to IS NULL OR s.valid_to > ?)
+        """
+        params += (as_of, as_of)
+    sql += " ORDER BY fts.rank LIMIT ?"
+    params += (k,)
+
+    cursor = conn.execute(sql, params)
+    columns = [desc[0] for desc in cursor.description]
+    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
+
+
+def recall_trial_candidates(
+    conn: sqlite3.Connection,
+    query: str,
+    *,
+    k: int = 1,
+    project: str | None = None,
+    max_impressions: int = 3,
+) -> list[dict]:
+    """Rank *staged* skills as exploration candidates for the recall trial slots.
+
+    Only active skills are recalled, so a staged skill can never accumulate the
+    evidence its own promotion requires. Trials break that deadlock by spending a
+    small, bounded number of slots on staged candidates: non-trivial patterns that
+    have not already been given their chance.
+
+    Args:
+        conn: Database connection
+        query: Free-text query (a raw user prompt is acceptable)
+        k: Maximum candidates to return
+        project: Optional project name, matched against skills.source_projects
+        max_impressions: A candidate that has already been surfaced this many
+            times has had its chance; skip it so trials keep rotating
+
+    Returns:
+        Staged skill dicts, best match first
+    """
+    from mem2skills.core.skill_value import pattern_is_low_value
+
+    terms = recall_terms(query)
+    match = " OR ".join(terms)
+    if not match or k <= 0:
+        return []
+
+    # A database that predates schema v6 has no trial bookkeeping, so it has no
+    # trials either; recall must keep working on it untouched.
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='recall_impressions'"
+    ).fetchone():
+        return []
+
+    sql = """
+        SELECT s.skill_id, s.skill_name, s.display_name, s.description,
+               s.install_path, s.score, s.state, s.promoted_at,
+               p.pattern_type, p.tool_sequence, p.metadata
+        FROM skills_fts fts
+        JOIN skills s ON fts.rowid = s.rowid
+        LEFT JOIN patterns p ON p.pattern_id = s.pattern_id
+        WHERE skills_fts MATCH ? AND s.state = 'staged' AND s.retired_at IS NULL
+          AND (SELECT COUNT(*) FROM recall_impressions ri
+               WHERE ri.skill_id = s.skill_id) < ?
+    """
+    params: tuple[object, ...] = (match, max_impressions)
+    if project:
+        sql += " AND s.source_projects LIKE ?"
+        params += (f'%"{project}"%',)
+    sql += " ORDER BY fts.rank LIMIT ?"
+    # Over-fetch: triviality is decided in Python, so some rows are dropped below.
+    params += (k * 5,)
+
+    cursor = conn.execute(sql, params)
+    columns = [desc[0] for desc in cursor.description]
+    candidates = []
+    for row in cursor.fetchall():
+        candidate = dict(zip(columns, row, strict=True))
+        pattern_type = candidate.pop("pattern_type", None)
+        tool_sequence = candidate.pop("tool_sequence", None)
+        raw_metadata = candidate.pop("metadata", None)
+        if not pattern_type:
+            continue
+        try:
+            metadata = json.loads(raw_metadata) if raw_metadata else {}
+        except ValueError:
+            metadata = {}
+        if pattern_is_low_value(pattern_type, tool_sequence, metadata):
+            continue
+        candidates.append(candidate)
+        if len(candidates) == k:
+            break
+    return candidates
 
 
 def get_sessions_summary(

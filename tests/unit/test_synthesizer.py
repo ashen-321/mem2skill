@@ -879,3 +879,78 @@ class TestPromoteEdgeCases:
         (skill_dir / "SKILL.md").write_text("# Ghost")
         with pytest.raises(ValueError, match="not found in database"):
             synth.promote("ghost-skill")
+
+
+# ---------------------------------------------------------------
+# bitemporal validity (W6.1) + near-duplicate suppression (W5.5)
+# ---------------------------------------------------------------
+
+class TestValidFrom:
+    @pytest.mark.unit
+    def test_promotion_sets_valid_from(self, synth, db_conn):
+        _insert_pattern(db_conn, "pat-valid-from", score=0.5)
+        synth.synthesize()
+        skill_name = db_conn.execute(
+            "SELECT skill_name FROM skills WHERE pattern_id = 'pat-valid-from'"
+        ).fetchone()[0]
+
+        synth.promote(skill_name)
+
+        valid_from, promoted_at = db_conn.execute(
+            "SELECT valid_from, promoted_at FROM skills WHERE skill_name = ?",
+            (skill_name,),
+        ).fetchone()
+        assert valid_from is not None
+        assert valid_from == promoted_at
+
+
+class TestNearDuplicateSuppression:
+    def _seed_existing(self, db_conn, tool_sequence="Read|Agent|Edit"):
+        _insert_pattern(db_conn, "pat-existing", tool_sequence=tool_sequence)
+        db_conn.execute(
+            """
+            INSERT INTO skills (skill_id, skill_name, pattern_id, state, tier,
+                                score, created_at)
+            VALUES ('sk-existing', 'agent-workflow', 'pat-existing', 'staged',
+                    'fresh', 0.75, '2025-01-01')
+            """
+        )
+        db_conn.commit()
+
+    @pytest.mark.unit
+    def test_near_duplicate_candidate_is_rejected(self, synth, db_conn):
+        self._seed_existing(db_conn)
+        # Same tool set, different order → Jaccard 1.0 > threshold
+        _insert_pattern(db_conn, "pat-dup", tool_sequence="Agent|Edit|Read")
+
+        stats = synth.synthesize()
+
+        assert db_conn.execute(
+            "SELECT COUNT(*) FROM skills WHERE pattern_id = 'pat-dup'"
+        ).fetchone()[0] == 0
+        assert stats["created"] == 0
+        assert stats["skipped"] >= 1
+
+    @pytest.mark.unit
+    def test_distinct_candidate_is_minted(self, synth, db_conn):
+        self._seed_existing(db_conn)
+        # Overlap of one tool out of five → Jaccard 0.2
+        _insert_pattern(db_conn, "pat-distinct", tool_sequence="Read|WebFetch|Grep")
+
+        stats = synth.synthesize()
+
+        assert db_conn.execute(
+            "SELECT COUNT(*) FROM skills WHERE pattern_id = 'pat-distinct'"
+        ).fetchone()[0] == 1
+        assert stats["created"] == 1
+
+    @pytest.mark.unit
+    def test_retired_skill_does_not_block_minting(self, synth, db_conn):
+        self._seed_existing(db_conn)
+        db_conn.execute("UPDATE skills SET state = 'retired' WHERE skill_id = 'sk-existing'")
+        db_conn.commit()
+        _insert_pattern(db_conn, "pat-dup2", tool_sequence="Agent|Edit|Read")
+
+        stats = synth.synthesize()
+
+        assert stats["created"] == 1

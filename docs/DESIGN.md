@@ -1132,7 +1132,7 @@ When `max_active_skills` is reached, promotion evicts the lowest-scoring non-pin
 The system is a Python CLI installed as `m2s` (or `mem2skills`):
 
 ```bash
-# Full pipeline (extract → analyze → synthesize → update)
+# Full pipeline (extract → analyze → synthesize → update → learn)
 m2s run [--project <name>] [--dry-run] [--verbose]
 
 # Individual stages
@@ -1145,6 +1145,9 @@ m2s update                          # Run decay/refresh/merge cycle
 m2s status                          # Show registry summary
 m2s status --skills                 # List all generated skills with decay tiers
 m2s status --patterns               # List discovered patterns
+m2s doctor                          # Corpus health: schema version, pipeline reach, recall readiness
+m2s recall "<query>" [--k N] [--format text|json]  # BM25 retrieval of active skills (requires recall.enabled)
+m2s learn [--dry-run]               # Attribute recall outcomes, promote on evidence (requires learning.enabled)
 
 m2s promote <skill-name>            # Move from staging to ~/.claude/skills/
 m2s retire <skill-name>             # Move to archive
@@ -1196,6 +1199,8 @@ Add to `~/.claude/settings.json` to run extraction after every session:
 
 **Auto-promote threshold**: Skills with score >= 0.85 are automatically promoted without manual review. Below that threshold, they go to staging.
 
+The shipped plugin uses `Stop` rather than `PostSessionEnd`, and chains `m2s extract && m2s learn` inside one backgrounded subshell holding the extraction lock, so attribution never races the extraction it reads. See [§9.12](#912-continual-learning-evidence-over-score-shipped-disabled-v050).
+
 ---
 
 ## 6. Configuration
@@ -1243,6 +1248,17 @@ lifecycle:
   aging_days: 90
   stale_days: 180
   auto_retire: true                # Automatically retire stale low-score skills
+
+# Learning (opt-in; off ⇒ zero behaviour change)
+learning:
+  enabled: false                   # Master switch for the whole loop
+  trial_slots: 1                   # Staged candidates explored per recall (tail slots only)
+  holdout_rate: 0.1                # Impressions logged but NOT rendered — the control arm
+  min_sessions: 2                  # Distinct sessions of successful application to promote
+  min_success_rate: 0.5            # Wilson lower bound required to promote
+  attribution_window_min: 60       # Minutes after recall in which tool use counts
+  attribution_ttl_days: 7          # Unattributable after this ⇒ 'expired', excluded from stats
+  spool_max_bytes: 1048576         # Impression spool cap; refuse appends past it
 
 # Output
 output:
@@ -1467,6 +1483,32 @@ The Updater never overwrites an installed SKILL.md that the user may have hand-e
 ### 9.10 Novelty Over Frequency
 
 High-frequency patterns are not inherently valuable — `Read → Edit → Bash` appears constantly but teaches Claude nothing new. Similarly, trivial shell commands like `ls`, `cat`, and `grep` appear in nearly every session but carry zero skill value. The analyzer applies three layers of quality filtering: (1) `BASIC_TOOLS` gate for tool sequences, (2) `TRIVIAL_COMMANDS` blocklist for command patterns (~50 universal shell commands), and (3) ISF weighting to prioritize patterns that represent *distinctive* user workflows over default Claude Code behavior.
+
+### 9.11 Skill Recall: FTS5 Over Embeddings, Shipped Disabled (v0.5.0)
+
+v0.5.0 adds the first query-time retrieval path over the skill registry (schema v5: `skills_fts` + bitemporal `valid_from`/`valid_to`). Two decisions define it:
+
+**FTS5 BM25, not embeddings.** SQLite FTS5 already powers three indexes in this database; adding a fourth costs zero new dependencies, stays deterministic and offline, and reuses the established trigger-sync pattern. An embedding retriever would add a model dependency, non-determinism, and a second unused vector column (`memory_entries.embedding_vector` already exists and is never read or written). Vocabulary mismatch — the real weakness of keyword retrieval — has a cheaper answer (HyDE-style query rewriting via the in-loop LLM) that stays behind a gate until justified.
+
+**Ships disabled behind pre-registered falsifiers.** `recall.enabled` defaults to `false` deliberately. The latency gate (G8) has been demonstrated: p95 ≈ 13–35 ms at 20,000 skills, run-to-run, under the 50 ms gate, asserted in CI. The retrieval-quality gates (G1–G7, an A0–A7 ablation with pre-registered decision rules; opt-in `pytest -m eval` harness in `tests/eval/`, run against a frozen snapshot via `M2S_EVAL_DB`) have **not** been run — they first require a human-reviewed corpus of 20–50 active skills. And whether injected skills actually help the agent (G9) is a separate real-session question that no offline metric answers. Until G9 passes, the `UserPromptSubmit` hook stays opt-in and the `m2s_recall` MCP tool is the primary surface. The `recall.lambda_*`, `mmr_lambda`, and `rerank` config keys are recorded placeholders awaiting the ablation verdict; nothing reads them yet.
+
+**Deliberately not built** (rejected on review of the v1 memory-caching port proposal): epoch routing, the "skill soup" parameter-averaging analogue, and the eight `mc_*` tables — epochs are a `GROUP BY` column, not a capacity mechanism, and anti-unification is not parameter averaging. The scoring terms (recency, usage, verified-score, MMR, LLM rerank) remain a menu whose scope is decided entirely by the pending ablation; the expected — and acceptable — outcome is that plain BM25 wins and they ship as zero lines.
+
+### 9.12 Continual Learning: Evidence Over Score, Shipped Disabled (v0.5.0)
+
+Recall made skills *retrievable*; it did not make the system *learn*. Before v0.5 nothing wrote `skill_usage`, `skills.score` was copied verbatim from `patterns.score` and never revised, and every lifecycle decision rested on age plus that frozen score. Schema v6 closes the loop — recall → impression → outcome attribution → evidence → promote/protect → recall — under one switch (`learning.enabled`, default `false`). Five decisions define it:
+
+**Evidence, not a score threshold.** Promotion requires ≥ 2 *distinct* sessions of successful application **and** a Wilson score lower bound ≥ 0.6. Wilson was chosen over Laplace smoothing precisely because Laplace at n=1 yields 0.67 and would promote on a single lucky observation; the Wilson bound instead pays an explicit penalty for small n. Evidence is kept out of `skills.score`: no blended "effective score" is computed, because `updater`'s eviction paths order by `score` in SQL and forking that ordering would change decisions the switch is supposed to leave untouched. Evidence is consumed only as an explicit gate (promotion) and an explicit protection (retirement).
+
+**Attribution over impressions.** "The skill was shown" is not a signal. An impression counts as an application only when the skill's `patterns.tool_sequence` recurs in the same session as a bounded-gap subsequence (gap ≤ 2) containing at least one non-`BASIC_TOOLS` tool, inside a 60-minute window; a plain whole-session subsequence check would match `Read|Edit` almost always. Success comes from `tool_uses.success` over the matched span. `user_thanks` is deliberately not a success outcome, and `episodes.success_signal` is consulted only when present, since `episodes` is written by `m2s abstract` rather than a default run. Skills with no attachable tool sequence (notably error-recovery patterns) resolve to `unattributable` and are **exempt from evidence-based retirement**, so the loop cannot preferentially kill the skills the project values most.
+
+**Explore must be disclosed, not disguised.** Only active skills are recalled, so a staged skill could never accumulate evidence — a chicken-and-egg that would make the gate unsatisfiable. `learning.trial_slots` staged candidates therefore ride in the **last** slots of each recall, never displacing an earned result, and are rendered with an explicit `_(unverified trial candidate)_` marker. No new lifecycle state was introduced: trials remain `staged` and are audited through `recall_impressions.state_at_recall`, keeping the blast radius off every `state IN (...)` query in the codebase.
+
+**A holdout arm, or the measurement is circular.** With probability `learning.holdout_rate` the impressions are logged with `rendered=0` and nothing is injected. Without a control arm, attribution measures only suggestibility — we injected the skill, then observed its tools — rather than usefulness. The holdout is what makes gate G10 (treatment vs holdout application rate over ≥ 30 sessions) a falsifiable claim rather than a self-confirming one.
+
+**Ships disabled, and idempotent by construction.** With the switch off there are no spool writes, no trials, no evidence gate, and byte-identical lifecycle decisions (an explicit anti-fork test asserts `_auto_retire` and `_enforce_max_skills` select the same skills as v0.4). Counters are **recomputed** as aggregates over `recall_impressions` rather than incremented, so `m2s learn` can be replayed without drift; success is normalized by impressions (opportunity) rather than applications, so a self-sealing top-k cannot inflate itself. Impressions are spooled to a JSONL file rather than written inline, keeping the prompt path read-only and free of DDL and lock contention with a concurrent `m2s extract`; only a SHA-256 fingerprint of the sorted query terms is stored, never prompt text. `learning.enabled` cannot default to true until G10 is measured.
+
+**Deliberately not built:** no bandit/Thompson sampling over the skill set (a fixed tail slot is enough to collect the evidence, and the exploration policy is not what is being tested), no learned ranker, no evidence-driven retirement reason, and no reordering of eviction — retirement moves files irreversibly, so evidence may only spare a skill, never condemn one.
 
 ---
 

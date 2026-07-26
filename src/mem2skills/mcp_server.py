@@ -44,6 +44,9 @@ from mem2skills.mcp_tools import (
     m2s_obsidian_sync as _obsidian_sync,
 )
 from mem2skills.mcp_tools import (
+    m2s_recall as _recall,
+)
+from mem2skills.mcp_tools import (
     m2s_run_pipeline as _run_pipeline,
 )
 from mem2skills.mcp_tools import (
@@ -72,6 +75,17 @@ def m2s_search_sessions(query: str, project: str = "", limit: int = 20) -> str:
         limit: Maximum results (default 20)
     """
     return _search_sessions(query, project=project, limit=limit)
+
+
+@mcp.tool()
+def m2s_recall(query: str, k: int = 5) -> str:
+    """Retrieve installed skills relevant to a task description.
+
+    Args:
+        query: Free-text description of the task
+        k: Maximum skills to return (default 5)
+    """
+    return _recall(query, k=k)
 
 
 @mcp.tool()

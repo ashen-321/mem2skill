@@ -11,7 +11,7 @@ import sqlite3
 from pathlib import Path
 
 # Schema version for migrations
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 
 
 def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
@@ -287,6 +287,164 @@ def _migrate_v3_to_v4(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v4_to_v5(conn: sqlite3.Connection) -> None:
+    """Migrate schema from v4 to v5 (skill recall).
+
+    Adds the skills_fts external-content FTS5 index (plus sync triggers) used by
+    recall, and the bitemporal validity columns skills.valid_from / valid_to.
+
+    Additive only and safe to call repeatedly: the FTS index is rebuilt from
+    scratch and the ALTERs are guarded by a column-existence check.
+    """
+    # FTS for skills — external content, no data duplication
+    fts_existed = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'skills_fts'"
+    ).fetchone() is not None
+    conn.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS skills_fts USING fts5(
+            skill_id UNINDEXED,
+            skill_name,
+            display_name,
+            description,
+            template_content,
+            content='skills',
+            content_rowid='rowid'
+        )
+    """)
+
+    # skills_fts triggers. Deletes use the FTS5 'delete' command rather than a
+    # plain DELETE: with content='skills' the row is already gone by the time an
+    # AFTER DELETE trigger runs, so FTS5 cannot recover the old terms and later
+    # MATCH queries fail with "missing row from content table".
+    for trigger_sql in [
+        """CREATE TRIGGER IF NOT EXISTS skills_fts_insert AFTER INSERT ON skills BEGIN
+            INSERT INTO skills_fts(rowid, skill_id, skill_name, display_name, description, template_content)
+            VALUES (new.rowid, new.skill_id, new.skill_name, new.display_name, new.description, new.template_content);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS skills_fts_delete AFTER DELETE ON skills BEGIN
+            INSERT INTO skills_fts(skills_fts, rowid, skill_id, skill_name, display_name, description, template_content)
+            VALUES ('delete', old.rowid, old.skill_id, old.skill_name, old.display_name, old.description, old.template_content);
+        END""",
+        """CREATE TRIGGER IF NOT EXISTS skills_fts_update AFTER UPDATE ON skills BEGIN
+            INSERT INTO skills_fts(skills_fts, rowid, skill_id, skill_name, display_name, description, template_content)
+            VALUES ('delete', old.rowid, old.skill_id, old.skill_name, old.display_name, old.description, old.template_content);
+            INSERT INTO skills_fts(rowid, skill_id, skill_name, display_name, description, template_content)
+            VALUES (new.rowid, new.skill_id, new.skill_name, new.display_name, new.description, new.template_content);
+        END""",
+    ]:
+        conn.execute(trigger_sql)
+
+    # Bitemporal validity columns (set at promotion / retirement)
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(skills)").fetchall()}
+    for column in ("valid_from", "valid_to"):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE skills ADD COLUMN {column} TEXT")
+
+    # Backfill: triggers only fire on future writes, so index the rows a v4
+    # database already had. Only on first creation — this function is also
+    # called unconditionally from init_database(), and rebuilding the index on
+    # every open would make each run pay for it. 'delete-all' rather than
+    # DELETE FROM skills_fts, which errors when the index is empty but the
+    # content table is not — exactly the state of a v4 database being upgraded.
+    if not fts_existed:
+        conn.execute("INSERT INTO skills_fts(skills_fts) VALUES('delete-all')")
+        conn.execute("""
+            INSERT INTO skills_fts(rowid, skill_id, skill_name, display_name, description, template_content)
+            SELECT rowid, skill_id, skill_name, display_name, description, template_content FROM skills
+        """)
+
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)",
+        (5, "Skill recall: skills_fts index, skills.valid_from/valid_to"),
+    )
+    conn.commit()
+
+
+def _migrate_v5_to_v6(conn: sqlite3.Connection) -> None:
+    """Migrate schema from v5 to v6 (continual learning feedback loop).
+
+    Adds the recall_impressions log — what recall surfaced, and whether the
+    skill was subsequently applied and with what outcome — plus the per-skill
+    aggregates those impressions are folded into by `m2s learn`.
+
+    Additive only and safe to call repeatedly: this function is also called
+    unconditionally from init_database().
+    """
+    # Impression log. Deliberately NO foreign key to sessions: an impression is
+    # written at prompt time, whereas the session row only appears later, when
+    # the Stop hook runs `m2s extract`. session_key is the transcript filename
+    # stem, which is exactly how sessions.session_id is derived.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS recall_impressions (
+            impression_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            skill_id TEXT NOT NULL,
+            session_key TEXT,
+            project_name TEXT,
+            query_hash TEXT,
+            term_count INTEGER,
+            rank INTEGER,
+            state_at_recall TEXT,
+            rendered INTEGER NOT NULL DEFAULT 1,
+            recalled_at TEXT NOT NULL,
+            attributed_at TEXT,
+            applied INTEGER,
+            outcome TEXT,
+            UNIQUE (skill_id, session_key, recalled_at)
+        )
+    """)
+    for index_sql in (
+        "CREATE INDEX IF NOT EXISTS idx_impressions_pending ON recall_impressions(attributed_at)",
+        "CREATE INDEX IF NOT EXISTS idx_impressions_session ON recall_impressions(session_key)",
+        "CREATE INDEX IF NOT EXISTS idx_impressions_skill ON recall_impressions(skill_id)",
+    ):
+        conn.execute(index_sql)
+
+    # Evidence aggregates. Recomputed from recall_impressions rather than
+    # incremented, so attribution can be replayed. skills.score is left alone:
+    # it stays the synthesis prior.
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(skills)").fetchall()}
+    for column, declaration in (
+        ("use_count", "INTEGER DEFAULT 0"),
+        ("last_used", "TEXT"),
+        ("success_count", "INTEGER DEFAULT 0"),
+        ("fail_count", "INTEGER DEFAULT 0"),
+    ):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE skills ADD COLUMN {column} {declaration}")
+
+    # skill_usage predates any writer and carries no uniqueness guard. Attribution
+    # is replayable, so add one — as an index, since the table cannot be altered.
+    # Guarded because this migration also runs against partially built databases.
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='skill_usage'"
+    ).fetchone():
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_skill_usage_unique "
+            "ON skill_usage(skill_id, session_id, used_at)"
+        )
+
+    # Narrow the FTS sync trigger. As created in v5 it fires on ANY update to
+    # skills, so every evidence-counter write would delete and reinsert five
+    # columns of FTS5 content for that row. CREATE TRIGGER IF NOT EXISTS does
+    # not replace an existing trigger, hence the explicit drop.
+    conn.execute("DROP TRIGGER IF EXISTS skills_fts_update")
+    conn.execute("""
+        CREATE TRIGGER skills_fts_update
+        AFTER UPDATE OF skill_name, display_name, description, template_content ON skills BEGIN
+            INSERT INTO skills_fts(skills_fts, rowid, skill_id, skill_name, display_name, description, template_content)
+            VALUES ('delete', old.rowid, old.skill_id, old.skill_name, old.display_name, old.description, old.template_content);
+            INSERT INTO skills_fts(rowid, skill_id, skill_name, display_name, description, template_content)
+            VALUES (new.rowid, new.skill_id, new.skill_name, new.display_name, new.description, new.template_content);
+        END
+    """)
+
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)",
+        (6, "Continual learning: recall_impressions log, skills evidence aggregates"),
+    )
+    conn.commit()
+
+
 def init_database(db_path: Path) -> sqlite3.Connection:
     """Initialize database with schema and configuration.
 
@@ -338,6 +496,10 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             _migrate_v2_to_v3(conn)
         if cv < 4:
             _migrate_v3_to_v4(conn)
+        if cv < 5:
+            _migrate_v4_to_v5(conn)
+        if cv < 6:
+            _migrate_v5_to_v6(conn)
 
     # File tracking for incremental processing
     conn.execute("""
@@ -573,6 +735,12 @@ def _create_schema(conn: sqlite3.Connection) -> None:
     # v0.2 (schema v4) tables — idempotent, safe on fresh installs.
     _migrate_v3_to_v4(conn)
 
+    # Recall (schema v5): skills_fts + validity columns — idempotent.
+    _migrate_v4_to_v5(conn)
+
+    # Continual learning (schema v6): impression log + evidence aggregates — idempotent.
+    _migrate_v5_to_v6(conn)
+
     conn.commit()
 
 
@@ -783,7 +951,10 @@ def _create_fts_tables(conn: sqlite3.Connection) -> None:
         END
     """)
 
-    # Rebuild FTS indexes to pick up any pre-existing data (e.g. after migration)
+    # Rebuild FTS indexes to pick up any pre-existing data (e.g. after migration).
+    # skills_fts is deliberately absent: _migrate_v4_to_v5 backfills it once on
+    # creation and triggers keep it in sync, so rebuilding it here would redo
+    # that work on every init_database().
     for fts_table in ("messages_fts", "tool_uses_fts", "patterns_fts", "memory_entries_fts"):
         conn.execute(f"INSERT INTO {fts_table}({fts_table}) VALUES('rebuild')")
 

@@ -14,7 +14,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from mem2skills.config import Config, load_config
-from mem2skills.db.queries import get_sessions_summary, get_top_tools, search_tool_uses
+from mem2skills.db.queries import (
+    get_sessions_summary,
+    get_top_tools,
+    recall_skills,
+    search_tool_uses,
+)
 from mem2skills.db.schema import get_database_stats
 
 if TYPE_CHECKING:
@@ -73,9 +78,26 @@ def m2s_search_sessions(
         conn.close()
 
 
+def m2s_recall(query: str, k: int = 5, db_path: Path | None = None) -> str:
+    """Rank installed (active) skills against a free-text task description."""
+    if db_path is None:
+        db_path = get_db_path()
+    if not db_path.exists():
+        return json.dumps({"error": "Database not initialized. Run 'm2s init' first."})
+
+    conn = open_readonly(db_path)
+    try:
+        results = recall_skills(conn, query, k=min(k, 50), state="active")
+        return json.dumps({"count": len(results), "results": results}, default=str)
+    except sqlite3.OperationalError as e:
+        return json.dumps({"error": f"Recall query error: {e}"})
+    finally:
+        conn.close()
+
+
 def m2s_run_pipeline(phases: str = "extract") -> str:
     """Run pipeline phases via subprocess."""
-    allowed = {"extract", "analyze", "synthesize", "update", "run"}
+    allowed = {"extract", "analyze", "synthesize", "update", "learn", "run"}
     requested = [p.strip() for p in phases.split(",")]
     invalid = [p for p in requested if p not in allowed]
     if invalid:

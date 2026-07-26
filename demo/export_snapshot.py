@@ -88,6 +88,13 @@ def build() -> dict:
         "skills": skills,
         "lifecycle": src.lifecycle(),
         "obsidian": src.obsidian_graph(),
+        # Recall-relevant facts about the source DB at export time (fts presence,
+        # active-skill count). The snapshot backend rebuilds its own in-memory
+        # FTS index from `skills`, so no FTS rows are exported.
+        "recall": src.recall_info(),
+        # Continual-learning tallies at export time. The machine-local bits
+        # (config switch, spool size) are re-read live by the snapshot backend.
+        "learning": src.learning(),
         "skill_details": skill_details,
         "episode_details": episode_details,
     }

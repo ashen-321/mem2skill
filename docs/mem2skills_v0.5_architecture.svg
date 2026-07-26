@@ -1,0 +1,572 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 974 1298" font-family="'Inter', 'Segoe UI', 'DejaVu Sans', system-ui, -apple-system, sans-serif">
+  <defs>
+    <!-- Arrow markers — fixed pixel size (userSpaceOnUse) so heads never scale with stroke width -->
+    <marker id="arrow" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 3 L 0 6 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-opt" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 3 L 0 6 z" fill="#8b5cf6"/>
+    </marker>
+    <marker id="arrow-feedback" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 3 L 0 6 z" fill="#dc2626"/>
+    </marker>
+    <marker id="arrow-discard" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 3 L 0 6 z" fill="#b91c1c"/>
+    </marker>
+    <marker id="arrow-graph" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 3 L 0 6 z" fill="#4f46e5"/>
+    </marker>
+    <marker id="arrow-planned" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 3 L 0 6 z" fill="#0891b2"/>
+    </marker>
+    <marker id="arrow-learn" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M 0 0 L 8 3 L 0 6 z" fill="#0d9488"/>
+    </marker>
+
+    <!-- Drop shadow -->
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08"/>
+    </filter>
+
+    <!-- Gradients (palette consistent with v0.2 / v0.4 diagrams) -->
+    <linearGradient id="grad-input" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#dbeafe"/><stop offset="100%" stop-color="#bfdbfe"/>
+    </linearGradient>
+    <linearGradient id="grad-mine" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe"/><stop offset="100%" stop-color="#bae6fd"/>
+    </linearGradient>
+    <linearGradient id="grad-privacy" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fce7f3"/><stop offset="100%" stop-color="#fbcfe8"/>
+    </linearGradient>
+    <linearGradient id="grad-db" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fef3c7"/><stop offset="100%" stop-color="#fde68a"/>
+    </linearGradient>
+    <linearGradient id="grad-gate" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fef2f2"/><stop offset="100%" stop-color="#fee2e2"/>
+    </linearGradient>
+    <linearGradient id="grad-abstract" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ede9fe"/><stop offset="100%" stop-color="#ddd6fe"/>
+    </linearGradient>
+    <linearGradient id="grad-rlvr" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#d1fae5"/><stop offset="100%" stop-color="#a7f3d0"/>
+    </linearGradient>
+    <linearGradient id="grad-game" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffe4e6"/><stop offset="100%" stop-color="#fecdd3"/>
+    </linearGradient>
+    <linearGradient id="grad-curate" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffedd5"/><stop offset="100%" stop-color="#fed7aa"/>
+    </linearGradient>
+    <linearGradient id="grad-out" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#dcfce7"/><stop offset="100%" stop-color="#bbf7d0"/>
+    </linearGradient>
+    <!-- NEW: Obsidian graph export (shipped) -->
+    <linearGradient id="grad-obsidian" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e0e7ff"/><stop offset="100%" stop-color="#c7d2fe"/>
+    </linearGradient>
+    <!-- NEW: recall / memory-cache path (planned) -->
+    <linearGradient id="grad-recall" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ecfeff"/><stop offset="100%" stop-color="#cffafe"/>
+    </linearGradient>
+    <!-- NEW: evidence / continual-learning loop -->
+    <linearGradient id="grad-learn" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f0fdfa"/><stop offset="100%" stop-color="#ccfbf1"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="974" height="1120" rx="12" fill="#f8fafc"/>
+
+  <!-- Title bar -->
+  <rect x="0" y="0" width="974" height="44" rx="12" fill="#1e293b"/>
+  <rect x="0" y="20" width="974" height="24" fill="#1e293b"/>
+  <text x="487" y="21" text-anchor="middle" font-size="13.5" font-weight="600" fill="#f1f5f9" letter-spacing="0.3">mem2skills Architecture — Value-Gated Induction (write path) · Query-Time Recall &amp; Evidence Loop (read path)</text>
+  <text x="487" y="36" text-anchor="middle" font-size="9.5" fill="#94a3b8" letter-spacing="0.3">stages 1–6 shipped and default-on  ·  stage 7 recall and stage 8 evidence loop shipped at schema v6, default-OFF until falsifiers G9 / G10 are decided</text>
+
+  <!-- ============== PHASE RAILS ============== -->
+  <rect x="30" y="80"  width="6" height="56"  rx="3" fill="#0284c7" opacity="0.75"/>
+  <text x="22" y="108" text-anchor="middle" font-size="10" font-weight="700" fill="#0284c7" transform="rotate(-90,22,108)" letter-spacing="1">1 · MINE</text>
+
+  <rect x="30" y="172" width="6" height="56"  rx="3" fill="#b91c1c" opacity="0.8"/>
+  <text x="22" y="200" text-anchor="middle" font-size="8"  font-weight="700" fill="#b91c1c" transform="rotate(-90,22,200)" letter-spacing="0.5">VALUE GATE</text>
+
+  <rect x="30" y="246" width="6" height="64"  rx="3" fill="#7c3aed" opacity="0.75"/>
+  <text x="22" y="278" text-anchor="middle" font-size="9"  font-weight="700" fill="#7c3aed" transform="rotate(-90,22,278)" letter-spacing="0.5">2 · ABSTRACT</text>
+
+  <rect x="30" y="328" width="6" height="64"  rx="3" fill="#059669" opacity="0.75"/>
+  <text x="22" y="360" text-anchor="middle" font-size="9"  font-weight="700" fill="#059669" transform="rotate(-90,22,360)" letter-spacing="1">3 · RLVR</text>
+
+  <rect x="30" y="410" width="6" height="64"  rx="3" fill="#db2777" opacity="0.75"/>
+  <text x="22" y="442" text-anchor="middle" font-size="9"  font-weight="700" fill="#db2777" transform="rotate(-90,22,442)" letter-spacing="1">4 · GAME</text>
+
+  <rect x="30" y="492" width="6" height="64"  rx="3" fill="#d97706" opacity="0.75"/>
+  <text x="22" y="524" text-anchor="middle" font-size="9"  font-weight="700" fill="#d97706" transform="rotate(-90,22,524)" letter-spacing="1">5 · CURATE</text>
+
+  <rect x="30" y="580" width="6" height="60"  rx="3" fill="#16a34a" opacity="0.75"/>
+  <text x="22" y="610" text-anchor="middle" font-size="9"  font-weight="700" fill="#16a34a" transform="rotate(-90,22,610)" letter-spacing="1">COMPILE</text>
+
+  <rect x="30" y="748" width="6" height="64"  rx="3" fill="#4f46e5" opacity="0.75"/>
+  <text x="22" y="780" text-anchor="middle" font-size="9"  font-weight="700" fill="#4f46e5" transform="rotate(-90,22,780)" letter-spacing="0.5">6 · GRAPH</text>
+
+  <rect x="30" y="852" width="6" height="116" rx="3" fill="#0891b2" opacity="0.75"/>
+  <text x="22" y="910" text-anchor="middle" font-size="9"  font-weight="700" fill="#0e7490" transform="rotate(-90,22,910)" letter-spacing="0.5">7 · RECALL</text>
+
+  <rect x="30" y="996" width="6" height="116" rx="3" fill="#0d9488" opacity="0.75"/>
+  <text x="22" y="1054" text-anchor="middle" font-size="9"  font-weight="700" fill="#0f766e" transform="rotate(-90,22,1054)" letter-spacing="0.5">8 · LEARN</text>
+
+  <!-- ============================================================ -->
+  <!--                    ROW 1 — MINE  (y 80–136)                  -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="80" rx="10" width="140" height="56" fill="url(#grad-input)" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="130" y="103" text-anchor="middle" font-size="13" font-weight="600" fill="#1e40af">Session Logs</text>
+  <text x="130" y="121" text-anchor="middle" font-size="11" fill="#3b82f6">JSONL · MEMORY.md</text>
+
+  <rect x="225" y="80" rx="10" width="135" height="56" fill="url(#grad-mine)" stroke="#0284c7" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="292" y="103" text-anchor="middle" font-size="13" font-weight="600" fill="#0c4a6e">Extract</text>
+  <text x="292" y="121" text-anchor="middle" font-size="11" fill="#0369a1">2-pass parser</text>
+
+  <rect x="385" y="80" rx="10" width="155" height="56" fill="url(#grad-privacy)" stroke="#db2777" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="462" y="103" text-anchor="middle" font-size="12" font-weight="600" fill="#9d174d">Redact · A-MemGuard</text>
+  <text x="462" y="121" text-anchor="middle" font-size="10.5" fill="#be185d">every persistence boundary</text>
+
+  <rect x="565" y="80" rx="10" width="155" height="56" fill="url(#grad-mine)" stroke="#0284c7" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="642" y="103" text-anchor="middle" font-size="13" font-weight="600" fill="#0c4a6e">Episode Segmenter</text>
+  <text x="642" y="121" text-anchor="middle" font-size="11" fill="#0369a1">goal-bounded windows</text>
+
+  <!-- SQLite cylinder — v4 today, v5 under the planned recall path -->
+  <g filter="url(#shadow)">
+    <ellipse cx="830" cy="129" rx="65" ry="13" fill="url(#grad-db)" stroke="#d97706" stroke-width="1.5"/>
+    <rect x="765" y="85" width="130" height="44" fill="url(#grad-db)" stroke="none"/>
+    <line x1="765" y1="85" x2="765" y2="129" stroke="#d97706" stroke-width="1.5"/>
+    <line x1="895" y1="85" x2="895" y2="129" stroke="#d97706" stroke-width="1.5"/>
+    <ellipse cx="830" cy="85" rx="65" ry="13" fill="#fde68a" stroke="#d97706" stroke-width="1.5"/>
+    <text x="830" y="107" text-anchor="middle" font-size="13" font-weight="600" fill="#92400e">SQLite v6</text>
+    <text x="830" y="123" text-anchor="middle" font-size="10" fill="#b45309">WAL · FTS5 · 19 tables</text>
+  </g>
+  <text x="830" y="158" text-anchor="middle" font-size="9" fill="#78716c">redacted episodes · skill_ir · verification · drift_kpis</text>
+  <text x="830" y="169" text-anchor="middle" font-size="8.5" fill="#0e7490" font-style="italic">v5: + skills_fts · valid_from / valid_to</text>
+  <text x="830" y="180" text-anchor="middle" font-size="8.5" fill="#0f766e" font-style="italic">v6: + recall_impressions · evidence aggregates</text>
+
+  <!-- ============================================================ -->
+  <!--                SKILL-VALUE GATE BAND  (y 172–228)            -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="172" rx="10" width="610" height="56" fill="url(#grad-gate)" stroke="#b91c1c" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="345" y="192" text-anchor="middle" font-size="13" font-weight="600" fill="#7f1d1d">Skill-Value Gate (skill_value.py) — one gate, every minting path</text>
+  <g font-size="9.5" fill="#991b1b">
+    <rect x="76"  y="200" width="138" height="18" rx="4" fill="#fee2e2" stroke="#fecaca" stroke-width="0.5"/>
+    <text x="145" y="213" text-anchor="middle">command_signal ≥ 0.5</text>
+    <rect x="222" y="200" width="142" height="18" rx="4" fill="#fee2e2" stroke="#fecaca" stroke-width="0.5"/>
+    <text x="293" y="213" text-anchor="middle">BASIC_TOOLS n-gram filter</text>
+    <rect x="372" y="200" width="140" height="18" rx="4" fill="#fee2e2" stroke="#fecaca" stroke-width="0.5"/>
+    <text x="442" y="213" text-anchor="middle">trivial failure ≠ recovery</text>
+    <rect x="520" y="200" width="134" height="18" rx="4" fill="#fee2e2" stroke="#fecaca" stroke-width="0.5"/>
+    <text x="587" y="213" text-anchor="middle">cluster value ≥ 0.55</text>
+  </g>
+  <rect x="700" y="172" rx="10" width="235" height="56" fill="#fff" stroke="#ef4444" stroke-width="1.3" stroke-dasharray="5,3" filter="url(#shadow)"/>
+  <text x="817" y="192" text-anchor="middle" font-size="12" font-weight="600" fill="#b91c1c">×  never become skills</text>
+  <text x="817" y="207" text-anchor="middle" font-size="9.5" fill="#dc2626">ls · cd · cat · git status · curl · bare tools</text>
+  <text x="817" y="220" text-anchor="middle" font-size="9.5" fill="#dc2626">same-project co-edits · all-basic sequences</text>
+
+  <!-- ============================================================ -->
+  <!--                  ROW 2 — ABSTRACT (y 246–310)                -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="246" rx="10" width="500" height="64" fill="url(#grad-abstract)" stroke="#7c3aed" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="310" y="269" text-anchor="middle" font-size="13" font-weight="600" fill="#4c1d95">Abstract — Anti-Unify into Skill IR</text>
+  <g font-size="10" fill="#5b21b6">
+    <rect x="76"  y="279" width="150" height="20" rx="4" fill="#ddd6fe" stroke="#c4b5fd" stroke-width="0.5"/>
+    <text x="151" y="293" text-anchor="middle">LCS skeleton</text>
+    <rect x="234" y="279" width="166" height="20" rx="4" fill="#ddd6fe" stroke="#c4b5fd" stroke-width="0.5"/>
+    <text x="317" y="293" text-anchor="middle">program induction (Bash)</text>
+    <rect x="408" y="279" width="138" height="20" rx="4" fill="#ddd6fe" stroke="#c4b5fd" stroke-width="0.5"/>
+    <text x="477" y="293" text-anchor="middle">pre/post conditions</text>
+  </g>
+
+  <rect x="585" y="246" rx="8" width="335" height="64" fill="#faf5ff" stroke="#c4b5fd" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
+  <text x="752" y="268" text-anchor="middle" font-size="12" font-weight="600" fill="#5b21b6">Skill IR v1 (canonical YAML)</text>
+  <text x="752" y="285" text-anchor="middle" font-size="10" fill="#7c3aed">name · description · procedure · provenance</text>
+  <text x="752" y="300" text-anchor="middle" font-size="10" fill="#7c3aed">parameters · pre/post · skill_value · sha256</text>
+
+  <!-- ============================================================ -->
+  <!--               ROW 3 — VERIFY · RLVR (y 328–392)              -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="328" rx="10" width="500" height="64" fill="url(#grad-rlvr)" stroke="#059669" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="298" y="351" text-anchor="middle" font-size="13" font-weight="600" fill="#064e3b">Verify · RLVR  —  real sandbox rollouts</text>
+  <text x="310" y="367" text-anchor="middle" font-size="10" fill="#065f46" font-style="italic">ephemeral tempdir · hard timeout · no network · destructive refused · reward = exit codes</text>
+  <g font-size="10" fill="#065f46">
+    <rect x="100" y="374" width="170" height="14" rx="4" fill="#a7f3d0" stroke="#6ee7b7" stroke-width="0.5"/>
+    <text x="185" y="384" text-anchor="middle">rlvr_pass_rate ≥ 0.70</text>
+    <rect x="290" y="374" width="170" height="14" rx="4" fill="#a7f3d0" stroke="#6ee7b7" stroke-width="0.5"/>
+    <text x="375" y="384" text-anchor="middle">generalization_gap ≤ 0.15</text>
+  </g>
+  <rect x="585" y="328" rx="8" width="335" height="64" fill="#f0fdf4" stroke="#86efac" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
+  <text x="752" y="350" text-anchor="middle" font-size="12" font-weight="600" fill="#166534">status: rlvr_passed</text>
+  <text x="752" y="367" text-anchor="middle" font-size="10" fill="#15803d">rlvr_method: sandbox | heuristic — tracked honestly</text>
+  <text x="752" y="382" text-anchor="middle" font-size="10" fill="#15803d">advances to Stage 4 if game enabled · else Stage 5</text>
+
+  <!-- ============================================================ -->
+  <!--               ROW 3b — VERIFY · GAME (y 410–474)             -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="410" rx="10" width="500" height="64" fill="url(#grad-game)" stroke="#db2777" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="278" y="433" text-anchor="middle" font-size="13" font-weight="600" fill="#9d174d">Verify · Game  —  Proposer / Defender</text>
+  <text x="310" y="449" text-anchor="middle" font-size="10" fill="#be185d" font-style="italic">opt-in · only stage with API egress · mock judge panel (placeholder)</text>
+  <g font-size="10" fill="#9d174d">
+    <rect x="100" y="456" width="170" height="14" rx="4" fill="#fbcfe8" stroke="#f9a8d4" stroke-width="0.5"/>
+    <text x="185" y="466" text-anchor="middle">SGS guard · ≤ 60 calls/skill</text>
+    <rect x="290" y="456" width="170" height="14" rx="4" fill="#fbcfe8" stroke="#f9a8d4" stroke-width="0.5"/>
+    <text x="375" y="466" text-anchor="middle">3-judge diverse panel</text>
+  </g>
+  <rect x="486" y="417" rx="4" width="60" height="14" fill="#7e22ce" opacity="0.92"/>
+  <text x="516" y="427" text-anchor="middle" font-size="9" font-weight="700" fill="white" letter-spacing="0.5">OPT-IN</text>
+
+  <rect x="585" y="410" rx="8" width="335" height="64" fill="#fff1f2" stroke="#fda4af" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
+  <text x="752" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#9f1239">prover_verifier_score → admit · refine · reject</text>
+  <text x="752" y="450" text-anchor="middle" font-size="10" fill="#be123c">≥ 0.80 admit · 0.60–0.80 refine · &lt; 0.60 reject</text>
+  <text x="752" y="464" text-anchor="middle" font-size="10" fill="#be123c">refined IRs re-enter Stage 2 with failing tasks</text>
+
+  <!-- ============================================================ -->
+  <!--                  ROW 4 — CURATE  (y 492–556)                 -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="492" rx="10" width="500" height="64" fill="url(#grad-curate)" stroke="#d97706" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="310" y="515" text-anchor="middle" font-size="13" font-weight="600" fill="#78350f">Curate Active Set</text>
+  <g font-size="10" fill="#92400e">
+    <rect x="76"  y="523" width="150" height="20" rx="4" fill="#fed7aa" stroke="#fdba74" stroke-width="0.5"/>
+    <text x="151" y="537" text-anchor="middle">MMR (λ = 0.65)</text>
+    <rect x="234" y="523" width="150" height="20" rx="4" fill="#fed7aa" stroke="#fdba74" stroke-width="0.5"/>
+    <text x="309" y="537" text-anchor="middle">cluster-dedupe</text>
+    <rect x="392" y="523" width="154" height="20" rx="4" fill="#fee2e2" stroke="#fca5a5" stroke-width="0.7"/>
+    <text x="469" y="537" text-anchor="middle" fill="#991b1b">retire low-value (gate)</text>
+  </g>
+
+  <rect x="585" y="492" rx="8" width="335" height="64" fill="#fffbeb" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
+  <text x="752" y="514" text-anchor="middle" font-size="12" font-weight="600" fill="#92400e">status: admitted</text>
+  <text x="752" y="532" text-anchor="middle" font-size="10" fill="#b45309">≤ 20 active skills</text>
+  <text x="752" y="546" text-anchor="middle" font-size="10" fill="#b45309">Σ desc(k) ≤ 16,000 chars (Claude Code budget)</text>
+
+  <!-- ============================================================ -->
+  <!--                ROW 5 — COMPILE  (y 580–640)                  -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="580" rx="10" width="160" height="60" fill="url(#grad-out)" stroke="#16a34a" stroke-width="1.8" filter="url(#shadow)"/>
+  <text x="140" y="603" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">m2s compile</text>
+  <text x="140" y="621" text-anchor="middle" font-size="10" fill="#166534">--framework</text>
+  <text x="140" y="634" text-anchor="middle" font-size="9"  fill="#16a34a" font-style="italic">{cc | mcp | lg | crew | letta | all}</text>
+
+  <g filter="url(#shadow)">
+    <rect x="245" y="580" rx="10" width="130" height="60" fill="url(#grad-out)" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="310" y="602" text-anchor="middle" font-size="12" font-weight="600" fill="#14532d">Claude Code</text>
+    <text x="310" y="619" text-anchor="middle" font-size="9"  fill="#166534">SKILL.md +</text>
+    <text x="310" y="632" text-anchor="middle" font-size="9"  fill="#166534">scripts/run.sh</text>
+
+    <rect x="385" y="580" rx="10" width="130" height="60" fill="url(#grad-out)" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="450" y="602" text-anchor="middle" font-size="12" font-weight="600" fill="#14532d">MCP</text>
+    <text x="450" y="619" text-anchor="middle" font-size="9"  fill="#166534">tool spec</text>
+    <text x="450" y="632" text-anchor="middle" font-size="9"  fill="#166534">JSON Schema</text>
+
+    <rect x="525" y="580" rx="10" width="130" height="60" fill="url(#grad-out)" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="590" y="602" text-anchor="middle" font-size="12" font-weight="600" fill="#14532d">LangGraph</text>
+    <text x="590" y="619" text-anchor="middle" font-size="9"  fill="#166534">build_graph()</text>
+    <text x="590" y="632" text-anchor="middle" font-size="9"  fill="#166534">compiles</text>
+
+    <rect x="665" y="580" rx="10" width="130" height="60" fill="url(#grad-out)" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="730" y="602" text-anchor="middle" font-size="12" font-weight="600" fill="#14532d">CrewAI</text>
+    <text x="730" y="619" text-anchor="middle" font-size="9"  fill="#166534">BaseTool ·</text>
+    <text x="730" y="632" text-anchor="middle" font-size="9"  fill="#166534">_run executes</text>
+
+    <rect x="805" y="580" rx="10" width="130" height="60" fill="url(#grad-out)" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="870" y="602" text-anchor="middle" font-size="12" font-weight="600" fill="#14532d">Letta</text>
+    <text x="870" y="619" text-anchor="middle" font-size="9"  fill="#166534">runnable fn +</text>
+    <text x="870" y="632" text-anchor="middle" font-size="9"  fill="#166534">memory_block</text>
+  </g>
+
+  <text x="430" y="658" text-anchor="middle" font-size="9.5" fill="#166534" font-style="italic">all artefacts runnable &amp; guarded — dry-run default · _is_destructive refused · behavioral validate()</text>
+
+  <!-- ============================================================ -->
+  <!--          LIFECYCLE &amp; DRIFT BAND (y 668–723)                  -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="668" rx="10" width="875" height="55" fill="#fef2f2" stroke="#dc2626" stroke-width="1.4" filter="url(#shadow)"/>
+  <text x="497" y="690" text-anchor="middle" font-size="13" font-weight="600" fill="#7f1d1d">Lifecycle &amp; Drift — auto-quarantine · refine · retire (audited transitions)</text>
+  <g font-size="10" fill="#991b1b">
+    <rect x="78"  y="698" width="195" height="18" rx="4" fill="#fee2e2" stroke="#fecaca" stroke-width="0.5"/>
+    <text x="175" y="711" text-anchor="middle">window ≥ 50 invocations</text>
+    <rect x="285" y="698" width="195" height="18" rx="4" fill="#fee2e2" stroke="#fecaca" stroke-width="0.5"/>
+    <text x="382" y="711" text-anchor="middle">alarm if pass-rate &lt; 0.50</text>
+    <rect x="492" y="698" width="195" height="18" rx="4" fill="#fee2e2" stroke="#fca5a5" stroke-width="0.8"/>
+    <text x="589" y="711" text-anchor="middle">triviality-gate retirement</text>
+    <rect x="699" y="698" width="218" height="18" rx="4" fill="#fee2e2" stroke="#fecaca" stroke-width="0.5"/>
+    <text x="808" y="711" text-anchor="middle">weekly --rerun-admitted</text>
+  </g>
+
+  <!-- ============================================================ -->
+  <!--                  ARROWS — STAGES 1–5                          -->
+  <!-- ============================================================ -->
+
+  <line x1="202" y1="108" x2="223" y2="108" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="362" y1="108" x2="383" y2="108" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="542" y1="108" x2="563" y2="108" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="722" y1="108" x2="763" y2="108" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <path d="M 828 143 C 780 152, 740 150, 700 150 C 520 150, 380 152, 240 168" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" fill="none" marker-end="url(#arrow)" opacity="0.7"/>
+  <text x="400" y="145" text-anchor="middle" font-size="9" fill="#64748b" font-style="italic">read episodes &amp; patterns</text>
+
+  <line x1="672" y1="200" x2="698" y2="200" stroke="#b91c1c" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arrow-discard)"/>
+
+  <line x1="310" y1="231" x2="310" y2="244" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="318" y="241" font-size="9" fill="#64748b" font-style="italic">high-value clusters only</text>
+
+  <line x1="562" y1="278" x2="583" y2="278" stroke="#475569" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="310" y1="313" x2="310" y2="326" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="562" y1="360" x2="583" y2="360" stroke="#475569" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <line x1="310" y1="395" x2="310" y2="408" stroke="#8b5cf6" stroke-width="1.6" stroke-dasharray="6,3" marker-end="url(#arrow-opt)"/>
+  <text x="318" y="405" font-size="9" fill="#7c3aed" font-style="italic">opt-in</text>
+
+  <line x1="562" y1="442" x2="583" y2="442" stroke="#475569" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+  <path d="M 585 356 L 578 356 Q 573 356 573 364 L 573 497 Q 573 505 565 505 L 562 505" stroke="#475569" stroke-width="1.3" stroke-dasharray="3,3" fill="none" marker-end="url(#arrow)" opacity="0.6"/>
+  <text x="569" y="398" text-anchor="middle" font-size="8" fill="#64748b" font-style="italic" transform="rotate(90,569,398)">no-game path</text>
+
+  <line x1="310" y1="477" x2="310" y2="490" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <line x1="562" y1="524" x2="583" y2="524" stroke="#475569" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="140" y1="559" x2="140" y2="578" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+  <line x1="222" y1="610" x2="243" y2="610" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="375" y1="610" x2="385" y2="610" stroke="#475569" stroke-width="1.1"/>
+  <line x1="515" y1="610" x2="525" y2="610" stroke="#475569" stroke-width="1.1"/>
+  <line x1="655" y1="610" x2="665" y2="610" stroke="#475569" stroke-width="1.1"/>
+  <line x1="795" y1="610" x2="805" y2="610" stroke="#475569" stroke-width="1.1"/>
+
+  <path d="M 462 138 Q 462 146 700 146 Q 828 146 830 144" stroke="#475569" stroke-width="1" stroke-dasharray="3,3" fill="none" opacity="0.4"/>
+
+  <line x1="870" y1="642" x2="870" y2="664" stroke="#475569" stroke-width="1.4" stroke-dasharray="3,3" marker-end="url(#arrow)" opacity="0.6"/>
+
+  <path d="M 935 692 Q 950 692 950 480 Q 950 278 935 278 L 923 278" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="6,3" fill="none" marker-end="url(#arrow-feedback)"/>
+  <text x="957" y="462" text-anchor="middle" font-size="9" fill="#991b1b" font-style="italic" transform="rotate(90,957,462)">refine loop → Stage 2</text>
+
+  <!-- ============================================================ -->
+  <!--   STAGE 6 — OBSIDIAN KNOWLEDGE GRAPH  (y 748–812)  · SHIPPED  -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="748" rx="10" width="160" height="64" fill="url(#grad-obsidian)" stroke="#4f46e5" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="140" y="770" text-anchor="middle" font-size="12.5" font-weight="700" fill="#312e81">m2s obsidian sync</text>
+  <text x="140" y="786" text-anchor="middle" font-size="9" fill="#4338ca">CLI · MCP · /m2s-obsidian</text>
+  <text x="140" y="799" text-anchor="middle" font-size="9" fill="#4338ca">sync · open (deep link)</text>
+
+  <rect x="230" y="748" rx="10" width="190" height="64" fill="url(#grad-obsidian)" stroke="#4f46e5" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="325" y="770" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">Obsidian Compiler</text>
+  <text x="325" y="786" text-anchor="middle" font-size="9.5" fill="#4338ca">compile(ir) → Markdown + YAML</text>
+  <text x="325" y="799" text-anchor="middle" font-size="9.5" fill="#4338ca">validate() · redact before write</text>
+
+  <rect x="440" y="748" rx="10" width="180" height="64" fill="url(#grad-obsidian)" stroke="#4f46e5" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="530" y="770" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">Vault Exporter</text>
+  <text x="530" y="786" text-anchor="middle" font-size="9.5" fill="#4338ca">sync_to_files(vault_root)</text>
+  <text x="530" y="799" text-anchor="middle" font-size="9.5" fill="#4338ca">idempotent · offline · no egress</text>
+
+  <rect x="640" y="748" rx="10" width="130" height="64" fill="url(#grad-obsidian)" stroke="#4f46e5" stroke-width="1.5" stroke-dasharray="5,3" filter="url(#shadow)"/>
+  <text x="705" y="778" text-anchor="middle" font-size="12.5" font-weight="600" fill="#312e81">REST Bridge</text>
+  <text x="705" y="793" text-anchor="middle" font-size="9.5" fill="#4338ca">sync_to_rest(client)</text>
+  <text x="705" y="805" text-anchor="middle" font-size="9" fill="#6366f1" font-style="italic">local plugin API</text>
+  <rect x="712" y="752" rx="4" width="52" height="13" fill="#7e22ce" opacity="0.92"/>
+  <text x="738" y="761.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="white" letter-spacing="0.4">OPT-IN</text>
+
+  <rect x="790" y="748" rx="8" width="145" height="64" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1" stroke-dasharray="4,3" filter="url(#shadow)"/>
+  <text x="862" y="769" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3730a3">Knowledge Graph</text>
+  <text x="862" y="785" text-anchor="middle" font-size="9" fill="#4f46e5">[[wikilinks]] · #tags · backlinks</text>
+  <text x="862" y="797" text-anchor="middle" font-size="9" fill="#4f46e5">memories · patterns · projects</text>
+  <text x="862" y="807" text-anchor="middle" font-size="9" fill="#4f46e5">skills · obsidian:// deep links</text>
+
+  <!-- Lifecycle/compiled corpus → graph export -->
+  <line x1="140" y1="726" x2="140" y2="746" stroke="#4f46e5" stroke-width="1.6" marker-end="url(#arrow-graph)"/>
+  <text x="148" y="741" font-size="9" fill="#4338ca" font-style="italic">skills · memories · patterns · projects</text>
+
+  <!-- Graph band horizontal flow -->
+  <line x1="222" y1="780" x2="228" y2="780" stroke="#4f46e5" stroke-width="1.6" marker-end="url(#arrow-graph)"/>
+  <line x1="422" y1="780" x2="438" y2="780" stroke="#4f46e5" stroke-width="1.6" marker-end="url(#arrow-graph)"/>
+  <line x1="622" y1="780" x2="638" y2="780" stroke="#4f46e5" stroke-width="1.4" stroke-dasharray="5,3" marker-end="url(#arrow-graph)"/>
+  <line x1="772" y1="780" x2="788" y2="780" stroke="#4f46e5" stroke-width="1.4" stroke-dasharray="5,3" marker-end="url(#arrow-graph)"/>
+  <!-- file export reaches the vault directly, bypassing the opt-in REST bridge -->
+  <path d="M 624 754 Q 632 736 705 736 Q 790 736 856 746" stroke="#4f46e5" stroke-width="1.5" fill="none" marker-end="url(#arrow-graph)"/>
+  <text x="560" y="832" font-size="9" fill="#4338ca" font-style="italic">files land in the vault as Markdown — human-editable, graph-native</text>
+
+  <!-- ============================================================ -->
+  <!--   STAGE 7 — QUERY-TIME RECALL (y 852–968) · SHIPPED, OFF      -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="852" rx="10" width="875" height="116" fill="#f0f9ff" stroke="#0891b2" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="368" y="872" text-anchor="middle" font-size="13" font-weight="600" fill="#0e7490">Recall Path — query-time skill retrieval, ≤ 3 s fail-open, no LLM in the loop</text>
+  <rect x="786" y="859" rx="4" width="134" height="15" fill="#0e7490" opacity="0.92"/>
+  <text x="853" y="870" text-anchor="middle" font-size="9" font-weight="700" fill="white" letter-spacing="0.5">SHIPPED · DEFAULT-OFF</text>
+
+  <rect x="76" y="880" rx="9" width="140" height="52" fill="url(#grad-recall)" stroke="#0891b2" stroke-width="1.4"/>
+  <text x="146" y="899" text-anchor="middle" font-size="11.5" font-weight="600" fill="#155e75">Query  q</text>
+  <text x="146" y="913" text-anchor="middle" font-size="9" fill="#0e7490">UserPromptSubmit hook</text>
+  <text x="146" y="924" text-anchor="middle" font-size="9" fill="#0e7490">m2s recall · MCP m2s_recall</text>
+
+  <rect x="230" y="880" rx="9" width="150" height="52" fill="url(#grad-recall)" stroke="#0891b2" stroke-width="1.4"/>
+  <text x="305" y="899" text-anchor="middle" font-size="11.5" font-weight="600" fill="#155e75">skills_fts  (FTS5)</text>
+  <text x="305" y="913" text-anchor="middle" font-size="9" fill="#0e7490">external content · 3 triggers</text>
+  <text x="305" y="924" text-anchor="middle" font-size="9" fill="#0e7490">bitemporal valid_from / valid_to</text>
+
+  <rect x="394" y="880" rx="9" width="200" height="52" fill="url(#grad-recall)" stroke="#0891b2" stroke-width="1.4"/>
+  <text x="494" y="897" text-anchor="middle" font-size="11.5" font-weight="600" fill="#155e75">recall_skills(q, k)</text>
+  <text x="494" y="911" text-anchor="middle" font-size="9" fill="#0e7490">bm25(q,σ) + λ_r·e^(−Δσ/h)</text>
+  <text x="494" y="921" text-anchor="middle" font-size="9" fill="#0e7490">+ λ_u·log(1+uσ) + λ_v·νσ</text>
+  <text x="494" y="931" text-anchor="middle" font-size="8" fill="#0f766e" font-style="italic">shipped: λ = 0 (arm A1, pure BM25)</text>
+
+  <rect x="608" y="880" rx="9" width="150" height="52" fill="url(#grad-recall)" stroke="#0891b2" stroke-width="1.4"/>
+  <text x="683" y="899" text-anchor="middle" font-size="11.5" font-weight="600" fill="#155e75">RenderContext</text>
+  <text x="683" y="913" text-anchor="middle" font-size="9" fill="#0e7490">≤ 800 tok · budget-monotone</text>
+  <text x="683" y="924" text-anchor="middle" font-size="9" fill="#0e7490">redaction at render time</text>
+
+  <rect x="772" y="880" rx="9" width="147" height="52" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.2"/>
+  <text x="845" y="899" text-anchor="middle" font-size="11.5" font-weight="600" fill="#155e75">Injected context</text>
+  <text x="845" y="913" text-anchor="middle" font-size="9" fill="#0891b2">top-k prefix of the ranking</text>
+  <text x="845" y="924" text-anchor="middle" font-size="9" fill="#0891b2">trials labelled ‘unverified’</text>
+
+  <line x1="218" y1="906" x2="228" y2="906" stroke="#0891b2" stroke-width="1.4" marker-end="url(#arrow-planned)"/>
+  <line x1="382" y1="906" x2="392" y2="906" stroke="#0891b2" stroke-width="1.4" marker-end="url(#arrow-planned)"/>
+  <line x1="596" y1="906" x2="606" y2="906" stroke="#0891b2" stroke-width="1.4" marker-end="url(#arrow-planned)"/>
+  <line x1="760" y1="906" x2="770" y2="906" stroke="#0891b2" stroke-width="1.4" marker-end="url(#arrow-planned)"/>
+
+  <!-- Pre-registered gate ladder — measured vs withheld -->
+  <g font-size="8.5" fill="#155e75">
+    <rect x="76"  y="938" width="205" height="17" rx="4" fill="#ccfbf1" stroke="#5eead4" stroke-width="0.5"/>
+    <text x="178" y="950" text-anchor="middle">G8 · p95 = 13.2 ms @ 20k (&lt; 50) PASS</text>
+    <rect x="293" y="938" width="205" height="17" rx="4" fill="#cffafe" stroke="#a5f3fc" stroke-width="0.5"/>
+    <text x="395" y="950" text-anchor="middle">G1–G7 · nDCG@5 oracle — withheld</text>
+    <rect x="510" y="938" width="195" height="17" rx="4" fill="#cffafe" stroke="#a5f3fc" stroke-width="0.5"/>
+    <text x="607" y="950" text-anchor="middle">G9 · ≥ 30 sessions — undecided</text>
+    <rect x="717" y="938" width="202" height="17" rx="4" fill="#cffafe" stroke="#a5f3fc" stroke-width="0.5"/>
+    <text x="818" y="950" text-anchor="middle">G10 · +10 pp vs holdout — undecided</text>
+  </g>
+
+  <!-- Precondition arrow: the promotion backlog must clear first -->
+  <line x1="135" y1="826" x2="135" y2="850" stroke="#0891b2" stroke-width="1.5" marker-end="url(#arrow-planned)"/>
+  <text x="143" y="847" font-size="9" fill="#0e7490" font-style="italic">precondition: an active set to retrieve over (deployment holds 1 active, 95 staged)</text>
+
+  <!-- Evidence loop back into lifecycle scoring -->
+  <path d="M 935 904 Q 950 904 950 830 Q 950 716 937 716" stroke="#0d9488" stroke-width="1.4" stroke-dasharray="5,3" fill="none" marker-end="url(#arrow-learn)"/>
+  <text x="940" y="806" text-anchor="middle" font-size="8" fill="#0f766e" font-style="italic" transform="rotate(90,940,806)">evidence → lifecycle</text>
+
+  <text x="76" y="984" font-size="9" fill="#0e7490">Same SQLite store — no new database, no new dependency, no embeddings: one FTS5 index, three triggers, and ~400 LOC across existing modules.</text>
+
+  <!-- ============================================================ -->
+  <!--   STAGE 8 — EVIDENCE / CONTINUAL-LEARNING LOOP (y 996–1112)   -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="1016" rx="10" width="875" height="116" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="372" y="1036" text-anchor="middle" font-size="13" font-weight="600" fill="#0f766e">Evidence Loop — randomised holdout, outcome attribution, Wilson-gated promotion</text>
+  <rect x="786" y="1023" rx="4" width="134" height="15" fill="#0f766e" opacity="0.92"/>
+  <text x="853" y="1034" text-anchor="middle" font-size="9" font-weight="700" fill="white" letter-spacing="0.5">SHIPPED · DEFAULT-OFF</text>
+
+  <rect x="76" y="1044" rx="9" width="160" height="52" fill="url(#grad-learn)" stroke="#0d9488" stroke-width="1.4"/>
+  <text x="156" y="1063" text-anchor="middle" font-size="11.5" font-weight="600" fill="#134e4a">Impression spool</text>
+  <text x="156" y="1077" text-anchor="middle" font-size="9" fill="#0f766e">O_APPEND ≤ 4 KiB atomic write</text>
+  <text x="156" y="1088" text-anchor="middle" font-size="9" fill="#0f766e">sha256(terms), never the prompt</text>
+
+  <rect x="250" y="1044" rx="9" width="152" height="52" fill="url(#grad-learn)" stroke="#0d9488" stroke-width="1.4"/>
+  <text x="326" y="1063" text-anchor="middle" font-size="11.5" font-weight="600" fill="#134e4a">Holdout arm</text>
+  <text x="326" y="1077" text-anchor="middle" font-size="9" fill="#0f766e">rendered ~ Bern(1 − 0.1)</text>
+  <text x="326" y="1088" text-anchor="middle" font-size="9" fill="#0f766e">logged, not injected → control</text>
+
+  <rect x="416" y="1044" rx="9" width="180" height="52" fill="url(#grad-learn)" stroke="#0d9488" stroke-width="1.4"/>
+  <text x="506" y="1063" text-anchor="middle" font-size="11.5" font-weight="600" fill="#134e4a">Outcome attribution</text>
+  <text x="506" y="1077" text-anchor="middle" font-size="9" fill="#0f766e">bounded-gap subsequence, g ≤ 2</text>
+  <text x="506" y="1088" text-anchor="middle" font-size="9" fill="#0f766e">60-min window · 7-day TTL</text>
+
+  <rect x="610" y="1044" rx="9" width="150" height="52" fill="url(#grad-learn)" stroke="#0d9488" stroke-width="1.4"/>
+  <text x="685" y="1063" text-anchor="middle" font-size="11.5" font-weight="600" fill="#134e4a">Evidence aggregates</text>
+  <text x="685" y="1077" text-anchor="middle" font-size="9" fill="#0f766e">use · success · fail · last_used</text>
+  <text x="685" y="1088" text-anchor="middle" font-size="9" fill="#0f766e">recomputed, never incremented</text>
+
+  <rect x="774" y="1044" rx="9" width="145" height="52" fill="url(#grad-learn)" stroke="#0d9488" stroke-width="1.4"/>
+  <text x="846" y="1063" text-anchor="middle" font-size="11.5" font-weight="600" fill="#134e4a">Wilson gate</text>
+  <text x="846" y="1077" text-anchor="middle" font-size="9" fill="#0f766e">WLB(s,f) ≥ 0.5 · ≥ 2 sessions</text>
+  <text x="846" y="1088" text-anchor="middle" font-size="9" fill="#0f766e">staged → active promotion</text>
+
+  <line x1="238" y1="1070" x2="248" y2="1070" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arrow-learn)"/>
+  <line x1="404" y1="1070" x2="414" y2="1070" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arrow-learn)"/>
+  <line x1="598" y1="1070" x2="608" y2="1070" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arrow-learn)"/>
+  <line x1="762" y1="1070" x2="772" y2="1070" stroke="#0d9488" stroke-width="1.4" marker-end="url(#arrow-learn)"/>
+
+  <!-- every recall spools an impression, rendered or not -->
+  <path d="M 872 934 Q 927 938 927 972 Q 927 1000 500 1000 Q 156 1000 156 1042" stroke="#0d9488" stroke-width="1.4" stroke-dasharray="5,3" fill="none" marker-end="url(#arrow-learn)"/>
+  <text x="790" y="1010" text-anchor="middle" font-size="8.5" fill="#0f766e" font-style="italic">each recalled skill is spooled — rendered or withheld (control)</text>
+
+  <g font-size="8.5" fill="#134e4a">
+    <rect x="76"  y="1102" width="290" height="17" rx="4" fill="#ccfbf1" stroke="#5eead4" stroke-width="0.5"/>
+    <text x="221" y="1114" text-anchor="middle">evidence is protection only — it never causes a retirement</text>
+    <rect x="378" y="1102" width="270" height="17" rx="4" fill="#ccfbf1" stroke="#5eead4" stroke-width="0.5"/>
+    <text x="513" y="1114" text-anchor="middle">m2s learn is idempotent: learn ∘ learn = learn</text>
+    <rect x="660" y="1102" width="259" height="17" rx="4" fill="#ccfbf1" stroke="#5eead4" stroke-width="0.5"/>
+    <text x="789" y="1114" text-anchor="middle">deployment state: 0 impressions — loop unmeasured</text>
+  </g>
+
+  <text x="76" y="1148" font-size="9" fill="#0f766e">The value gate still owns every minting path: evidence can promote a staged skill and spare an active one, but it can neither mint a skill nor retire one.</text>
+
+  <!-- ============================================================ -->
+  <!--                          LEGEND                               -->
+  <!-- ============================================================ -->
+
+  <rect x="60" y="1156" rx="8" width="875" height="104" fill="#f1f5f9" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- Row 1: arrow / edge types -->
+  <line x1="80"  y1="1178" x2="113" y2="1178" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="122" y="1182" font-size="10" fill="#475569">Data flow</text>
+
+  <line x1="190" y1="1178" x2="223" y2="1178" stroke="#8b5cf6" stroke-width="1.6" stroke-dasharray="6,3" marker-end="url(#arrow-opt)"/>
+  <text x="232" y="1182" font-size="10" fill="#7c3aed">Opt-in stage</text>
+
+  <line x1="306" y1="1178" x2="339" y2="1178" stroke="#b91c1c" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arrow-discard)"/>
+  <text x="348" y="1182" font-size="10" fill="#b91c1c">Gate discard</text>
+
+  <line x1="424" y1="1178" x2="457" y2="1178" stroke="#dc2626" stroke-width="1.6" stroke-dasharray="6,3" marker-end="url(#arrow-feedback)"/>
+  <text x="466" y="1182" font-size="10" fill="#991b1b">Drift / refine feedback</text>
+
+  <line x1="588" y1="1178" x2="621" y2="1178" stroke="#4f46e5" stroke-width="1.6" marker-end="url(#arrow-graph)"/>
+  <text x="630" y="1182" font-size="10" fill="#4338ca">Obsidian graph export</text>
+
+  <line x1="750" y1="1178" x2="783" y2="1178" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arrow-learn)"/>
+  <text x="792" y="1182" font-size="10" fill="#0f766e" font-weight="600">Evidence → lifecycle</text>
+
+  <!-- Row 2: colour swatches -->
+  <g font-size="9.5" fill="#475569">
+    <rect x="80"  y="1200" width="12" height="12" rx="2" fill="url(#grad-input)"    stroke="#3b82f6" stroke-width="1"/>
+    <text x="97"  y="1210">Input</text>
+    <rect x="136" y="1200" width="12" height="12" rx="2" fill="url(#grad-mine)"     stroke="#0284c7" stroke-width="1"/>
+    <text x="153" y="1210">Mine</text>
+    <rect x="190" y="1200" width="12" height="12" rx="2" fill="url(#grad-privacy)"  stroke="#db2777" stroke-width="1"/>
+    <text x="207" y="1210">Privacy</text>
+    <rect x="254" y="1200" width="12" height="12" rx="2" fill="url(#grad-gate)"     stroke="#b91c1c" stroke-width="1"/>
+    <text x="271" y="1210">Gate</text>
+    <rect x="306" y="1200" width="12" height="12" rx="2" fill="url(#grad-abstract)" stroke="#7c3aed" stroke-width="1"/>
+    <text x="323" y="1210">Abstract</text>
+    <rect x="376" y="1200" width="12" height="12" rx="2" fill="url(#grad-rlvr)"     stroke="#059669" stroke-width="1"/>
+    <text x="393" y="1210">RLVR</text>
+    <rect x="432" y="1200" width="12" height="12" rx="2" fill="url(#grad-game)"     stroke="#db2777" stroke-width="1"/>
+    <text x="449" y="1210">Game</text>
+    <rect x="488" y="1200" width="12" height="12" rx="2" fill="url(#grad-curate)"   stroke="#d97706" stroke-width="1"/>
+    <text x="505" y="1210">Curate</text>
+    <rect x="550" y="1200" width="12" height="12" rx="2" fill="url(#grad-out)"      stroke="#16a34a" stroke-width="1"/>
+    <text x="567" y="1210">Artefact</text>
+    <rect x="620" y="1200" width="12" height="12" rx="2" fill="url(#grad-db)"       stroke="#d97706" stroke-width="1"/>
+    <text x="637" y="1210">Storage</text>
+    <rect x="688" y="1200" width="12" height="12" rx="2" fill="url(#grad-obsidian)" stroke="#4f46e5" stroke-width="1"/>
+    <text x="705" y="1210">Obsidian graph</text>
+    <rect x="786" y="1200" width="12" height="12" rx="2" fill="url(#grad-recall)"   stroke="#0891b2" stroke-width="1"/>
+    <text x="803" y="1210">Recall · Learn</text>
+  </g>
+
+  <text x="80" y="1222" font-size="9" fill="#64748b">Offline-deterministic by default — Stages 1, 2, 5, 7, 8 and the Obsidian file export never touch the network; Stage 3 uses a local sandbox; Stage 4 and the REST bridge are opt-in.</text>
+  <text x="80" y="1234" font-size="9" fill="#64748b">The skill-value gate runs at every minting path and retroactively retires installed low-value skills via the lifecycle.</text>
+  <text x="80" y="1246" font-size="9" fill="#0e7490">Stages 7–8 are implemented at schema v6 but ship default-OFF: latency (G8) is measured; retrieval quality and end-to-end utility (G1–G7, G9, G10) are undecided.</text>
+  <text x="80" y="1257" font-size="9" fill="#0e7490">The epoch-gated / memory-soup port of arXiv:2602.24281 was rejected on measurement, not on taste: its score collapses to a GROUP BY over this same flat index.</text>
+
+  <!-- Footer -->
+  <text x="949" y="1278" text-anchor="end" font-size="9" fill="#94a3b8" font-style="italic">extends mem2skills_v0.4_architecture.svg — v0.5 · recall and evidence loop per memcache_and_mem2skills_deploy.md</text>
+</svg>

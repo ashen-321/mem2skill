@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from mem2skills.core.skill_ir import SkillIR, signature
+from mem2skills.privacy.redactor import Redactor, create_redactor
 
 # ---- MMR ------------------------------------------------------------------
 
@@ -78,6 +79,65 @@ def mmr_select(
         remaining.remove(best)
 
     return selected
+
+
+def _estimate_tokens(text: str) -> int:
+    """Conservative token estimate: ~4 characters per token, rounded up."""
+    return (len(text) + 3) // 4
+
+
+def _render_skill(row: dict) -> str:
+    """Render one recalled skill: header + description, no body.
+
+    A skill still in `staged` reached the context through a learning trial slot
+    rather than by earning its place, and says so: an unverified candidate must
+    not be presented with the same authority as a promoted skill.
+    """
+    name = row.get("display_name") or row.get("skill_name") or row.get("skill_id") or ""
+    description = (row.get("description") or "").strip()
+    text = f"## {name}\n"
+    if row.get("state") == "staged":
+        text += "_(unverified trial candidate)_\n"
+    if description:
+        text += f"{description}\n"
+    return text + "\n"
+
+
+def render_context(
+    ranked: Sequence[dict],
+    *,
+    max_tokens: int = 800,
+    redactor: Redactor | None = None,
+) -> str:
+    """Render ranked skills (from `recall_skills`) into a budgeted context block.
+
+    Greedy over the ranked order, stopping at the *first* item that overflows
+    the remaining budget so that the output for a smaller budget is always a
+    prefix of the output for a larger one.
+
+    Args:
+        ranked: Skill dicts in rank order (best first)
+        max_tokens: Token budget for the whole rendered block
+        redactor: Redactor to route rendered text through; a default one is
+            created when omitted, since descriptions are newly injected into
+            prompts and must not leak secrets
+
+    Returns:
+        Rendered text with an estimated token count <= max_tokens
+    """
+    red = redactor if redactor is not None else create_redactor()
+    parts: list[str] = []
+    remaining = max_tokens
+
+    for row in ranked:
+        text = red.redact(_render_skill(row)) or ""
+        cost = _estimate_tokens(text)
+        if cost > remaining:
+            break
+        parts.append(text)
+        remaining -= cost
+
+    return "".join(parts)
 
 
 def cluster_dedupe(skills: Sequence[SkillIR]) -> list[SkillIR]:

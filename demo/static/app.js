@@ -36,6 +36,8 @@ const ROUTES = [
   ['lifecycle', 'Lifecycle', renderLifecycle],
   ['graph', 'Knowledge Graph', renderGraph],
   ['verify', 'Live Verify', renderVerify],
+  ['recall', 'Recall', renderRecall],
+  ['learning', 'Continual Learning', renderLearning],
   ['honesty', 'Honesty Map', renderHonesty],
 ];
 
@@ -129,7 +131,7 @@ async function renderOverview() {
 
     <section>
       <div class="callout"><span class="ic">→</span><div>
-        Explore the <a href="#pipeline" class="link">5-stage pipeline</a> that produced these skills,
+        Explore the <a href="#pipeline" class="link">7-stage pipeline</a> that produced these skills,
         open the <a href="#skills" class="link">Skill Explorer</a> to inspect provenance and the generated
         <span class="mono">SKILL.md</span>, browse the whole corpus as an
         <a href="#graph" class="link">Obsidian knowledge graph</a>, or run the
@@ -144,7 +146,7 @@ async function renderPipeline() {
   const stages = META.stages;
   const flow = stages.map(s => `
     <div class="stage" data-k="${s.key}">
-      ${s.key === 'game' ? '<span class="opt">opt-in</span>' : ''}
+      ${s.key === 'game' ? '<span class="opt">opt-in</span>' : (s.key === 'recall' || s.key === 'learn') ? '<span class="opt">default-off</span>' : ''}
       <div class="num">${s.n}</div>
       <div class="nm">${esc(s.name)}</div>
       <div class="cmd">${esc(s.cmd)}</div>
@@ -173,7 +175,9 @@ async function renderPipeline() {
         <span class="st" style="color:var(--accent)">Skill IR (candidate)</span> →
         <span class="st" style="color:var(--rlvr)">rlvr_passed</span> →
         <span class="st" style="color:var(--curate)">admitted</span> →
-        <span class="st">SKILL.md / 5 frameworks / <a href="#graph" class="link">Obsidian vault</a></span>
+        <span class="st">SKILL.md / 5 frameworks / <a href="#graph" class="link">Obsidian vault</a></span> →
+        <span class="st"><a href="#recall" class="link">recalled at prompt time</a> (off by default)</span> →
+        <span class="st" style="color:var(--learn)"><a href="#learning" class="link">evidence from what happened next</a> ↻ (off by default)</span>
       </div>
       <p class="muted" style="margin-bottom:0">
         Click a stage above for its command. The <a href="#verify" class="link">Live Verify</a> tab runs Stage 3
@@ -185,6 +189,8 @@ async function renderPipeline() {
   el.querySelectorAll('.stage').forEach(s => {
     const k = s.dataset.k;
     if (k === 'rlvr') s.onclick = () => { location.hash = 'verify'; };
+    else if (k === 'recall') s.onclick = () => { location.hash = 'recall'; };
+    else if (k === 'learn') s.onclick = () => { location.hash = 'learning'; };
     else s.onclick = () => { location.hash = 'honesty'; };
   });
   wireLinks();
@@ -718,6 +724,364 @@ async function runVerify(presetId, stage) {
   } catch (e) {
     stage.innerHTML = `<div class="empty">Request failed: ${esc(e.message)}</div>`;
   }
+}
+
+// ---- recall (prompt-time retrieval) -----------------------------------------
+
+async function renderRecall() {
+  const info = await API('/recall/info');
+  const snapshotNote = info.mode === 'snapshot' && info.note
+    ? `<div class="callout"><span class="ic">ℹ</span><div>${esc(info.note)}</div></div>` : '';
+  const fewNote = info.available && info.active_skills < 3
+    ? `<div class="callout"><span class="ic">ℹ</span><div>
+        This corpus currently has <strong>${num(info.active_skills)} active skill${info.active_skills === 1 ? '' : 's'}</strong>.
+        Recall searches only the <em>active</em> set, so most queries will return little or nothing
+        until the human-reviewed promotion pass (W1) moves staged skills to active. That's honest,
+        not broken.
+      </div></div>` : '';
+
+  const panel = info.available ? `
+      <div class="card" style="margin-top:14px">
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <input id="rq" class="query-input" type="text" maxlength="400"
+                 placeholder="Type a prompt, e.g. “fix failing pytest in CI”"
+                 style="flex:1;min-width:240px" />
+          <button class="run-btn" id="runr">▶ Recall</button>
+        </div>
+        <p class="muted" style="font-size:12.5px;margin:10px 0 0">
+          Runs the real <span class="mono">recall_skills</span> (FTS5 BM25 over
+          ${info.mode === 'live' ? 'your read-only DB' : 'the snapshot-rebuilt index'}) and the real
+          <span class="mono">render_context</span> (≤800-token, redacted). Nothing is written; nothing
+          is injected into any agent — this panel only shows what the hook <em>would</em> inject if you
+          enabled it.
+        </p>
+        <div id="rstage" style="margin-top:14px"></div>
+      </div>` :
+    `<div class="empty" style="margin-top:14px">Recall unavailable: ${esc(info.reason || 'unknown')}</div>`;
+
+  el.innerHTML = `
+  <div class="view">
+    <section>
+      <h2 class="section-title">Recall · prompt-time skill retrieval (Stage 6), for real</h2>
+      <p class="muted" style="max-width:780px;margin-top:-6px">
+        v0.4 adds a <em>read</em> path: every user prompt can be BM25-ranked against the active skill
+        library via a SQLite <span class="mono">FTS5</span> index (<span class="mono">skills_fts</span>,
+        kept in sync by triggers), and the top matches rendered into a token-budgeted, redacted context
+        block. It ships as an <span class="mono">m2s recall</span> CLI, a Claude Code
+        <span class="mono">UserPromptSubmit</span> hook, and an <span class="mono">m2s_recall</span> MCP tool.
+      </p>
+      <div class="callout" style="margin-top:6px"><span class="ic">◆</span><div>
+        <strong>Off by default</strong> (<span class="mono">recall.enabled: false</span>). The
+        pre-registered retrieval-quality evaluation (ablation arms A0–A7, gates G1–G7) has not been run
+        yet — it needs the human-reviewed skill promotion first. What <em>is</em> demonstrated: the
+        latency gate G8 (measured p95 ≈ 13–35 ms at 20k skills, budget 50 ms) and the default-off gate G9.
+        See the <a href="#honesty" class="link">Honesty Map</a>.
+      </div></div>
+      ${snapshotNote}
+      ${fewNote}
+      ${panel}
+    </section>
+  </div>`;
+  wireLinks();
+  if (!info.available) return;
+  const stage = document.getElementById('rstage');
+  const input = document.getElementById('rq');
+  const go = () => runRecall(input.value.trim(), stage);
+  document.getElementById('runr').onclick = go;
+  input.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+}
+
+async function runRecall(query, stage) {
+  if (!query) { stage.innerHTML = '<div class="empty">Type a query first.</div>'; return; }
+  stage.innerHTML = '<div class="spinner"></div><div class="faint" style="text-align:center">Ranking skills…</div>';
+  try {
+    const r = await API('/recall', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query, k: 5 }),
+    });
+    if (!r.available) { stage.innerHTML = `<div class="empty">Recall unavailable: ${esc(r.reason || 'unknown')}</div>`; return; }
+    const rows = (r.results || []).map(s => `
+      <tr><td class="name">${esc(s.display_name || s.skill_name)}</td>
+          <td>${stateBadge(s.state)}${s.trial ? ' <span class="badge placeholder" title="Explore slot: an unverified staged candidate, disclosed as such in the injected context">◷ trial</span>' : ''}</td>
+          <td>${scoreBar(s.score)}</td>
+          <td class="faint" style="font-size:12.5px">${esc((s.description || '').slice(0, 160))}</td></tr>`).join('');
+    const learnNote = r.learning_enabled ? `
+        The last ${num(r.trial_slots)} slot(s) are reserved for staged <em>trial</em> candidates so
+        unpromoted skills can earn evidence, and ${pct(r.holdout_rate)} of real recalls are logged but
+        <strong>not</strong> injected (the holdout control arm). See
+        <a href="#learning" class="link">Continual Learning</a>.` : `
+        <span class="mono">learning.enabled: false</span>, so no trial slot is reserved and no impression
+        is logged. See <a href="#learning" class="link">Continual Learning</a>.`;
+    const results = rows ? `
+      <div class="t-wrap"><table>
+        <thead><tr><th>Skill</th><th>State</th><th>Skill score</th><th>Description</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">
+        Ordered by BM25 rank only (arm A1 — the shipped default; scoring extras are gated config
+        placeholders). “Skill score” is the skill's own lifecycle score, shown for context.
+        ${learnNote}
+      </p>` :
+      `<div class="empty">No active skill matched — honest empty result, exactly what the hook would
+        inject: nothing (exit 0, empty stdout).</div>`;
+    const ctx = (r.context || '').trim() ? `
+      <div class="sub">What would be injected · <span class="mono">render_context</span> (≤800 tokens, redacted)</div>
+      <pre class="code" style="max-height:260px;overflow:auto">${esc(r.context)}</pre>` : '';
+    stage.innerHTML = `
+      <div class="faint mono" style="font-size:12px;margin-bottom:8px">
+        recall_skills(“${esc(query.slice(0, 80))}”, k=5) · ${r.elapsed_ms != null ? r.elapsed_ms + ' ms' : '—'}
+        <span class="faint">(G8 budget: p95 &lt; 50 ms @ 20k skills)</span>
+      </div>
+      ${results}${ctx}`;
+    wireLinks();
+  } catch (e) {
+    stage.innerHTML = `<div class="empty">Request failed: ${esc(e.message)}</div>`;
+  }
+}
+
+// ---- continual learning (recall → evidence → promotion) ----------------------
+
+async function renderLearning() {
+  const d = await API('/learning');
+  const cfg = d.config || {};
+  const im = d.impressions || {};
+  const oc = d.outcomes || {};
+  const on = d.enabled === true;
+
+  const why = `
+    <section class="hero" style="padding-bottom:0">
+      <h1>Skills that <span class="grad">earn</span> their place</h1>
+      <div class="tagline">m2s learn — recall impressions become measured evidence, and evidence gates the library</div>
+      <div class="prob-sol">
+        <div class="card prob"><h3>✕ The open loop (v0.4)</h3><p>
+          A skill's score was copied once from the pattern that minted it and never revised. Nothing
+          recorded whether a recalled skill was <em>used</em>, let alone whether it <em>worked</em>.
+          Retirement ran on age alone, so a genuinely useful skill and a dead one aged out identically.
+        </p></div>
+        <div class="card sol"><h3>✓ The closed loop (v0.5)</h3><p>
+          Every recall spools one impression per surfaced skill. After the session ends, attribution asks
+          a falsifiable question: did that skill's tool sequence actually recur, and did it exit clean?
+          The answers accumulate into per-skill evidence that promotes staged skills and protects proven
+          ones from age-based retirement.
+        </p></div>
+      </div>
+      <div class="principles">
+        <div class="principle"><span class="ic">◆</span><span>Off by default (<span class="mono">learning.enabled: false</span>) — with the switch off, behaviour is byte-identical to v0.4.</span></div>
+        <div class="principle"><span class="ic">◆</span><span>No writes on the prompt path: impressions go to an append-only JSONL spool, drained later by <span class="mono">m2s learn</span>.</span></div>
+        <div class="principle"><span class="ic">◆</span><span>Never the raw prompt — only <span class="mono">sha256(sorted terms)</span> and a term count are spooled.</span></div>
+        <div class="principle"><span class="ic">◆</span><span>Absence of evidence is recorded, not guessed: unmeasurable skills are <span class="mono">unattributable</span>, never punished.</span></div>
+        <div class="principle"><span class="ic">◆</span><span>Evidence can only <em>spare</em> a skill from retirement — it never invents a new reason to delete one.</span></div>
+      </div>
+    </section>`;
+
+  const node = (nm, sub, cnt, dim) => `
+    <div class="node ${dim ? 'off' : ''}">
+      <div class="nm">${nm}</div><div class="sub2">${sub}</div>
+      ${cnt != null ? `<div class="cnt">${cnt}</div>` : ''}
+    </div>`;
+  const arr = '<div class="arr">▸</div>';
+  const loop = `
+    <section class="card">
+      <h2 class="section-title">The loop <span class="faint">· counts are rows the pipeline wrote, not estimates</span></h2>
+      <div class="loop">
+        ${node('1 · Recall', 'skills_fts BM25', num(im.total), !im.total)}
+        ${arr}
+        ${node('2 · Impression', 'impressions.jsonl', num(im.rendered) + ' shown', !im.total)}
+        ${arr}
+        ${node('3 · Attribution', 'bounded-gap match', num(im.applied) + ' applied', !im.applied)}
+        ${arr}
+        ${node('4 · Evidence', 'Wilson lower bound', num((d.evidence || []).length), !(d.evidence || []).length)}
+        ${arr}
+        ${node('5 · Promote / protect', 'evidence gate', num((d.promoted || []).length), !(d.promoted || []).length)}
+      </div>
+      <div class="loop-back">↻ back to step 1 — a promoted skill enters the active set the next recall searches</div>
+    </section>`;
+
+  const outcomeRows = Object.entries(oc).sort((a, b) => b[1] - a[1]);
+  const maxOc = Math.max(1, ...outcomeRows.map(([, c]) => c));
+  const OC_CLR = {
+    applied_success: 'var(--good)', applied_failure: 'var(--bad)',
+    not_applied: 'var(--text-faint)', unattributable: 'var(--warn)',
+    expired: 'var(--text-faint)', unattributed: 'var(--accent-2)',
+  };
+  const outcomes = outcomeRows.map(([k, c]) => `
+    <div class="row">
+      <div class="k">${esc(k)}</div>
+      <div class="track"><i style="width:${c / maxOc * 100}%; background:${OC_CLR[k] || 'var(--accent)'}"></i></div>
+      <div class="vv">${num(c)}</div>
+    </div>`).join('');
+
+  const st = d.skills_by_state || {};
+  const stateOrder = ['active', 'staged', 'retired'];
+  const stateKeys = [...stateOrder.filter(k => st[k]), ...Object.keys(st).filter(k => !stateOrder.includes(k))];
+  const maxSt = Math.max(1, ...stateKeys.map(k => st[k]));
+  const states = stateKeys.map(k => `
+    <div class="row">
+      <div class="k">${esc(k)}</div>
+      <div class="track"><i style="width:${st[k] / maxSt * 100}%; background:${k === 'active' ? 'var(--good)' : k === 'staged' ? 'var(--accent)' : 'var(--text-faint)'}"></i></div>
+      <div class="vv">${num(st[k])}</div>
+    </div>`).join('');
+
+  const evRows = (d.evidence || []).map(e => `
+    <tr><td class="name">${esc(e.skill_name)}</td>
+        <td>${stateBadge(e.state)}</td>
+        <td class="mono">${num(e.impressions)}</td>
+        <td class="mono">${num(e.use_count)}</td>
+        <td class="mono" style="color:var(--good)">${num(e.success_count)}</td>
+        <td class="mono" style="color:var(--bad)">${num(e.fail_count)}</td>
+        <td class="mono">${num(e.success_sessions)}</td>
+        <td>${scoreBar(e.wilson_lb)}</td></tr>`).join('');
+
+  const promRows = (d.promoted || []).map(p => `
+    <tr><td class="name">${esc(p.skill_name)}</td>
+        <td class="mono" style="color:var(--good)">${num(p.success_count)}</td>
+        <td class="mono">${num(p.success_sessions)}</td>
+        <td class="mono faint">${esc(p.promoted_at || '—')}</td></tr>`).join('');
+
+  const trialRows = (d.trials?.skills || []).map(t => `
+    <tr><td class="name">${esc(t.skill_name)}</td>
+        <td class="mono">${num(t.impressions)}</td>
+        <td class="mono" style="color:var(--good)">${num(t.successes)}</td></tr>`).join('');
+
+  const gate = `
+    <section class="card hl">
+      <h2 class="section-title">Gates · what this promotes on</h2>
+      <div class="metric-row">
+        <div class="metric"><div class="mv">${num(cfg.min_sessions)}</div><div class="ml">distinct successful sessions</div></div>
+        <div class="metric"><div class="mv">${f3(cfg.min_success_rate)}</div><div class="ml">min Wilson lower bound</div></div>
+        <div class="metric"><div class="mv">${pct(cfg.holdout_rate)}</div><div class="ml">holdout (logged, not injected)</div></div>
+        <div class="metric"><div class="mv">${num(cfg.trial_slots)}</div><div class="ml">explore slots per recall</div></div>
+        <div class="metric"><div class="mv">${num(cfg.attribution_window_min)}m</div><div class="ml">attribution window</div></div>
+        <div class="metric"><div class="mv">${num(cfg.attribution_ttl_days)}d</div><div class="ml">attribution TTL → expired</div></div>
+      </div>
+      <p class="muted" style="margin-bottom:0">
+        Two independent conditions must both hold to promote: successes in at least
+        <strong>${num(cfg.min_sessions)} distinct sessions</strong> (one lucky session is not a track
+        record) and a Wilson lower bound ≥ <strong>${f3(cfg.min_success_rate)}</strong>. Success is
+        normalised by <em>impressions</em> (opportunity), not by applications — otherwise a self-sealing
+        top-k could inflate its own numbers.
+      </p>
+    </section>`;
+
+  const holdout = `
+    <section class="card">
+      <h2 class="section-title">Control arm · treatment vs holdout</h2>
+      <div class="metric-row">
+        <div class="metric"><div class="mv">${num(im.rendered)}</div><div class="ml">treatment (injected)</div></div>
+        <div class="metric"><div class="mv">${num(im.holdout)}</div><div class="ml">holdout (not injected)</div></div>
+        <div class="metric"><div class="mv">${num(im.sessions)}</div><div class="ml">distinct sessions</div></div>
+        <div class="metric"><div class="mv">${num(im.pending)}</div><div class="ml">awaiting attribution</div></div>
+        <div class="metric"><div class="mv">${d.spool_pending_bytes == null ? '—' : num(d.spool_pending_bytes)}</div><div class="ml">spool bytes un-drained</div></div>
+      </div>
+      <div class="callout"><span class="ic">◷</span><div>
+        <strong>Gate G10 is not measured yet.</strong> Comparing the application rate in the treatment arm
+        against the holdout arm is what would show the loop is <em>useful</em> rather than merely
+        <em>suggestible</em> (we injected the skill, then saw its tools appear). That comparison needs ≥30
+        sessions with the switch on; it is pre-registered in
+        <span class="mono">tasks/qa_recall_deploy.md</span>, not claimed here. See the
+        <a href="#honesty" class="link">Honesty Map</a>.
+      </div></div>
+    </section>`;
+
+  const switchBadge = `<span class="switch ${on ? 'on' : 'off'}">learning.enabled: ${on ? 'true' : d.enabled === false ? 'false' : 'unknown'}</span>`;
+  const notReady = d.available === false
+    ? `<div class="empty">Learning telemetry unavailable: ${esc(d.reason || 'unknown')}</div>` : '';
+  const emptyState = (d.available !== false && !im.total) ? `
+    <div class="callout"><span class="ic">ℹ</span><div>
+      <strong>Wired and off by default — 0 impressions, so nothing has been learned yet.</strong>
+      That is the honest state: the schema, spool, attribution, and promotion gate all exist and are
+      tested, but no evidence has accumulated on this machine. Turn it on with
+      <span class="mono">learning.enabled: true</span> in
+      <span class="mono">~/.claude/mem2skills/config.yaml</span>, then let
+      <span class="mono">m2s recall</span> and <span class="mono">m2s learn</span> run for a while.
+    </div></div>` : '';
+
+  el.innerHTML = `
+  <div class="view">
+    ${why}
+    <section>
+      <h2 class="section-title">State on this machine ${switchBadge}
+        <span class="faint">· ${esc(d.mode || '')} · schema v${esc(d.schema_version ?? '?')}${d.evidence_ready === false ? ' (no evidence columns)' : ''}</span>
+      </h2>
+      ${notReady}${emptyState}
+    </section>
+    ${d.available === false ? '' : `
+    ${loop}
+    <section class="col2">
+      <div class="card">
+        <h2 class="section-title">Attributed outcomes</h2>
+        <div class="dist">${outcomes || '<div class="empty">No impressions attributed yet</div>'}</div>
+        <p class="muted" style="font-size:12.5px;margin-bottom:0">
+          <span class="mono">not_applied</span> means the skill was surfaced and measurably <em>not</em>
+          used — a real negative. <span class="mono">unattributable</span> means the skill has no tool
+          sequence to look for (memory patterns, file associations); those are excluded from the rate,
+          never counted as failures.
+        </p>
+      </div>
+      <div class="card">
+        <h2 class="section-title">Why the loop matters <span class="faint">· skill states</span></h2>
+        <div class="dist">${states || '<div class="empty">No skills</div>'}</div>
+        <p class="muted" style="font-size:12.5px;margin-bottom:0">
+          Recall searches only the <strong>active</strong> set. With almost everything staged, retrieval
+          has nothing to retrieve — and a static score threshold would never move them. Evidence is the
+          mechanism that lets a staged skill prove itself and cross over.
+        </p>
+      </div>
+    </section>
+    ${gate}
+    ${holdout}
+    <section class="col2">
+      <div class="card">
+        <h2 class="section-title">Trials in flight <span class="faint">· ${num(d.trials?.in_flight)} staged skills exploring</span></h2>
+        ${trialRows ? `<div class="t-wrap" style="max-height:280px;overflow:auto"><table>
+          <thead><tr><th>Skill</th><th>Impressions</th><th>Successes</th></tr></thead>
+          <tbody>${trialRows}</tbody></table></div>`
+      : '<div class="empty">No trials — the explore slot only fills when learning is on</div>'}
+        <p class="muted" style="font-size:12.5px;margin-bottom:0">
+          A staged candidate occupies the <em>last</em> slot of <span class="mono">k</span>, so it can
+          never displace an exploit result, and it is disclosed in the injected context as
+          <span class="mono">(unverified trial candidate)</span>. Trials stay in state
+          <span class="mono">staged</span> — no new lifecycle state was added.
+        </p>
+      </div>
+      <div class="card">
+        <h2 class="section-title">Promoted on evidence</h2>
+        ${promRows ? `<div class="t-wrap" style="max-height:280px;overflow:auto"><table>
+          <thead><tr><th>Skill</th><th>Successes</th><th>Sessions</th><th>Promoted at</th></tr></thead>
+          <tbody>${promRows}</tbody></table></div>`
+      : '<div class="empty">Nothing has been promoted on evidence yet</div>'}
+        <p class="muted" style="font-size:12.5px;margin-bottom:0">
+          Promotion goes through the same single writer as manual promotion, so every transition is
+          logged in <a href="#lifecycle" class="link">Lifecycle</a> and the active-skill cap still applies.
+        </p>
+      </div>
+    </section>
+    <section>
+      <h2 class="section-title">Per-skill evidence</h2>
+      ${evRows ? `<div class="t-wrap"><table>
+        <thead><tr><th>Skill</th><th>State</th><th>Impressions</th><th>Applied</th>
+          <th>Success</th><th>Fail</th><th>Success sessions</th><th>Wilson LB</th></tr></thead>
+        <tbody>${evRows}</tbody></table></div>`
+      : '<div class="empty">No skill carries evidence yet</div>'}
+    </section>
+    <section class="card hl">
+      <h2 class="section-title">How to turn it on</h2>
+      <pre class="code">m2s doctor                     # migrate to schema v6 + show learning readiness
+# ~/.claude/mem2skills/config.yaml
+learning:
+  enabled: true
+
+m2s recall "fix failing pytest"   # spools one impression per surfaced skill
+m2s learn                          # attribute outcomes, recompute evidence, promote
+m2s learn --dry-run                # what is pending, without writing</pre>
+      <p class="muted" style="margin-bottom:0">
+        The <span class="mono">Stop</span> hook already chains <span class="mono">extract && learn</span>
+        in one locked subshell, so attribution runs after the session rows it reads exist.
+        <span class="mono">m2s learn</span> no-ops with exit 0 while the switch is off.
+      </p>
+    </section>`}
+  </div>`;
+  wireLinks();
 }
 
 async function renderHonesty() {

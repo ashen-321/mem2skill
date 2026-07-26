@@ -23,6 +23,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
@@ -156,6 +157,89 @@ def _summarize_notes(notes: list) -> dict:
                   "of": len(paths) - (1 if home else 0)},
         "sample_note": sample,
     }
+
+
+def _run_recall(conn: sqlite3.Connection, query: str, k: int, base: dict) -> dict:
+    """Call the real ``recall_skills`` + ``render_context`` against ``conn``.
+
+    Shared by both backends so the demo always exercises the genuine v0.4
+    recall code path — read-only SELECTs only (the query text is tokenized by
+    ``recall_skills`` itself and bound as a parameter, never interpolated).
+    """
+    try:
+        from mem2skills.core.curator import render_context
+        from mem2skills.db.queries import recall_skills
+    except Exception as exc:  # pragma: no cover - partial installs
+        return {**base, "available": False,
+                "reason": f"mem2skills not importable: {exc}",
+                "results": [], "context": ""}
+    # When the learning switch is on, the CLI reserves the tail of k for staged
+    # "trial" candidates so unpromoted skills can earn evidence. Mirror that here
+    # rather than inventing a separate ranking.
+    cfg = _learning_config()
+    trial_slots = 0
+    if cfg.get("enabled"):
+        trial_slots = max(0, min(int(cfg.get("trial_slots") or 0), k - 1))
+    try:
+        t0 = time.perf_counter()
+        ranked = recall_skills(conn, query, k=k - trial_slots)
+        for row in ranked:
+            row["trial"] = False
+        if trial_slots:
+            from mem2skills.db.queries import recall_trial_candidates
+            for row in recall_trial_candidates(conn, query, k=trial_slots):
+                ranked.append({**row, "trial": True})
+        elapsed_ms = (time.perf_counter() - t0) * 1000
+        context = render_context(ranked, max_tokens=800)
+    except sqlite3.Error as e:
+        return {**base, "available": False,
+                "reason": f"FTS query failed ({e})", "results": [], "context": ""}
+    return scrub({**base, "query": query, "k": k, "results": ranked,
+                  "context": context, "elapsed_ms": round(elapsed_ms, 2),
+                  "learning_enabled": bool(cfg.get("enabled")),
+                  "trial_slots": trial_slots,
+                  "holdout_rate": cfg.get("holdout_rate")})
+
+
+def _empty_learning(reason: str) -> dict:
+    return {
+        "available": False, "reason": reason, "enabled": None, "config": {},
+        "impressions": {"total": 0, "pending": 0, "rendered": 0, "holdout": 0, "applied": 0},
+        "outcomes": {}, "trials": {"in_flight": 0, "skills": []},
+        "evidence": [], "promoted": [], "skills_by_state": {},
+        "spool_pending_bytes": None,
+    }
+
+
+def _learning_config() -> dict:
+    """The real ``learning.*`` config block, or {} when unreadable."""
+    try:
+        from mem2skills.config import load_config
+        cfg = load_config()
+    except Exception:  # pragma: no cover - partial installs / unreadable config
+        return {}
+    keys = ("enabled", "trial_slots", "holdout_rate", "min_sessions",
+            "min_success_rate", "attribution_window_min", "attribution_ttl_days")
+    return {k: cfg.get(f"learning.{k}") for k in keys}
+
+
+def _wilson(successes: Any, failures: Any) -> Optional[float]:
+    """The real ``wilson_lower_bound`` — the same statistic that gates promotion."""
+    try:
+        from mem2skills.core.evidence import wilson_lower_bound
+        return round(wilson_lower_bound(int(successes or 0), int(failures or 0)), 3)
+    except Exception:  # pragma: no cover - partial installs
+        return None
+
+
+def _spool_bytes(db_path: Path) -> Optional[int]:
+    """Size of the impression spool waiting for ``m2s learn`` (never read here)."""
+    try:
+        from mem2skills.core.impressions import spool_path
+        p = spool_path(db_path)
+        return p.stat().st_size if p.exists() else 0
+    except Exception:  # pragma: no cover - partial installs
+        return None
 
 
 def _pattern_gated(pattern_type: str, tool_sequence: Optional[str], metadata: Any) -> Optional[bool]:
@@ -440,6 +524,139 @@ class LiveDB:
             return _empty_obsidian(f"database predates the export tables ({e})")
         return self._obsidian_cache
 
+    # -- recall (prompt-time retrieval, schema v5) ------------------------
+    def recall_info(self) -> dict:
+        """Whether real recall can run against this DB (needs skills_fts)."""
+        fts = self._has("skills_fts")
+        info = {
+            "available": fts,
+            "mode": "live",
+            "fts_present": fts,
+            "active_skills": self._one(
+                "SELECT COUNT(*) FROM skills WHERE state='active'"
+            ) or 0,
+        }
+        if not fts:
+            # The demo is strictly read-only — it will never migrate the DB.
+            info["reason"] = (
+                "recall requires schema v5 (no skills_fts index in this database). "
+                "The demo won't migrate it — run any m2s command, e.g. `m2s doctor`, "
+                "to upgrade, then restart the demo."
+            )
+        return info
+
+    def recall(self, query: str, k: int = 5) -> dict:
+        info = self.recall_info()
+        if not info["available"]:
+            return {**info, "results": [], "context": ""}
+        return _run_recall(self.conn, query, k, info)
+
+    # -- continual learning (recall → evidence → promotion, schema v6) ----
+    def learning(self) -> dict:
+        """The closed loop's current state, read-only.
+
+        Reports the switch, whether the schema can carry evidence at all, and
+        the actual impression/outcome tallies. Everything here is a count of
+        rows the pipeline wrote — the demo never simulates learning.
+        """
+        cfg = _learning_config()
+        base = {
+            "mode": "live",
+            "config": cfg,
+            "enabled": cfg.get("enabled"),
+            "schema_version": self._one(
+                "SELECT MAX(version) FROM schema_version"
+            ) if self._has("schema_version") else None,
+        }
+        if not self._has("recall_impressions"):
+            return scrub({**_empty_learning(
+                "this database predates schema v6 (no recall_impressions table) — "
+                "run any m2s command, e.g. `m2s doctor`, to migrate"
+            ), **base})
+
+        cols = {r["name"] for r in self._rows("PRAGMA table_info(skills)")}
+        evidence_ready = {"use_count", "success_count", "fail_count", "last_used"} <= cols
+
+        outcomes = {
+            (r["outcome"] or "unattributed"): r["c"]
+            for r in self._rows(
+                "SELECT outcome, COUNT(*) c FROM recall_impressions GROUP BY outcome"
+            )
+        }
+        impressions = {
+            "total": self._one("SELECT COUNT(*) FROM recall_impressions") or 0,
+            "pending": self._one(
+                "SELECT COUNT(*) FROM recall_impressions WHERE attributed_at IS NULL") or 0,
+            "rendered": self._one(
+                "SELECT COUNT(*) FROM recall_impressions WHERE rendered = 1") or 0,
+            "holdout": self._one(
+                "SELECT COUNT(*) FROM recall_impressions WHERE rendered = 0") or 0,
+            "applied": self._one(
+                "SELECT COUNT(*) FROM recall_impressions WHERE applied = 1") or 0,
+            "sessions": self._one(
+                "SELECT COUNT(DISTINCT session_key) FROM recall_impressions") or 0,
+        }
+
+        # Trials: staged skills that have been surfaced in an explore slot and
+        # are still staged — the arm that lets an unpromoted skill earn evidence.
+        trials = self._rows(
+            """
+            SELECT s.skill_name, COUNT(*) impressions,
+                   SUM(CASE WHEN ri.outcome='applied_success' THEN 1 ELSE 0 END) successes
+            FROM recall_impressions ri JOIN skills s ON s.skill_id = ri.skill_id
+            WHERE ri.state_at_recall = 'staged' AND s.state = 'staged'
+            GROUP BY s.skill_id ORDER BY impressions DESC LIMIT 20
+            """
+        )
+
+        evidence: list[dict] = []
+        promoted: list[dict] = []
+        if evidence_ready:
+            evidence = self._rows(
+                """
+                SELECT s.skill_name, s.state, s.use_count, s.success_count, s.fail_count,
+                       s.last_used,
+                       (SELECT COUNT(*) FROM recall_impressions ri
+                        WHERE ri.skill_id = s.skill_id) AS impressions,
+                       (SELECT COUNT(DISTINCT ri.session_key) FROM recall_impressions ri
+                        WHERE ri.skill_id = s.skill_id AND ri.outcome='applied_success')
+                       AS success_sessions
+                FROM skills s
+                WHERE s.use_count > 0 OR s.success_count > 0 OR s.fail_count > 0
+                ORDER BY s.success_count DESC, s.use_count DESC LIMIT 25
+                """
+            )
+            for r in evidence:
+                r["wilson_lb"] = _wilson(r.get("success_count"), r.get("fail_count"))
+            # A skill is *evidence-promoted* when it earned successes while still
+            # staged (i.e. from a trial slot) and is active now.
+            promoted = self._rows(
+                """
+                SELECT s.skill_name, s.success_count, s.fail_count, s.promoted_at,
+                       COUNT(DISTINCT ri.session_key) AS success_sessions
+                FROM skills s JOIN recall_impressions ri ON ri.skill_id = s.skill_id
+                WHERE s.state = 'active' AND ri.outcome = 'applied_success'
+                  AND ri.state_at_recall = 'staged'
+                GROUP BY s.skill_id ORDER BY s.promoted_at DESC LIMIT 20
+                """
+            )
+
+        return scrub({
+            **base,
+            "available": True,
+            "evidence_ready": evidence_ready,
+            "impressions": impressions,
+            "outcomes": outcomes,
+            "trials": {"in_flight": len(trials), "skills": trials},
+            "evidence": evidence,
+            "promoted": promoted,
+            "skills_by_state": {
+                r["state"]: r["c"]
+                for r in self._rows("SELECT state, COUNT(*) c FROM skills GROUP BY state")
+            },
+            "spool_pending_bytes": _spool_bytes(self.path),
+        })
+
     # -- lifecycle ------------------------------------------------------
     def lifecycle(self) -> dict:
         transitions = []
@@ -488,6 +705,7 @@ class Snapshot:
 
     def __init__(self, data: dict):
         self.data = data
+        self._recall_db: sqlite3.Connection | None | bool = None  # False ⇒ tried & failed
 
     def overview(self) -> dict:
         return self.data["overview"]
@@ -518,6 +736,90 @@ class Snapshot:
             "snapshot predates the Obsidian export — run against a live DB"
         )
 
+    def learning(self) -> dict:
+        d = self.data.get("learning")
+        # Config is a property of *this* machine, not of the exported corpus.
+        cfg = _learning_config()
+        if not d:
+            return {**_empty_learning(
+                "snapshot predates the continual-learning loop — run against a live DB"
+            ), "mode": "snapshot", "config": cfg, "enabled": cfg.get("enabled")}
+        return {**d, "mode": "snapshot", "config": cfg, "enabled": cfg.get("enabled"),
+                "spool_pending_bytes": None}
+
+    # -- recall: real FTS5 over an in-memory index rebuilt from the snapshot --
+    def _recall_conn(self) -> Optional[sqlite3.Connection]:
+        """Build a scratch in-memory skills_fts index from the snapshot's skills.
+
+        The snapshot is JSON, so it can't be queried with FTS5 directly — but
+        its (already redacted) skill rows can seed a throwaway in-memory index,
+        letting the demo run the *real* ``recall_skills`` code path instead of
+        faking output. Nothing on disk is touched.
+        """
+        if self._recall_db is False:
+            return None
+        if self._recall_db is not None:
+            return self._recall_db
+        try:
+            conn = sqlite3.connect(":memory:", check_same_thread=False)
+            conn.execute("""
+                CREATE TABLE skills (
+                    skill_id TEXT, skill_name TEXT, display_name TEXT,
+                    description TEXT, template_content TEXT, install_path TEXT,
+                    score REAL, state TEXT, promoted_at TEXT,
+                    source_projects TEXT, valid_from TEXT, valid_to TEXT
+                )
+            """)
+            conn.execute("""
+                CREATE VIRTUAL TABLE skills_fts USING fts5(
+                    skill_id UNINDEXED, skill_name, display_name, description,
+                    template_content, content='skills', content_rowid='rowid'
+                )
+            """)
+            conn.executemany(
+                "INSERT INTO skills (skill_id, skill_name, state, score, description) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [(s.get("skill_id"), s.get("skill_name"), s.get("state"),
+                  s.get("score"), s.get("description"))
+                 for s in self.data.get("skills", [])],
+            )
+            conn.execute(
+                "INSERT INTO skills_fts(rowid, skill_id, skill_name, display_name, "
+                "description, template_content) "
+                "SELECT rowid, skill_id, skill_name, display_name, description, "
+                "template_content FROM skills"
+            )
+            self._recall_db = conn
+        except sqlite3.Error:  # pragma: no cover - e.g. sqlite built without FTS5
+            self._recall_db = False
+            return None
+        return self._recall_db
+
+    def recall_info(self) -> dict:
+        rec = self.data.get("recall") or {}
+        skills = self.data.get("skills") or []
+        info = {
+            "available": self._recall_conn() is not None,
+            "mode": "snapshot",
+            "fts_present": rec.get("fts_present"),  # of the source DB at export time
+            "active_skills": sum(1 for s in skills if s.get("state") == "active"),
+            "note": (
+                "Snapshot mode: real recall_skills query over an in-memory FTS5 "
+                "index rebuilt from the bundled snapshot's redacted skill rows — "
+                "not your data, and not a canned answer."
+            ),
+        }
+        if not info["available"]:
+            info["reason"] = "this Python's sqlite3 lacks FTS5 — recall preview unavailable"
+        return info
+
+    def recall(self, query: str, k: int = 5) -> dict:
+        info = self.recall_info()
+        conn = self._recall_conn()
+        if conn is None:
+            return {**info, "results": [], "context": ""}
+        return _run_recall(conn, query, k, info)
+
 
 @lru_cache(maxsize=1)
 def get_source() -> Any:
@@ -545,4 +847,5 @@ def _empty_snapshot() -> dict:
         "sessions": [], "episodes": [], "patterns": [], "skills": [],
         "lifecycle": {"transitions": [], "transition_edges": {}, "merge_proposals": []},
         "episode_details": {}, "skill_details": {},
+        "learning": None,
     }

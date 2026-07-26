@@ -1,5 +1,6 @@
 """Tests for CLI commands."""
 
+import json
 import sqlite3
 
 import pytest
@@ -798,3 +799,323 @@ def test_unpin_no_database(runner, temp_dir):
 
     result = runner.invoke(cli, ["--config", str(config_path), "unpin", "some-skill"])
     assert result.exit_code != 0
+
+
+def _enable_recall(config_path):
+    """Flip recall.enabled on in an existing test config file."""
+    data = yaml.safe_load(config_path.read_text())
+    data["recall"] = {"enabled": True, "k": 5, "max_tokens": 800}
+    config_path.write_text(yaml.dump(data))
+
+
+def _insert_recall_skill(db_path):
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO skills (skill_id, skill_name, display_name, state, tier, score, pinned, description)
+        VALUES ('r1', 'bisect-regression', 'Bisect Regression', 'active', 'fresh', 0.9, 0,
+                'Bisect a failing pytest regression with git bisect')"""
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_doctor(runner, cli_env):
+    """Test doctor reports schema version, pipeline reach, and recall readiness."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+
+    result = runner.invoke(cli, ["--config", str(config_path), "doctor"])
+    assert result.exit_code == 0
+    assert "Schema version: 6" in result.output
+    assert "sessions" in result.output
+    assert "skill_ir" in result.output
+    assert "active" in result.output
+    assert "skills_fts:      present, 1 indexed rows" in result.output
+    assert "recall.enabled:  False" in result.output
+
+
+def test_doctor_no_database(runner, temp_dir):
+    """Test doctor fails when database doesn't exist."""
+    config_data = {
+        "paths": {
+            "mem2skills_root": str(temp_dir),
+            "database": str(temp_dir / "nonexistent.db"),
+        },
+    }
+    config_path = temp_dir / "doctor_config.yaml"
+    config_path.write_text(yaml.dump(config_data))
+
+    result = runner.invoke(cli, ["--config", str(config_path), "doctor"])
+    assert result.exit_code != 0
+
+
+def test_recall_prints_hits(runner, cli_env):
+    """Test recall renders matching skills when enabled."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+
+    result = runner.invoke(
+        cli, ["--config", str(config_path), "recall", "help me bisect this regression"]
+    )
+    assert result.exit_code == 0
+    assert "Bisect Regression" in result.output
+
+
+def test_recall_json_format(runner, cli_env):
+    """Test recall --format json emits the raw ranked rows."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+
+    result = runner.invoke(
+        cli,
+        ["--config", str(config_path), "recall", "bisect regression", "--k", "3", "--format", "json"],
+    )
+    assert result.exit_code == 0
+    rows = json.loads(result.output)
+    assert rows[0]["skill_name"] == "bisect-regression"
+
+
+def test_recall_disabled_prints_nothing(runner, cli_env):
+    """Test recall is silent and exits 0 when recall.enabled is false."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+
+    result = runner.invoke(
+        cli, ["--config", str(config_path), "recall", "help me bisect this regression"]
+    )
+    assert result.exit_code == 0
+    assert result.output == ""
+
+
+def test_recall_no_matches_prints_nothing(runner, cli_env):
+    """Test recall exits 0 with empty stdout when nothing matches."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+
+    result = runner.invoke(
+        cli, ["--config", str(config_path), "recall", "unrelated kubernetes helm chart"]
+    )
+    assert result.exit_code == 0
+    assert result.output == ""
+
+
+def _enable_learning(config_path, **overrides):
+    """Flip learning.enabled on in an existing test config file."""
+    data = yaml.safe_load(config_path.read_text())
+    data["learning"] = {"enabled": True, "holdout_rate": 0.0, "trial_slots": 0, **overrides}
+    config_path.write_text(yaml.dump(data))
+
+
+def _insert_trial_skill(db_path):
+    """A staged, non-trivial candidate: eligible for a recall trial slot."""
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "INSERT INTO patterns (pattern_id, pattern_type, description, tool_sequence, "
+        "frequency, score, first_seen, last_seen) VALUES "
+        "('p-trial', 'tool_sequence', 'p', 'Bash|WebFetch|Edit', 3, 0.5, "
+        "'2026-01-01T00:00:00', '2026-01-01T00:00:00')"
+    )
+    conn.execute(
+        """INSERT INTO skills (skill_id, skill_name, display_name, state, tier, score,
+                               pinned, description, pattern_id)
+        VALUES ('t1', 'bisect-trial', 'Bisect Trial', 'staged', 'fresh', 0.4, 0,
+                'Bisect a failing pytest regression by hand', 'p-trial')"""
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_recall_trial_slot_only_when_learning_enabled(runner, cli_env):
+    """Test staged candidates are explored only with the switch on."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _insert_trial_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+
+    off = runner.invoke(
+        cli, ["--config", str(config_path), "recall", "bisect regression",
+              "--k", "2", "--format", "json"],
+    )
+    assert off.exit_code == 0
+    assert [r["skill_id"] for r in json.loads(off.output)] == ["r1"]
+
+    _enable_learning(config_path, trial_slots=1)
+    on = runner.invoke(
+        cli, ["--config", str(config_path), "recall", "bisect regression",
+              "--k", "2", "--format", "json"],
+    )
+    assert on.exit_code == 0
+    # The trial occupies the *last* slot, so it is never rendered ahead of — nor
+    # able to displace — a skill that already earned its place.
+    assert [r["skill_id"] for r in json.loads(on.output)] == ["r1", "t1"]
+
+
+def test_recall_spools_one_impression_per_hit(runner, cli_env):
+    """Test recall spools an impression per returned skill when learning is on."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+    _enable_learning(config_path)
+
+    result = runner.invoke(
+        cli,
+        ["--config", str(config_path), "recall", "bisect regression",
+         "--session-key", "sess-abc", "--project", "demo-proj"],
+    )
+    assert result.exit_code == 0
+
+    spool = temp_dir / "impressions.jsonl"
+    lines = [json.loads(ln) for ln in spool.read_text().splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert lines[0]["skill_id"] == "r1"
+    assert lines[0]["session_key"] == "sess-abc"
+    assert lines[0]["project_name"] == "demo-proj"
+    assert lines[0]["rendered"] == 1
+    assert lines[0]["rank"] == 1
+
+
+def test_recall_spools_nothing_when_learning_disabled(runner, cli_env):
+    """Test the spool is never created while learning.enabled is false."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+
+    result = runner.invoke(
+        cli, ["--config", str(config_path), "recall", "bisect regression"]
+    )
+    assert result.exit_code == 0
+    assert "Bisect Regression" in result.output
+    assert not (temp_dir / "impressions.jsonl").exists()
+
+
+def test_recall_spool_never_contains_the_raw_prompt(runner, cli_env):
+    """Test only a term hash is spooled — prompts carry secrets and hostnames."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+    _enable_learning(config_path)
+
+    prompt = "bisect regression on proddb7 internal for acmecorp"
+    result = runner.invoke(cli, ["--config", str(config_path), "recall", prompt])
+    assert result.exit_code == 0
+
+    spooled = (temp_dir / "impressions.jsonl").read_text()
+    assert prompt not in spooled
+    for term in ("proddb7", "internal", "acmecorp", "bisect", "regression"):
+        assert term not in spooled
+    record = json.loads(spooled.splitlines()[0])
+    assert len(record["query_hash"]) == 64
+    assert record["term_count"] == 6  # 7 words; the 2-char "on" is below the term floor
+
+
+def test_recall_holdout_logs_without_rendering(runner, cli_env):
+    """Test the control arm records the impression but injects nothing."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_recall(config_path)
+    _enable_learning(config_path, holdout_rate=1.0)
+
+    result = runner.invoke(
+        cli, ["--config", str(config_path), "recall", "bisect regression"]
+    )
+    assert result.exit_code == 0
+    assert result.output == ""
+
+    record = json.loads((temp_dir / "impressions.jsonl").read_text().splitlines()[0])
+    assert record["rendered"] == 0
+
+
+def test_learn_noop_when_disabled(runner, cli_env):
+    """Test m2s learn exits 0 without touching anything while the switch is off."""
+    temp_dir, config_path = cli_env
+
+    result = runner.invoke(cli, ["--config", str(config_path), "learn"])
+    assert result.exit_code == 0
+    assert "disabled" in result.output.lower()
+
+    conn = sqlite3.connect(temp_dir / "mem2skills.db")
+    assert conn.execute("SELECT COUNT(*) FROM recall_impressions").fetchone()[0] == 0
+    conn.close()
+
+
+def test_learn_ingests_the_spool(runner, cli_env):
+    """Test m2s learn drains the spool into recall_impressions when enabled."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_learning(config_path)
+
+    (temp_dir / "impressions.jsonl").write_text(json.dumps({
+        "skill_id": "r1",
+        "session_key": "sess-1",
+        "project_name": "p",
+        "query_hash": "0" * 64,
+        "term_count": 2,
+        "rank": 1,
+        "state_at_recall": "active",
+        "rendered": 1,
+        "recalled_at": "2026-01-01T00:00:00+00:00",
+    }) + "\n")
+
+    result = runner.invoke(cli, ["--config", str(config_path), "learn"])
+    assert result.exit_code == 0
+    assert "Impressions ingested: 1" in result.output
+
+    conn = sqlite3.connect(temp_dir / "mem2skills.db")
+    assert conn.execute("SELECT COUNT(*) FROM recall_impressions").fetchone()[0] == 1
+    conn.close()
+    assert not (temp_dir / "impressions.jsonl").exists()
+
+
+def test_learn_dry_run_writes_nothing(runner, cli_env):
+    """Test --dry-run reports but leaves the spool and database alone."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+    _enable_learning(config_path)
+    spool = temp_dir / "impressions.jsonl"
+    spool.write_text(json.dumps({
+        "skill_id": "r1", "session_key": "s", "query_hash": "0" * 64,
+        "term_count": 1, "rank": 1, "state_at_recall": "active",
+        "rendered": 1, "recalled_at": "2026-01-01T00:00:00+00:00",
+    }) + "\n")
+
+    result = runner.invoke(cli, ["--config", str(config_path), "learn", "--dry-run"])
+    assert result.exit_code == 0
+
+    conn = sqlite3.connect(temp_dir / "mem2skills.db")
+    assert conn.execute("SELECT COUNT(*) FROM recall_impressions").fetchone()[0] == 0
+    conn.close()
+    assert spool.exists()
+
+
+def test_doctor_reports_learning_readiness(runner, cli_env):
+    """Test doctor surfaces the learning switch, spool size and impression tallies."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+
+    result = runner.invoke(cli, ["--config", str(config_path), "doctor"])
+    assert result.exit_code == 0
+    assert "Learning readiness:" in result.output
+    assert "learning.enabled: False" in result.output
+    assert "evidence columns: present" in result.output
+    assert "impression spool: 0 bytes" in result.output
+    assert "impressions:      0" in result.output
+
+
+def test_recall_no_database(runner, temp_dir):
+    """Test recall exits 0 silently when the database is missing."""
+    config_data = {
+        "paths": {
+            "mem2skills_root": str(temp_dir),
+            "database": str(temp_dir / "nonexistent.db"),
+        },
+        "recall": {"enabled": True},
+    }
+    config_path = temp_dir / "recall_config.yaml"
+    config_path.write_text(yaml.dump(config_data))
+
+    result = runner.invoke(cli, ["--config", str(config_path), "recall", "anything at all"])
+    assert result.exit_code == 0
+    assert result.output == ""

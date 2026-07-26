@@ -86,6 +86,13 @@ Claude Code is the native target — skills are generated as `SKILL.md` with YAM
 
 Stale behavior: set `disable-model-invocation: true` to prevent auto-invocation of aging skills.
 
+#### Runtime recall surfaces (Claude Code plugin)
+
+Beyond installing SKILL.md files, the Claude Code plugin exposes two query-time surfaces over the skill registry (experimental; gated by `recall.enabled`, which defaults to `false`):
+
+- **`m2s_recall` MCP tool** — `m2s_recall(query, k=5)` returns the BM25-ranked matching skills as JSON. This is the explicit pull channel, available even while automatic injection is disabled.
+- **`UserPromptSubmit` hook** — pipes each prompt through `timeout 3 m2s recall ... || true` and writes a token-budgeted block of matching skill descriptions to stdout for injection. The hook is strictly fail-open: it exits 0 on every path (m2s missing, database absent, recall disabled, empty stdin, timeout), so a prompt turn is never blocked.
+
 ### Cursor
 
 Cursor uses `.mdc` files (Markdown with YAML frontmatter) in `.cursor/rules/`.

@@ -335,3 +335,72 @@ def test_exporter_skips_malformed_ir_rows(db_conn: sqlite3.Connection, temp_dir:
 def test_note_title_strips_unsafe_characters() -> None:
     assert obsidian.note_title("a/b\\c:d#e^f[g]h|i") == "a b c d e f g h i"
     assert obsidian.note_title("") == "untitled"
+
+
+# --- vault export: skill lineage (skill_transitions) --------------------------
+
+
+def _seed_lineage(conn: sqlite3.Connection) -> None:
+    """A retired skill merged into a surviving one, with its audit trail."""
+    conn.execute(
+        "INSERT INTO skills (skill_id, skill_name, pattern_id, state, tier, score,"
+        " frequency, description, source_projects)"
+        " VALUES ('sk-old', 'docker-debug-old', 'pat-1', 'retired', 'stale', 0.4, 1,"
+        " 'Superseded docker flow', '[\"projA\"]')"
+    )
+    conn.execute(
+        "INSERT INTO skill_transitions (skill_id, from_state, to_state, from_tier,"
+        " to_tier, reason, transitioned_at)"
+        " VALUES ('sk-old', 'active', 'retired', 'stale', 'stale',"
+        " \"merged into 'docker-debug-flow'\", '2026-02-01T00:00:00')"
+    )
+    conn.execute(
+        "INSERT INTO skill_transitions (skill_id, from_state, to_state, from_tier,"
+        " to_tier, reason, transitioned_at)"
+        " VALUES ('sk-1', 'staged', 'staged', 'fresh', 'fresh',"
+        " \"merge survivor: absorbed 1 skills as 'docker-debug-flow'\","
+        " '2026-02-01T00:00:00')"
+    )
+    conn.commit()
+
+
+@pytest.mark.unit
+def test_retired_skill_note_links_successor(
+    exporter: ObsidianVaultExporter, temp_dir: Path
+) -> None:
+    _seed_lineage(exporter.conn)
+    exporter.sync_to_files(temp_dir)
+
+    note = (temp_dir / "mem2skills" / "Skills" / "docker-debug-old.md").read_text()
+    fm = yaml.safe_load(note.split("---\n")[1])
+    assert fm["successor"] == "docker-debug-flow"
+    assert "## Lineage" in note
+    assert "active → retired" in note
+    assert "[[mem2skills/Skills/docker-debug-flow|docker-debug-flow]]" in note
+
+
+@pytest.mark.unit
+def test_survivor_note_shows_lineage_without_self_link(
+    exporter: ObsidianVaultExporter, temp_dir: Path
+) -> None:
+    _seed_lineage(exporter.conn)
+    exporter.sync_to_files(temp_dir)
+
+    note = (temp_dir / "mem2skills" / "Skills" / "docker-debug-flow.md").read_text()
+    assert "## Lineage" in note
+    assert "absorbed 1 skills" in note
+    assert "[[mem2skills/Skills/docker-debug-flow" not in note  # no self-link
+    assert "successor" not in yaml.safe_load(note.split("---\n")[1])
+
+
+@pytest.mark.unit
+def test_lineage_links_are_not_broken(
+    exporter: ObsidianVaultExporter, temp_dir: Path
+) -> None:
+    _seed_lineage(exporter.conn)
+    exporter.sync_to_files(temp_dir)
+    all_notes = {p.relative_to(temp_dir).with_suffix("").as_posix()
+                 for p in temp_dir.rglob("*.md")}
+    for p in temp_dir.rglob("*.md"):
+        for target in re.findall(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", p.read_text()):
+            assert target in all_notes, (p.name, target)

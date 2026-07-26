@@ -1,4 +1,4 @@
-"""Static explanatory content: value prop, the 5 stages, and the honest
+"""Static explanatory content: value prop, the 7 pipeline stages, and the honest
 real-vs-placeholder capability map.
 
 The status map is transcribed from ``docs/new_mem2skills/ARCHITECTURE.md`` §"
@@ -91,6 +91,35 @@ STAGES = [
                  "triviality gate.",
         "produces": "admitted + compiled/",
     },
+    {
+        "n": 6,
+        "key": "recall",
+        "name": "Recall",
+        "cmd": "m2s recall QUERY",
+        "input": "user prompt + active skill library",
+        "output": "token-budgeted context block",
+        "blurb": "Prompt-time retrieval: a SQLite FTS5 index over the active library "
+                 "is BM25-ranked against each prompt, then rendered into a redacted, "
+                 "token-budgeted context block (hook / MCP tool / CLI). Ships "
+                 "DISABLED by default until the pre-registered retrieval-quality "
+                 "evaluation passes — only the latency gate is demonstrated so far.",
+        "produces": "recall context",
+    },
+    {
+        "n": 7,
+        "key": "learn",
+        "name": "Learn",
+        "cmd": "m2s learn",
+        "input": "recall impressions + the sessions that followed",
+        "output": "per-skill evidence  →  promote / protect",
+        "blurb": "Closes the loop: every recall spools an impression, then attribution "
+                 "checks whether the skill's tool sequence actually recurred in the "
+                 "session and whether it succeeded. Evidence (Wilson lower bound over "
+                 "distinct sessions) gates promotion and protects proven skills from "
+                 "age-based retirement. Ships DISABLED (learning.enabled: false) until "
+                 "the pre-registered treatment-vs-holdout gate G10 passes.",
+        "produces": "skill evidence",
+    },
 ]
 
 # (capability, status, stage_key, detail) — verbatim intent from ARCHITECTURE.md.
@@ -114,6 +143,46 @@ STATUS_MAP = [
                     "redacted vault notes for memories/patterns/skills, idempotent, "
                     "files or Local-REST-API transport",
      "status": "real", "stage": "curate"},
+    {"capability": "Prompt-time skill recall: skills_fts (FTS5/BM25) + recall_skills + "
+                    "token-budgeted, redacted render_context; m2s recall CLI, "
+                    "UserPromptSubmit hook, m2s_recall MCP tool",
+     "status": "real", "stage": "recall",
+     "detail": "shipped but OFF by default (recall.enabled: false) until the "
+               "pre-registered retrieval-quality gates G1–G7 pass"},
+    {"capability": "Recall latency gate G8: p95 recall_skills latency at 20k skills",
+     "status": "real", "stage": "recall",
+     "detail": "measured: p95 ≈ 13–35 ms @ 20k skills, under the 50 ms budget; "
+               "asserted as a CI test"},
+    {"capability": "Retrieval-quality gates G1–G7 (pre-registered A0–A7 ablation)",
+     "status": "placeholder", "stage": "recall",
+     "detail": "NOT yet demonstrated — the eval harness exists, but running it "
+               "needs the human-reviewed W1 skill promotion first; recall stays "
+               "default-off until then"},
+    {"capability": "Recall scoring extras: recency/usage/verified weights, MMR "
+                    "diversification, LLM rerank",
+     "status": "placeholder", "stage": "recall",
+     "detail": "config keys only (all 0/false); nothing reads them until their "
+               "W3 ablation arm clears its gate"},
+    {"capability": "Continual-learning loop: impression spool (no writes on the prompt "
+                    "read path), outcome attribution (bounded-gap tool-sequence match + "
+                    "exit codes), evidence aggregates, m2s learn CLI + Stop-hook chaining",
+     "status": "real", "stage": "learn",
+     "detail": "shipped but OFF by default (learning.enabled: false); with the switch "
+               "off behaviour is byte-identical to v0.4 — asserted by anti-fork tests"},
+    {"capability": "Evidence-gated promotion (Wilson lower bound over N distinct sessions) "
+                    "and evidence-based retirement *protection*",
+     "status": "real", "stage": "learn",
+     "detail": "evidence never invents a new retirement reason — it can only spare a "
+               "skill that age alone would have retired"},
+    {"capability": "Holdout control arm: a fraction of recalls are logged but not "
+                    "injected, so application rate can be compared against a baseline",
+     "status": "real", "stage": "learn",
+     "detail": "learning.holdout_rate; without it, attribution would only measure "
+               "suggestibility (we injected the skill, then saw its tools) not usefulness"},
+    {"capability": "Learning-outcome gate G10: treatment-vs-holdout application rate",
+     "status": "placeholder", "stage": "learn",
+     "detail": "NOT yet measured — pre-registered in tasks/qa_recall_deploy.md; needs "
+               "≥30 sessions with the switch on before learning.enabled could default true"},
     {"capability": "GRPO/DCPO advantage updates; noisy-verifier correction",
      "status": "placeholder", "stage": "rlvr",
      "detail": "config keys exist; no learning loop yet"},

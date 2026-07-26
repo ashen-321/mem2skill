@@ -1,7 +1,14 @@
 """Unit tests for Stage 5 curator + drift monitor."""
 
+import pytest
 
-from mem2skills.core.curator import DriftMonitor, cluster_dedupe, curate, mmr_select
+from mem2skills.core.curator import (
+    DriftMonitor,
+    cluster_dedupe,
+    curate,
+    mmr_select,
+    render_context,
+)
 from mem2skills.core.skill_ir import (
     Procedure,
     Provenance,
@@ -70,6 +77,59 @@ class TestCurate:
         assert "alpha" in names
 
 
+def _row(name: str, description: str) -> dict:
+    return {"skill_id": name, "skill_name": name, "display_name": name,
+            "description": description}
+
+
+@pytest.mark.unit
+class TestRenderContext:
+    def test_budget_never_exceeded(self):
+        rows = [_row(f"skill-{i}", "word " * 200) for i in range(10)]
+        out = render_context(rows, max_tokens=100)
+        assert len(out) // 4 <= 100
+
+    def test_breaks_on_first_overflow(self):
+        rows = [
+            _row("small-first", "tiny"),
+            _row("huge-second", "big " * 500),
+            _row("small-third", "tiny"),
+        ]
+        out = render_context(rows, max_tokens=100)
+        assert "small-first" in out
+        assert "huge-second" not in out
+        # Break-on-overflow, not skip-and-continue: the later small item that
+        # would have fit must be excluded so output stays a prefix.
+        assert "small-third" not in out
+
+    def test_empty_input(self):
+        assert render_context([]) == ""
+
+    def test_prefix_property(self):
+        rows = [_row(f"skill-{i}", "word " * 20) for i in range(6)]
+        small = render_context(rows, max_tokens=40)
+        large = render_context(rows, max_tokens=400)
+        assert large.startswith(small)
+
+    def test_secret_is_redacted(self):
+        secret = "ghp_" + "a" * 36
+        out = render_context([_row("leaky", f"token is {secret}")], max_tokens=500)
+        assert secret not in out
+        assert "[REDACTED]" in out
+
+    def test_trial_candidate_is_disclosed(self):
+        """A staged skill reached the block through a trial slot, not on merit."""
+        row = {**_row("explorer", "try this"), "state": "staged"}
+        assert "_(unverified trial candidate)_" in render_context([row], max_tokens=500)
+
+    def test_promoted_skill_renders_unchanged(self):
+        """The switch-off shape: an active skill's block is byte-identical."""
+        active = render_context([{**_row("earned", "do this"), "state": "active"}])
+        assert active == "## earned\ndo this\n\n"
+        assert active == render_context([_row("earned", "do this")])
+
+
+@pytest.mark.unit
 class TestDriftMonitor:
     def test_no_quarantine_under_window(self):
         m = DriftMonitor(window=10, alarm_threshold=0.5)

@@ -46,5 +46,8 @@ if ! date +%s > "$STAMP_FILE" 2>/dev/null; then
     exit 0
 fi
 
-nohup "$M2S_BIN" extract </dev/null >> "$LOG_FILE" 2>&1 &
+# One backgrounded subshell so learn runs *after* extract has written the session
+# rows its attribution reads, still under this hook's lock. `m2s learn` no-ops when
+# learning.enabled is false.
+nohup sh -c '"$0" extract && "$0" learn' "$M2S_BIN" </dev/null >> "$LOG_FILE" 2>&1 &
 exit 0

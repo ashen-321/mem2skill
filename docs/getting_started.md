@@ -62,13 +62,19 @@ m2s status
 
 Shows session counts, tool use counts, discovered patterns, skill states, and last pipeline run.
 
+For a deeper, read-only health report — schema version, row counts per table, skills by state, recall readiness (`skills_fts` presence plus the `recall.*` config), and learning readiness (spool size, unattributed impressions, trials in flight) — run:
+
+```bash
+m2s doctor
+```
+
 ### 4. Run the Full Pipeline
 
 ```bash
 m2s run
 ```
 
-Runs extract, analyze, synthesize, and update in sequence.
+Runs extract, analyze, synthesize, and update in sequence — plus `learn` when `learning.enabled` is `true` (it no-ops otherwise).
 
 ## Claude Code Plugin
 
@@ -84,9 +90,10 @@ m2s install-plugin
 
 Restart Claude Code after installation. The plugin provides:
 
-- **MCP Server** — Claude can call `m2s_status`, `m2s_search_sessions`, and `m2s_run_pipeline` directly
-- **Stop Hook** — auto-extracts sessions after each Claude response (60s throttle)
-- **Slash Commands** — `/m2s-status`, `/m2s-review`, `/m2s-run`
+- **MCP Server** — Claude can call `m2s_status`, `m2s_search_sessions`, `m2s_recall`, `m2s_run_pipeline`, `m2s_obsidian_sync`, and `m2s_obsidian_open` directly
+- **Stop Hook** — auto-extracts sessions after each Claude response (60s throttle), then runs `m2s learn` in the same background subshell (a no-op unless `learning.enabled` is `true`)
+- **UserPromptSubmit Hook** — pipes each prompt through `m2s recall` to inject relevant skill descriptions; fail-open (exits 0 and stays silent unless `recall.enabled` is `true`)
+- **Slash Commands** — `/m2s-status`, `/m2s-review`, `/m2s-run`, `/m2s-obsidian`
 - **Skill** — Claude auto-invokes when you ask about session history or patterns
 - **Analyst Agent** — subagent for deep database analysis
 
@@ -147,7 +154,32 @@ Configuration lives at `~/.claude/mem2skills/config.yaml`. Edit it directly or u
 | `lifecycle.fresh_days` | `30` | Days before a skill moves from fresh to aging |
 | `lifecycle.aging_days` | `90` | Days before a skill becomes stale |
 | `lifecycle.stale_days` | `180` | Days before a skill is eligible for auto-retire |
-| `lifecycle.merge_similarity_threshold` | `0.8` | Jaccard threshold for merging similar skills |
+| `lifecycle.merge_similarity_threshold` | `0.8` | Jaccard threshold for merging similar skills (also gates near-duplicate candidates before minting) |
+
+### Recall
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `recall.enabled` | `false` | Master switch for `m2s recall` and the prompt-time injection hook. Off by default — see [Enabling skill recall](#enabling-skill-recall-experimental). |
+| `recall.k` | `5` | Maximum skills returned per query |
+| `recall.max_tokens` | `800` | Token budget for the rendered context block |
+
+The remaining `recall.*` keys (`lambda_recency`, `half_life_days`, `lambda_usage`, `lambda_verified`, `mmr_lambda`, `rerank`) are recorded placeholders for scoring terms that are pending an ablation study — nothing reads them yet.
+
+### Learning
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `learning.enabled` | `false` | Master switch for the whole loop: impression logging, trials, attribution, and evidence-gated promotion. Off by default — see [Enabling continual learning](#enabling-continual-learning-experimental). |
+| `learning.trial_slots` | `1` | Staged candidates explored per recall; they occupy the *last* slots of `k`, never displacing an earned result |
+| `learning.holdout_rate` | `0.1` | Fraction of recalls logged as impressions but **not** injected — the control arm |
+| `learning.min_sessions` | `2` | Distinct sessions of successful application required to promote |
+| `learning.min_success_rate` | `0.5` | Wilson lower bound required to promote (and to protect a stale skill from retirement) — 4 clean applications clear it, more once any has failed |
+| `learning.attribution_window_min` | `60` | Minutes after recall in which tool use can count as an application |
+| `learning.attribution_ttl_days` | `7` | Unattributable after this many days ⇒ `expired`, excluded from evidence entirely |
+| `learning.spool_max_bytes` | `1048576` | Impression-spool cap; appends are refused past it |
+
+Unlike the `recall.*` placeholders, every `learning.*` key is read by code.
 
 ### Obsidian
 
@@ -180,6 +212,63 @@ m2s promote my-skill-name
 
 This moves the skill from `staging/` to `~/.claude/skills/` where Claude Code loads it.
 
+### Enabling skill recall (experimental)
+
+Recall retrieves active skills relevant to a prompt via FTS5 BM25 and renders them into a token-budgeted context block. It ships **disabled by default** — the latency gate passes (p95 ≈ 13–35 ms at 20,000 skills, run-to-run, under the 50 ms gate), but the pre-registered retrieval-quality ablation has not been run yet, so there is no evidence yet that injection helps. To opt in:
+
+```bash
+m2s config --set recall.enabled true
+
+# Verify readiness and try it out
+m2s doctor
+m2s recall "fix a flaky pytest fixture" --k 5 --format text
+```
+
+With the plugin installed, the `UserPromptSubmit` hook then injects matching skill descriptions on every prompt. `m2s recall` is safe to leave wired into hooks: it exits 0 silently when disabled, when the database is missing, or when nothing matches. Rendered output passes through the same secret redaction as the rest of the pipeline.
+
+### Enabling continual learning (experimental)
+
+Learning closes the loop: each recalled skill is logged as an *impression*, and
+`m2s learn` later checks whether that skill's tool sequence actually recurred in
+the session and succeeded. The resulting evidence promotes staged skills and
+protects proven skills from age-based retirement. It ships **disabled by default**
+— with `learning.enabled: false` nothing is spooled and every lifecycle decision
+is identical to v0.4. To opt in:
+
+```bash
+m2s config --set recall.enabled true      # learning needs recall to produce impressions
+m2s config --set learning.enabled true
+
+# Readiness: schema version, spool size, unattributed impressions, trials in flight
+m2s doctor
+
+# Attribute outcomes without writing anything, then for real
+m2s learn --dry-run
+m2s learn
+```
+
+With the plugin installed, the `Stop` hook runs `m2s extract && m2s learn` in the
+background after each response, so no manual step is needed.
+
+What to expect, and what not to:
+
+- **Trials.** Only active skills are recalled, so staged skills would never earn
+  evidence. `learning.trial_slots` staged candidates therefore ride along in the
+  last slots of each recall and are labelled `_(unverified trial candidate)_` in
+  the injected block. Set `learning.trial_slots: 0` to turn exploration off.
+- **Holdout.** 10% of recalls (`learning.holdout_rate`) log the impression but
+  inject nothing. This is the control arm — without it, "the skill was applied"
+  only means "we suggested it and then saw its tools".
+- **Privacy.** The spool at `~/.claude/mem2skills/impressions.jsonl` (mode 0600)
+  stores a SHA-256 fingerprint of the sorted query terms and a term count. Your
+  prompt text is never written to it.
+- **Idempotence.** Evidence counters are recomputed as aggregates, so running
+  `m2s learn` repeatedly is safe.
+- **No evidence yet that it helps.** The pre-registered gate **G10** (treatment vs
+  holdout application rate over ≥ 30 sessions) is unrun; see
+  `tasks/qa_recall_deploy.md`. Treat this as an instrument for collecting that
+  evidence, not as a proven improvement.
+
 ### Export to other platforms
 
 ```bash
@@ -202,6 +291,25 @@ See the [Obsidian User Guide](obsidian_user_guide.md) for graph navigation,
 live sync into a running instance, and troubleshooting.
 
 ## Upgrading
+
+### From 0.4.x to 0.5.0-dev
+
+v0.5.0-dev adds the skill-recall surfaces: schema v5 (`skills_fts` FTS5 index with
+sync triggers, plus bitemporal `skills.valid_from` / `valid_to` columns), the
+`m2s doctor` and `m2s recall` commands, the `m2s_recall` MCP tool, and the
+plugin's `UserPromptSubmit` hook.
+
+It also adds the continual-learning loop: schema v6 (`recall_impressions` table,
+four evidence columns on `skills`), the `m2s learn` command, and the `learning.*`
+config block.
+
+No manual migration step is needed: the v4 → v5 → v6 migrations are automatic,
+additive, and idempotent — an existing database upgrades in place the first time it
+is opened, and all pre-existing read paths keep working. Recall stays **off** until
+you set `recall.enabled: true` (see
+[Enabling skill recall](#enabling-skill-recall-experimental)), and learning stays
+**off** until you set `learning.enabled: true` (see
+[Enabling continual learning](#enabling-continual-learning-experimental)).
 
 ### From 0.1.1 to 0.4.0-dev
 

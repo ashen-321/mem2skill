@@ -10,6 +10,8 @@ mem2skills is a local-first system that extracts patterns from agent session log
 - 🔬 **Analyze**: Discover recurring patterns and workflows
 - ⚗️ **Synthesize**: Generate SKILL.md files automatically
 - 🔄 **Lifecycle**: Manage skills with decay, refresh, and merge
+- 🧠 **Recall** (experimental, off by default): BM25 retrieval of active skills at prompt time
+- 🔁 **Learn** (experimental, off by default): closes the loop — recall impressions, outcome attribution, evidence-gated promotion
 - 🔒 **Privacy**: Local-only processing with secret redaction
 - 📦 **Multi-platform**: Export skills to Cursor, Copilot, Windsurf, Aider
 
@@ -144,6 +146,91 @@ m2s promote <skill-name>
 
 This installs the skill to `~/.claude/skills/` where Claude Code will load it.
 
+### 5. Skill recall (experimental, off by default)
+
+Schema v5 adds a query-time retrieval path: an FTS5 index (`skills_fts`) over the
+skill registry, ranked by BM25. When enabled, the Claude Code plugin's
+`UserPromptSubmit` hook pipes each prompt through `m2s recall` and injects a
+token-budgeted block of matching active-skill descriptions into the context. The
+`m2s_recall` MCP tool provides the same lookup as an explicit pull channel.
+
+```bash
+# Inspect readiness (schema version, row counts, skills_fts, recall config)
+m2s doctor
+
+# Try a query manually (silent until enabled)
+m2s recall "debug a failing docker build" --k 5 --format text
+
+# Opt in
+m2s config --set recall.enabled true
+```
+
+**Honest status:** recall ships disabled deliberately. The latency gate passes
+(p95 ≈ 13–35 ms at 20,000 skills, run-to-run, under the 50 ms gate), but the pre-registered retrieval-quality ablation
+has not yet been run — it first needs a human-reviewed corpus of 20–50 active
+skills. The `recall.lambda_*` / `mmr_lambda` / `rerank` config keys are recorded
+placeholders that nothing reads yet. Both the hook and the CLI are fail-open:
+they exit 0 and stay silent when recall is disabled, the database is missing, or
+nothing matches.
+
+### 6. Continual learning (experimental, off by default)
+
+Recall alone is a read path: skills are suggested but nothing observes whether the
+suggestion helped. Schema v6 closes the loop:
+
+```
+recall ──► impression ──► outcome attribution ──► evidence ──► promote / protect ──┐
+   ▲                                                                              │
+   └──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Impression** — every recalled skill is appended to a JSONL spool
+  (`~/.claude/mem2skills/impressions.jsonl`), off the database write path so the
+  prompt turn stays read-only. Only a `sha256` fingerprint of the sorted query
+  terms and a term count are stored; **the raw prompt is never spooled.**
+- **Attribution** — `m2s learn` drains the spool and, for each impression, checks
+  whether the skill's `tool_sequence` recurred in that session as a bounded-gap
+  subsequence (gap ≤ 2, requiring at least one non-trivial tool) within
+  `learning.attribution_window_min` minutes, and whether those tool calls
+  succeeded. Outcomes: `applied_success`, `applied_failure`, `not_applied`,
+  `unattributable`, `expired`.
+- **Evidence** — per-skill counters (`use_count`, `success_count`, `fail_count`,
+  `last_used`) are **recomputed** as aggregates over the impression log, never
+  incremented, so `m2s learn` is idempotent.
+- **Promotion** — a staged skill activates only after ≥ `learning.min_sessions`
+  *distinct* sessions of successful application **and** a Wilson lower bound
+  ≥ `learning.min_success_rate`, normalized by impressions (opportunity) rather
+  than applications, so a self-sealing top-k cannot inflate itself.
+- **Protection, not retirement** — evidence can only *spare* a stale skill from
+  age-based retirement. It never adds a retirement reason and never reorders
+  eviction, because retirement moves files irreversibly.
+- **Trials** — only active skills are recalled, so staged skills could never earn
+  evidence. `learning.trial_slots` staged candidates therefore occupy the **last**
+  slots of `k` (never displacing an earned result) and are disclosed inline as
+  `_(unverified trial candidate)_`.
+- **Holdout** — with probability `learning.holdout_rate` the impression is logged
+  but nothing is injected. Without this control arm, attribution would only
+  measure suggestibility, not usefulness.
+
+```bash
+# Inspect readiness (schema version, spool bytes, unattributed impressions, trials)
+m2s doctor
+
+# Opt in, then attribute outcomes and promote on evidence
+m2s config --set learning.enabled true
+m2s learn --dry-run
+m2s learn
+```
+
+**Honest status:** learning ships disabled deliberately. `learning.enabled: false`
+means byte-identical behaviour — no spool writes, no trials, no evidence gate, and
+the same lifecycle decisions as v0.4 (covered by an explicit anti-fork test). The
+pre-registered gate **G10** (treatment vs holdout application rate over ≥ 30
+sessions) has not been measured, so there is no evidence yet that the loop
+improves anything; see `tasks/qa_recall_deploy.md`. When enabled, the plugin's
+`Stop` hook chains `m2s extract && m2s learn` in a single locked background
+subshell.
+
 ## Commands
 
 | Command | Description |
@@ -156,6 +243,9 @@ This installs the skill to `~/.claude/skills/` where Claude Code will load it.
 | `m2s retire <name>` | Archive a skill |
 | `m2s update` | Run lifecycle management |
 | `m2s status` | Show system statistics |
+| `m2s doctor` | Corpus health: schema version, pipeline reach, skill states, recall + learning readiness |
+| `m2s recall <query>` | Retrieve active skills relevant to a query (requires `recall.enabled`) |
+| `m2s learn` | Attribute recall outcomes and promote on evidence (requires `learning.enabled`) |
 | `m2s list` | List all skills |
 | `m2s export` | Export skills to other platforms |
 | `m2s run` | Run full pipeline |
@@ -170,6 +260,8 @@ Configuration is stored in `~/.claude/mem2skills/config.yaml`. You can customize
 - Analysis thresholds (min frequency, score)
 - Synthesis parameters (auto-promote threshold, max skills)
 - Lifecycle settings (decay tiers, merge similarity)
+- Recall settings (enabled flag, top-k, token budget)
+- Learning settings (enabled flag, trial slots, holdout rate, promotion evidence thresholds, attribution window)
 
 See `docs/getting_started.md` for detailed configuration options.
 
@@ -178,7 +270,7 @@ See `docs/getting_started.md` for detailed configuration options.
 mem2skills uses:
 
 - **SQLite** with WAL mode for concurrent access
-- **FTS5** for full-text search on patterns and tool uses
+- **FTS5** for full-text search on patterns, tool uses, and skills (BM25 recall)
 - **Jinja2** templates for deterministic skill generation (no LLM required)
 - **TOOL_SEMANTICS** mapping — 20 entries converting raw tool names to semantic actions, reasoning, and verification
 - **Intent classification** — workflow categorization from tool combinations

@@ -174,6 +174,11 @@ mem2skills/
   to the user's link-resolution settings and basename collisions.
 - **Naming** is deterministic: slugified titles; memory notes get a `-<hash8>` suffix from
   `content_hash` so re-extraction keeps identities stable.
+- **Lineage** — skill notes carry a `## Lineage` section rendering the skill's
+  `skill_transitions` history (timestamp, `from_state → to_state`, reason). When a retirement
+  reason names a successor (`merged into 'x'`), the entry wikilinks to the surviving skill's
+  note and the frontmatter gains a `successor:` field, so retired → survivor edges are
+  navigable in the graph.
 - **Config** (`config.yaml`):
 
   ```yaml

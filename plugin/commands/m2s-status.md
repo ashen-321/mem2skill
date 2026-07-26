@@ -14,3 +14,5 @@ m2s status
 ```
 
 Format the output as a concise summary with counts and last-run info. If there are zero sessions, suggest running `m2s extract`.
+
+If the user asks for deeper corpus health (schema version, row counts per table, skills by state, recall readiness), run `m2s doctor` instead.

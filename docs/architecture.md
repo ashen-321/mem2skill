@@ -4,6 +4,8 @@
 
 mem2skills is a local-first continuous learning system. It reads Claude Code session logs, extracts structured data into SQLite, discovers patterns, and generates reusable skills — all offline, all deterministic, no LLM required.
 
+A current architecture diagram lives at `docs/mem2skills_v0.5_architecture.svg` (also `.png`) — it extends the v0.4 diagram (`docs/mem2skills_v0.4_architecture.svg`) with the Obsidian knowledge-graph export band (stage 6), the query-time recall read path (stage 7) and the evidence loop (stage 8). Stages 7 and 8 are drawn as shipped-but-default-off, with their pre-registered gate status (G8 measured; G1–G7, G9, G10 undecided) on the face of the diagram.
+
 ```
 ~/.claude/
 ├── projects/                          # READ-ONLY — Claude Code session logs
@@ -24,10 +26,10 @@ mem2skills is a local-first continuous learning system. It reads Claude Code ses
 
 ## Pipeline
 
-The pipeline runs in four sequential phases:
+The pipeline runs in four sequential phases, plus an opt-in fifth (`Learn`, off by default):
 
 ```
-Extract ──► Analyze ──► Synthesize ──► Update
+Extract ──► Analyze ──► Synthesize ──► Update ──► [Learn]
 ```
 
 ### Extract
@@ -65,6 +67,56 @@ Generates `SKILL.md` files from high-scoring patterns using Jinja2 templates. No
 
 Manages skill lifecycle: decay tiers (fresh → active → aging → stale), refresh on pattern re-observation, merge of similar skills, and auto-retirement of low-scoring stale skills.
 
+### Learn (opt-in)
+
+Attributes recall impressions to session outcomes and turns the result into per-skill evidence, which gates promotion and protects high-evidence skills from age-based retirement. No-ops with exit 0 unless `learning.enabled` is `true`. See [Continual Learning](#continual-learning-experimental-off-by-default).
+
+## Skill Recall (experimental, off by default)
+
+Schema v5 adds a query-time read path over the skill registry. When `recall.enabled` is `true`, the dataflow on every prompt is:
+
+```
+prompt ──► UserPromptSubmit hook ──► m2s recall ──► skills_fts (FTS5 BM25)
+                                                        │
+     injected context block ◄── render_context ◄── ranked rows
+```
+
+- **`recall_skills()`** (`db/queries.py`) sanitizes the raw prompt to alphanumeric terms (`[A-Za-z0-9_]{3,}`, capped at 32) before it reaches FTS5 `MATCH`, ranks by BM25 (`ORDER BY fts.rank`), and supports an optional project filter and an optional `as_of` timestamp evaluated against the skill's validity interval (time travel).
+- **`render_context()`** (`core/curator.py`) renders ranked skills (header + description, no body) greedily under a token budget (default 800, estimated at ~len/4), stopping at the first overflow so a smaller budget always yields a prefix of a larger one. Every rendered field passes through the secret redactor.
+- **Bitemporal validity**: v5 adds `skills.valid_from` (set at promotion) and `skills.valid_to` (set at every retirement path), so `as_of` queries reconstruct the active set at any point in time.
+- **Fail-open contract**: the hook and `m2s recall` exit 0 silently when recall is disabled, the database is absent, or nothing matches — a prompt turn is never blocked.
+
+The v4 → v5 migration is automatic, additive, and idempotent: `skills_fts` is an external-content FTS5 index kept in sync by three triggers, and a v4 database upgrades in place on first open with all pre-existing read paths intact. Recall ships disabled by default: the latency gate passes (p95 ≈ 13–35 ms at 20k skills, under the 50 ms gate) but the pre-registered retrieval-quality ablation is still pending.
+
+## Continual Learning (experimental, off by default)
+
+Recall is a read path — it suggests skills but observes nothing. Schema v6 adds the write-back half, gated behind a single switch (`learning.enabled`, default `false`):
+
+```
+prompt ──► recall ──► impressions.jsonl (spool, off the DB write path)
+                                  │
+   Stop hook: m2s extract ──► m2s learn ──► attribution ──► evidence counters
+                                                                │
+                    promote (staged→active) / protect from retirement
+                                                                │
+                                                          back into recall
+```
+
+- **Impression spool** (`core/impressions.py`). The prompt path stays read-only (`?mode=ro`) so it cannot contend with a concurrent `m2s extract`. Each recalled skill is appended as one JSON line to `~/.claude/mem2skills/impressions.jsonl` — a single `os.write` under `PIPE_BUF` (4096) on an `O_APPEND` descriptor (mode 0600), so parallel sessions cannot interleave. Appends are refused past `learning.spool_max_bytes`.
+- **Privacy**: only `query_hash = sha256(" ".join(sorted(terms)))` and `term_count` are recorded. The raw prompt — which may carry secrets, hostnames, or customer names — is never written to the spool.
+- **Trials (explore)**. Only `active` skills are recalled, so a staged skill could never earn evidence. `recall_trial_candidates()` (`db/queries.py`) fills the **last** `learning.trial_slots` positions of `k` with staged candidates that pass the novelty gate, have an attached pattern, are under the impression cap, and are not retired. No new lifecycle state is introduced — trials are auditable via `recall_impressions.state_at_recall` — and `_render_skill` (`core/curator.py`) discloses them as `_(unverified trial candidate)_`.
+- **Holdout (control arm)**. With probability `learning.holdout_rate` the impressions are logged with `rendered=0` and nothing is injected. Without it, attribution measures only suggestibility (we injected the skill, then observed its tools) rather than usefulness.
+- **Attribution** (`core/learner.py`). `m2s learn` drains the spool by atomic `rename` to `.processing`, inserts rows (`INSERT OR IGNORE` against the UNIQUE key, so replays are safe), then for each unattributed impression tests whether the skill's `patterns.tool_sequence` occurs in that session's `tool_uses` as a **bounded-gap subsequence** (gap ≤ 2) containing at least one non-`BASIC_TOOLS` tool, within `learning.attribution_window_min` minutes of recall. Timestamps are parsed, not string-compared: transcripts write `...Z` while the package writes naive `%Y-%m-%dT%H:%M:%S`.
+- **Outcomes**: `applied_success` / `applied_failure` (from `tool_uses.success` over the matched span; `episodes.success_signal` is used only when present, since `episodes` is written by `m2s abstract`, not by a default run), `not_applied`, `unattributable` (no pattern or no tool sequence — e.g. error-recovery skills, which are consequently **exempt** from evidence-based retirement), and `expired` past `learning.attribution_ttl_days`, which is excluded from both numerator and denominator.
+- **Evidence, recomputed not incremented**. `skills.use_count / success_count / fail_count / last_used` are written as `SELECT COUNT(*)` aggregates over `recall_impressions`, so running `m2s learn` twice yields identical aggregates. Success is normalized by **impressions (opportunity)**, not applications, so a self-sealing top-k cannot inflate itself. One `skill_usage` row is written per confirmed application.
+- **Evidence-gated promotion**. `wilson_lower_bound()` (`core/evidence.py`) is the only statistic (Laplace was rejected: n=1 → 0.67 would promote instantly). A staged skill promotes only with ≥ `learning.min_sessions` **distinct** sessions of `applied_success` **and** a Wilson lower bound ≥ `learning.min_success_rate`, and it goes through the existing single writer `_promote_skill()` so the transition is still logged and the `max_active` cap still applies.
+- **Protection, never a new retirement reason**. Evidence is consumed in `updater._auto_retire` only to *skip* a stale skill whose Wilson bound clears the bar. `_enforce_max_skills` ordering is untouched, because retirement moves files irreversibly via `_archive_skill_file`.
+- **Graceful degradation**: `has_evidence_columns()` lets every reader work against a v5 database that was never migrated; `recall_trial_candidates()` returns `[]` when `recall_impressions` is absent.
+
+The v5 → v6 migration is additive and idempotent: a new `recall_impressions` table (deliberately **no FK to `sessions`** — at prompt time the session row does not exist yet; `session_key` is the transcript stem, exactly how `sessions.session_id` is derived), four evidence columns on `skills`, a `UNIQUE(skill_id, session_id, used_at)` index on `skill_usage`, and a narrowed `skills_fts_update` trigger (`AFTER UPDATE OF skill_name, display_name, description, template_content`) so counter bumps no longer reindex four text columns per write.
+
+Learning ships **off**: with `learning.enabled: false` there are no spool writes, no trials, no evidence gate, and lifecycle decisions are identical to v0.4 (asserted by an anti-fork test in `tests/unit/test_updater.py`). The pre-registered gate **G10** — treatment vs holdout application rate over ≥ 30 sessions — has not been measured, so there is no evidence yet that the loop improves outcomes.
+
 ## Database
 
 Single SQLite file (`mem2skills.db`) with WAL mode for concurrent read safety.
@@ -77,8 +129,9 @@ Single SQLite file (`mem2skills.db`) with WAL mode for concurrent read safety.
 | `messages` | Individual messages within sessions |
 | `tool_uses` | Tool invocations with input/output |
 | `patterns` | Discovered patterns with scores |
-| `skills` | Skill registry (lifecycle state, decay tier, score) |
-| `skill_usage` | When skills are invoked |
+| `skills` | Skill registry (lifecycle state, decay tier, score, bitemporal `valid_from`/`valid_to`, evidence counters; schema v6) |
+| `skill_usage` | When skills are invoked (one row per attributed application) |
+| `recall_impressions` | One row per recalled skill: query fingerprint, rank, rendered/holdout flag, attributed outcome (schema v6) |
 | `memory_entries` | Extracted MEMORY.md content |
 | `pipeline_runs` | Execution history |
 | `processing_log` | Detailed operation logs |
@@ -86,13 +139,14 @@ Single SQLite file (`mem2skills.db`) with WAL mode for concurrent read safety.
 
 ### Full-Text Search (FTS5)
 
-Three FTS5 virtual tables with automatic trigger-based sync:
+Four FTS5 virtual tables with automatic trigger-based sync:
 
 | FTS Table | Indexed Columns |
 |-----------|----------------|
 | `tool_uses_fts` | tool_name, input_params, output |
 | `patterns_fts` | description, tool_sequence, context_tags |
 | `memory_entries_fts` | content |
+| `skills_fts` | skill_name, display_name, description, template_content (external content; schema v5) |
 
 ### Indexes
 
@@ -116,7 +170,7 @@ The plugin integrates mem2skills directly into Claude Code sessions:
 plugin/
 ├── .claude-plugin/plugin.json   # Manifest
 ├── .mcp.json                    # MCP server config
-├── hooks/                       # Stop hook for auto-extraction
+├── hooks/                       # Stop hook (auto-extraction) + UserPromptSubmit hook (skill recall)
 ├── commands/                    # Slash commands (/m2s-status, etc.)
 ├── skills/                      # Model-invokable skill
 └── agents/                      # Analyst subagent
@@ -124,13 +178,16 @@ plugin/
 
 ### MCP Server
 
-Exposes three tools over stdio transport:
+Exposes six tools over stdio transport:
 
 | Tool | Type | Purpose |
 |------|------|---------|
 | `m2s_status` | Read-only | Pipeline health, counts, recent sessions, top tools |
 | `m2s_search_sessions` | Read-only | FTS5 search over tool uses |
+| `m2s_recall` | Read-only | BM25 skill retrieval (JSON) — the manual pull channel, available even while automatic injection is disabled |
 | `m2s_run_pipeline` | Write | Trigger pipeline phases via subprocess |
+| `m2s_obsidian_sync` | Write | Export the knowledge graph into an Obsidian vault |
+| `m2s_obsidian_open` | Read-only | Open a synced note in a running Obsidian instance |
 
 Read-only tools open the database with `?mode=ro`. The pipeline runner shells out to the `m2s` CLI for safe isolation.
 
@@ -138,7 +195,11 @@ The tool logic lives in `src/mem2skills/mcp_tools.py` (pure functions, no fastmc
 
 ### Stop Hook
 
-Fires after each Claude response. A 60-second throttle prevents redundant extraction — if the last run was < 60s ago, the hook exits immediately. Extraction runs in the background via `nohup`.
+Fires after each Claude response. A 60-second throttle prevents redundant extraction — if the last run was < 60s ago, the hook exits immediately. Extraction runs in the background via `nohup`, chained as `m2s extract && m2s learn` inside a **single** backgrounded subshell holding the same lock, so attribution can never race the extraction it depends on. `m2s learn` self-no-ops when `learning.enabled` is false.
+
+### UserPromptSubmit Hook
+
+Fires on every prompt. `on-prompt-submit.sh` pipes the prompt (delivered on stdin) through `timeout 3 m2s recall ... || true` and writes the rendered skill block to stdout — the injection channel. It also parses the hook envelope for `transcript_path` and forwards `--session-key` (the transcript stem) and `--project`, which is what makes an impression attributable to a session. It is strictly fail-open: it exits 0 when `m2s` is missing, the database is absent, stdin is empty or malformed, recall is disabled, or the query times out. A prompt turn is never blocked.
 
 ## Source Layout
 

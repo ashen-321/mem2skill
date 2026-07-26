@@ -63,7 +63,7 @@ def test_schema_version(db_conn):
     """Test schema version tracking."""
     cursor = db_conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
     version = cursor.fetchone()[0]
-    assert version == 4
+    assert version == 6
 
 
 @pytest.mark.unit
@@ -262,12 +262,14 @@ def test_v2_columns_exist(db_conn):
 
 @pytest.mark.unit
 def test_v1_to_v3_migration(test_config):
-    """Test chained migration from v1 schema through v2, v3, to v4."""
+    """Test chained migration from v1 schema through v2, v3, v4, v5, to v6."""
     from mem2skills.db.schema import (
         SCHEMA_VERSION,
         _migrate_v1_to_v2,
         _migrate_v2_to_v3,
         _migrate_v3_to_v4,
+        _migrate_v4_to_v5,
+        _migrate_v5_to_v6,
     )
     db_path = test_config.get("paths.database")
 
@@ -390,6 +392,17 @@ def test_v1_to_v3_migration(test_config):
     assert "drift_kpis" in v4_tables
     assert "skill_provenance" in v4_tables
 
+    # Run v4→v5 migration (skill recall)
+    _migrate_v4_to_v5(conn)
+    conn.execute("SELECT valid_from, valid_to FROM skills LIMIT 0")
+    v5_tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    assert "skills_fts" in v5_tables
+
+    # Run v5→v6 migration (continual learning evidence)
+    _migrate_v5_to_v6(conn)
+    conn.execute("SELECT use_count, success_count, fail_count, last_used FROM skills LIMIT 0")
+    conn.execute("SELECT skill_id, outcome FROM recall_impressions LIMIT 0")
+
     # Verify version updated
     version = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").fetchone()[0]
     assert version == SCHEMA_VERSION
@@ -397,6 +410,8 @@ def test_v1_to_v3_migration(test_config):
     # Migrations are idempotent
     _migrate_v2_to_v3(conn)
     _migrate_v3_to_v4(conn)
+    _migrate_v4_to_v5(conn)
+    _migrate_v5_to_v6(conn)
     conn.close()
 
 
@@ -428,3 +443,336 @@ def test_skill_state_transitions(db_conn, sample_skill_data):
     row = cursor.fetchone()
     assert row[0] == "active"
     assert row[1] is not None  # promoted_at should be set
+
+
+@pytest.mark.unit
+def test_fresh_init_reports_current_schema_and_skills_fts_queryable(test_config):
+    """Test a fresh database is at the current schema with a queryable skills_fts."""
+    db_path = test_config.get("paths.database")
+    conn = init_database(db_path)
+
+    version = conn.execute(
+        "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
+    ).fetchone()[0]
+    assert version == 6
+
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "skills_fts" in tables
+
+    # Empty index still answers MATCH queries
+    rows = conn.execute(
+        "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", ("pytest",)
+    ).fetchall()
+    assert rows == []
+
+    conn.close()
+
+
+@pytest.mark.unit
+def test_skills_fts_triggers_stay_in_sync(db_conn):
+    """Test insert/update/delete on skills is mirrored in skills_fts."""
+    db_conn.execute(
+        """
+        INSERT INTO skills (skill_id, skill_name, display_name, description, template_content)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        ("skill-fts-001", "pytest-runner", "Pytest Runner",
+         "run the pytest suite", "invoke pytest with coverage"),
+    )
+    db_conn.commit()
+
+    def match(term):
+        return [
+            row[0]
+            for row in db_conn.execute(
+                "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", (term,)
+            )
+        ]
+
+    # Insert indexed
+    assert match("pytest") == ["skill-fts-001"]
+
+    # Update reflected, old terms dropped
+    db_conn.execute(
+        "UPDATE skills SET description = ?, template_content = ? WHERE skill_id = ?",
+        ("lint with ruff", "invoke ruff check", "skill-fts-001"),
+    )
+    db_conn.commit()
+    assert match("ruff") == ["skill-fts-001"]
+    assert match("suite") == []  # term only present in the replaced description
+
+    # Delete removes the index entry
+    db_conn.execute("DELETE FROM skills WHERE skill_id = ?", ("skill-fts-001",))
+    db_conn.commit()
+    assert match("ruff") == []
+    db_conn.execute("INSERT INTO skills_fts(skills_fts) VALUES('integrity-check')")
+
+
+@pytest.mark.unit
+def test_migrate_v4_to_v5_backfills_existing_skills(test_config):
+    """Test upgrading a v4 database creates skills_fts and backfills it."""
+    from mem2skills.db.schema import _migrate_v4_to_v5
+
+    db_path = test_config.get("paths.database")
+    conn = init_database(db_path)
+
+    # Roll the database back to a v4 state: no skills_fts, no triggers
+    for trigger in ("skills_fts_insert", "skills_fts_delete", "skills_fts_update"):
+        conn.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+    conn.execute("DROP TABLE IF EXISTS skills_fts")
+    conn.execute("DELETE FROM schema_version WHERE version >= 5")
+    conn.commit()
+
+    # Pre-existing skills rows, written while no FTS index existed
+    conn.executemany(
+        """
+        INSERT INTO skills (skill_id, skill_name, display_name, description, template_content)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        [
+            ("skill-v4-001", "pytest-runner", "Pytest Runner",
+             "run the pytest suite", "invoke pytest with coverage"),
+            ("skill-v4-002", "ruff-fixer", "Ruff Fixer",
+             "lint with ruff", "invoke ruff check --fix"),
+        ],
+    )
+    conn.commit()
+    assert conn.execute(
+        "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
+    ).fetchone()[0] == 4
+
+    _migrate_v4_to_v5(conn)
+
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "skills_fts" in tables
+    assert conn.execute(
+        "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
+    ).fetchone()[0] == 5
+
+    # Backfilled from the rows that predate the index
+    assert [
+        row[0]
+        for row in conn.execute(
+            "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", ("pytest",)
+        )
+    ] == ["skill-v4-001"]
+    assert [
+        row[0]
+        for row in conn.execute(
+            "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", ("ruff",)
+        )
+    ] == ["skill-v4-002"]
+
+    conn.close()
+
+
+@pytest.mark.unit
+def test_migrate_v4_to_v5_idempotent(test_config):
+    """Test re-running the v5 migration neither errors nor duplicates index rows."""
+    from mem2skills.db.schema import _migrate_v4_to_v5
+
+    db_path = test_config.get("paths.database")
+    conn = init_database(db_path)
+    conn.execute(
+        """
+        INSERT INTO skills (skill_id, skill_name, display_name, description, template_content)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        ("skill-idem-001", "pytest-runner", "Pytest Runner",
+         "run the pytest suite", "invoke pytest with coverage"),
+    )
+    conn.commit()
+
+    _migrate_v4_to_v5(conn)
+    _migrate_v4_to_v5(conn)
+
+    assert [
+        row[0]
+        for row in conn.execute(
+            "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", ("pytest",)
+        )
+    ] == ["skill-idem-001"]
+    conn.execute("INSERT INTO skills_fts(skills_fts) VALUES('integrity-check')")
+
+    # Version row not duplicated
+    assert conn.execute(
+        "SELECT COUNT(*) FROM schema_version WHERE version = 5"
+    ).fetchone()[0] == 1
+
+    conn.close()
+
+
+@pytest.mark.unit
+def test_skills_validity_columns_default_null(db_conn, sample_skill_data):
+    """Test skills.valid_from / valid_to exist and default to NULL."""
+    columns = {row[1] for row in db_conn.execute("PRAGMA table_info(skills)")}
+    assert {"valid_from", "valid_to"}.issubset(columns)
+
+    db_conn.execute(
+        """
+        INSERT INTO skills (skill_id, skill_name, state, tier, score)
+        VALUES (:skill_id, :skill_name, :state, :tier, :score)
+        """,
+        sample_skill_data,
+    )
+    db_conn.commit()
+
+    row = db_conn.execute(
+        "SELECT valid_from, valid_to FROM skills WHERE skill_id = ?",
+        (sample_skill_data["skill_id"],),
+    ).fetchone()
+    assert row == (None, None)
+
+
+@pytest.mark.unit
+def test_fresh_init_carries_evidence_columns_and_impressions(db_conn):
+    """Test a fresh database is ready to record recall evidence."""
+    columns = {row[1] for row in db_conn.execute("PRAGMA table_info(skills)")}
+    assert {"use_count", "last_used", "success_count", "fail_count"}.issubset(columns)
+
+    tables = {row[0] for row in db_conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "recall_impressions" in tables
+
+
+@pytest.mark.unit
+def test_double_init_is_idempotent_at_v6(test_config):
+    """Test init_database twice leaves one v6 row and working evidence columns."""
+    db_path = test_config.get("paths.database")
+    init_database(db_path).close()
+    conn = init_database(db_path)
+
+    assert conn.execute("SELECT COUNT(*) FROM schema_version WHERE version = 6").fetchone()[0] == 1
+    conn.execute("SELECT use_count, success_count, fail_count, last_used FROM skills LIMIT 0")
+    conn.close()
+
+
+@pytest.mark.unit
+def test_migrate_v5_to_v6_on_a_database_already_carrying_the_columns(test_config):
+    """Test the v6 migration tolerates columns that already exist."""
+    from mem2skills.db.schema import _migrate_v5_to_v6
+
+    db_path = test_config.get("paths.database")
+    conn = init_database(db_path)
+    conn.execute("DELETE FROM schema_version WHERE version >= 6")
+    conn.commit()
+
+    _migrate_v5_to_v6(conn)
+    _migrate_v5_to_v6(conn)
+
+    assert conn.execute("SELECT COUNT(*) FROM schema_version WHERE version = 6").fetchone()[0] == 1
+    conn.close()
+
+
+@pytest.mark.unit
+def test_migrate_v5_to_v6_keeps_skills_fts_intact(test_config):
+    """Test the FTS trigger swap does not corrupt or empty the recall index."""
+    from mem2skills.db.schema import _migrate_v5_to_v6
+
+    db_path = test_config.get("paths.database")
+    conn = init_database(db_path)
+    conn.executemany(
+        "INSERT INTO skills (skill_id, skill_name, display_name, description, template_content) "
+        "VALUES (?,?,?,?,?)",
+        [
+            ("fts-v6-1", "pytest-runner", "Pytest Runner", "run the pytest suite", "pytest -q"),
+            ("fts-v6-2", "ruff-fixer", "Ruff Fixer", "lint with ruff", "ruff check --fix"),
+        ],
+    )
+    conn.commit()
+    before = conn.execute("SELECT COUNT(*) FROM skills_fts").fetchone()[0]
+
+    conn.execute("DELETE FROM schema_version WHERE version >= 6")
+    conn.commit()
+    _migrate_v5_to_v6(conn)
+
+    assert conn.execute("SELECT COUNT(*) FROM skills_fts").fetchone()[0] == before
+    assert [
+        row[0] for row in conn.execute(
+            "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", ("pytest",)
+        )
+    ] == ["fts-v6-1"]
+    conn.execute("INSERT INTO skills_fts(skills_fts) VALUES('integrity-check')")
+    conn.close()
+
+
+@pytest.mark.unit
+def test_evidence_counter_update_does_not_disturb_the_fts_index(db_conn):
+    """Test the narrowed trigger: bumping a counter is not a text change.
+
+    `skills_fts_update` used to fire on every UPDATE of `skills`, so each
+    attribution pass would delete and reinsert four text columns per skill.
+    """
+    db_conn.execute(
+        "INSERT INTO skills (skill_id, skill_name, display_name, description, template_content) "
+        "VALUES (?,?,?,?,?)",
+        ("fts-trig-1", "pytest-runner", "Pytest Runner", "run the pytest suite", "pytest -q"),
+    )
+    db_conn.commit()
+    rows_before = db_conn.execute("SELECT COUNT(*) FROM skills_fts").fetchone()[0]
+
+    db_conn.execute(
+        "UPDATE skills SET use_count = 3, success_count = 2, fail_count = 1, "
+        "last_used = '2026-01-01T00:00:00' WHERE skill_id = 'fts-trig-1'"
+    )
+    db_conn.commit()
+
+    assert db_conn.execute("SELECT COUNT(*) FROM skills_fts").fetchone()[0] == rows_before
+    assert [
+        row[0] for row in db_conn.execute(
+            "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", ("pytest",)
+        )
+    ] == ["fts-trig-1"]
+
+    # A real text change still reindexes.
+    db_conn.execute(
+        "UPDATE skills SET description = 'lint with ruff' WHERE skill_id = 'fts-trig-1'"
+    )
+    db_conn.commit()
+    assert [
+        row[0] for row in db_conn.execute(
+            "SELECT skill_id FROM skills_fts WHERE skills_fts MATCH ?", ("ruff",)
+        )
+    ] == ["fts-trig-1"]
+    db_conn.execute("INSERT INTO skills_fts(skills_fts) VALUES('integrity-check')")
+
+
+@pytest.mark.unit
+def test_recall_impressions_rejects_duplicates(db_conn):
+    """Test the UNIQUE key makes a replayed impression a no-op."""
+    import sqlite3
+
+    row = ("sk-dup", "sess-1", "2026-01-01T00:00:00+00:00")
+    db_dup = "INSERT INTO recall_impressions (skill_id, session_key, recalled_at) VALUES (?,?,?)"
+    db_conn.execute(db_dup, row)
+    db_conn.commit()
+
+    with pytest.raises(sqlite3.IntegrityError):
+        db_conn.execute(db_dup, row)
+    db_conn.rollback()
+
+    db_conn.execute(
+        "INSERT OR IGNORE INTO recall_impressions (skill_id, session_key, recalled_at) VALUES (?,?,?)",
+        row,
+    )
+    db_conn.commit()
+    assert db_conn.execute("SELECT COUNT(*) FROM recall_impressions").fetchone()[0] == 1
+
+
+@pytest.mark.unit
+def test_skill_usage_rejects_duplicate_applications(db_conn):
+    """Test replaying attribution cannot double-insert a usage row."""
+    db_conn.execute(
+        "INSERT INTO sessions (session_id, project_name, file_path, start_time) VALUES (?,?,?,?)",
+        ("sess-u", "proj", "/tmp/sess-u.jsonl", "2026-01-01T00:00:00"),
+    )
+    db_conn.execute(
+        "INSERT INTO skills (skill_id, skill_name) VALUES (?,?)", ("sk-u", "usage-skill")
+    )
+    db_conn.commit()
+
+    sql = "INSERT OR IGNORE INTO skill_usage (skill_id, session_id, used_at) VALUES (?,?,?)"
+    db_conn.execute(sql, ("sk-u", "sess-u", "2026-01-01T00:05:00"))
+    db_conn.execute(sql, ("sk-u", "sess-u", "2026-01-01T00:05:00"))
+    db_conn.commit()
+
+    assert db_conn.execute("SELECT COUNT(*) FROM skill_usage").fetchone()[0] == 1

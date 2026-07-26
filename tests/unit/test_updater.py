@@ -215,6 +215,115 @@ class TestAutoRetire:
         assert row[0] == "active"
 
 
+class TestEvidenceProtection:
+    """The switch-off invariant: learning must not change any lifecycle decision.
+
+    Evidence is protection only — with the switch on it can spare a stale skill
+    that age alone would have retired, and it must never displace an eviction.
+    """
+
+    @staticmethod
+    def _stale_with_evidence(db_conn, test_config, skill_id, name,
+                             successes=10, failures=0):
+        old = (datetime.now(timezone.utc) - timedelta(days=200)).isoformat()
+        skill_dir = test_config.get("paths.claude_skills") / name
+        skill_dir.mkdir(parents=True)
+        skill_file = skill_dir / "SKILL.md"
+        skill_file.write_text("# Test")
+        _insert_active_skill(db_conn, skill_id, name, score=0.1, tier="stale",
+                            install_path=str(skill_file), promoted_at=old)
+        db_conn.execute(
+            "UPDATE skills SET success_count = ?, fail_count = ?, use_count = ? "
+            "WHERE skill_id = ?",
+            (successes, failures, successes + failures, skill_id),
+        )
+        db_conn.commit()
+
+    @staticmethod
+    def _updater(test_config):
+        return SkillUpdater(
+            db_path=test_config.get("paths.database"),
+            skills_dir=test_config.get("paths.claude_skills"),
+            archive_dir=test_config.get("paths.archive"),
+            config=test_config,
+        )
+
+    def test_switch_off_retires_despite_evidence(self, db_conn, test_config):
+        assert test_config.get("learning.enabled") is False
+        self._stale_with_evidence(db_conn, test_config, "s-ev-off", "evidenced-skill")
+
+        stats = self._updater(test_config).update()
+
+        assert stats["auto_retired"] == 1
+        state = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-ev-off'"
+        ).fetchone()[0]
+        assert state == "retired"
+
+    def test_switch_on_protects_high_evidence_skill(self, db_conn, test_config):
+        test_config.set("learning.enabled", True)
+        self._stale_with_evidence(db_conn, test_config, "s-ev-on", "evidenced-skill")
+
+        stats = self._updater(test_config).update()
+
+        assert stats["auto_retired"] == 0
+        state = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-ev-on'"
+        ).fetchone()[0]
+        assert state == "active"
+
+    def test_switch_on_still_retires_without_evidence(self, db_conn, test_config):
+        test_config.set("learning.enabled", True)
+        self._stale_with_evidence(db_conn, test_config, "s-ev-none", "unevidenced-skill",
+                                  successes=0, failures=0)
+
+        stats = self._updater(test_config).update()
+
+        assert stats["auto_retired"] == 1
+        state = db_conn.execute(
+            "SELECT state FROM skills WHERE skill_id = 's-ev-none'"
+        ).fetchone()[0]
+        assert state == "retired"
+
+    def test_switch_on_still_retires_on_weak_evidence(self, db_conn, test_config):
+        test_config.set("learning.enabled", True)
+        # 1 success / 3 failures: Wilson LB ~0.06, well under the 0.5 bar.
+        self._stale_with_evidence(db_conn, test_config, "s-ev-weak", "weak-skill",
+                                  successes=1, failures=3)
+
+        assert self._updater(test_config).update()["auto_retired"] == 1
+
+    def test_eviction_order_unchanged_by_evidence(self, db_conn, test_config):
+        """Evidence must not reorder ``_enforce_max_skills``.
+
+        Retirement there moves installed files irreversibly, so the loop is not
+        allowed to swap which skill goes — only the frozen score decides.
+        """
+        test_config.set("learning.enabled", True)
+        test_config.set("synthesis.max_active_skills", 2)
+
+        now = datetime.now(timezone.utc).isoformat()
+        for i in range(4):
+            _insert_active_skill(db_conn, f"s-ev-max-{i}", f"skill-ev-max-{i}",
+                                score=0.1 * (i + 1), promoted_at=now)
+        # Pile evidence onto the two lowest scorers: they must still be evicted.
+        db_conn.execute(
+            "UPDATE skills SET success_count = 20, fail_count = 0, use_count = 20 "
+            "WHERE skill_id IN ('s-ev-max-0', 's-ev-max-1')"
+        )
+        db_conn.commit()
+
+        stats = self._updater(test_config).update()
+
+        assert stats["evicted"] == 2
+        survivors = {
+            r[0] for r in db_conn.execute(
+                "SELECT skill_id FROM skills WHERE state = 'active'"
+            ).fetchall()
+        }
+        assert survivors == {"s-ev-max-2", "s-ev-max-3"}
+
+
 class TestPinning:
     def test_user_edit_auto_pins(self, updater, db_conn, test_config):
         skills_dir = test_config.get("paths.claude_skills")
@@ -605,3 +714,81 @@ class TestRetireSkill:
         db_conn.commit()
         with pytest.raises(ValueError, match="already retired"):
             updater.retire_skill("already-retired")
+
+
+class TestValidTo:
+    """Every retirement path must stamp valid_to so `as_of` recall stays honest."""
+
+    @pytest.mark.unit
+    def test_manual_retire_sets_valid_to(self, updater, db_conn):
+        _insert_active_skill(db_conn, "v-manual", "manual-retire")
+        updater.retire_skill("manual-retire")
+        state, retired_at, valid_to = db_conn.execute(
+            "SELECT state, retired_at, valid_to FROM skills WHERE skill_id = 'v-manual'"
+        ).fetchone()
+        assert state == "retired"
+        assert valid_to is not None and valid_to == retired_at
+
+    @pytest.mark.unit
+    def test_low_value_retire_sets_valid_to(self, updater, db_conn):
+        _insert_pattern(db_conn, "v-p-ls", tool_sequence="ls",
+                        pattern_type="command_pattern", metadata='{"command": "ls"}')
+        _insert_active_skill(db_conn, "v-low", "ls-cmd-low", pattern_id="v-p-ls")
+        stats = updater.update()
+        assert stats["low_value_retired"] == 1
+        retired_at, valid_to = db_conn.execute(
+            "SELECT retired_at, valid_to FROM skills WHERE skill_id = 'v-low'"
+        ).fetchone()
+        assert valid_to is not None and valid_to == retired_at
+
+    @pytest.mark.unit
+    def test_auto_retire_sets_valid_to(self, updater, db_conn):
+        old = (datetime.now(timezone.utc) - timedelta(days=200)).isoformat()
+        _insert_active_skill(db_conn, "v-auto", "stale-auto", score=0.1,
+                             tier="stale", promoted_at=old)
+        stats = updater.update()
+        assert stats["auto_retired"] >= 1
+        retired_at, valid_to = db_conn.execute(
+            "SELECT retired_at, valid_to FROM skills WHERE skill_id = 'v-auto'"
+        ).fetchone()
+        assert valid_to is not None and valid_to == retired_at
+
+    @pytest.mark.unit
+    def test_eviction_sets_valid_to(self, updater, db_conn):
+        updater.max_active = 1
+        now = datetime.now(timezone.utc).isoformat()
+        _insert_active_skill(db_conn, "v-keep", "evict-keep", score=0.9, promoted_at=now)
+        _insert_active_skill(db_conn, "v-evict", "evict-drop", score=0.1, promoted_at=now)
+        stats = updater.update()
+        assert stats["evicted"] == 1
+        retired_at, valid_to = db_conn.execute(
+            "SELECT retired_at, valid_to FROM skills WHERE skill_id = 'v-evict'"
+        ).fetchone()
+        assert valid_to is not None and valid_to == retired_at
+
+    @pytest.mark.unit
+    def test_merge_retirement_sets_valid_to(self, updater, db_conn):
+        now = datetime.now(timezone.utc).isoformat()
+        _insert_pattern(db_conn, "v-pm1", tool_sequence="Read|Agent|Edit")
+        _insert_pattern(db_conn, "v-pm2", tool_sequence="Read|Agent|Edit|Write")
+        _insert_active_skill(db_conn, "v-m1", "merge-keep", pattern_id="v-pm1",
+                             score=0.6, promoted_at=now)
+        _insert_active_skill(db_conn, "v-m2", "merge-drop", pattern_id="v-pm2",
+                             score=0.4, promoted_at=now)
+        db_conn.execute(
+            "INSERT INTO skill_merge_proposals (skill_a_id, skill_b_id, similarity)"
+            " VALUES ('v-m1', 'v-m2', 0.9)"
+        )
+        db_conn.commit()
+
+        updater.auto_merge = True
+        stats = updater.update()
+        assert stats["merged"] >= 1
+        retired_at, valid_to = db_conn.execute(
+            "SELECT retired_at, valid_to FROM skills WHERE skill_id = 'v-m2'"
+        ).fetchone()
+        assert valid_to is not None and valid_to == retired_at
+        # Survivor keeps an open validity interval
+        assert db_conn.execute(
+            "SELECT valid_to FROM skills WHERE skill_id = 'v-m1'"
+        ).fetchone()[0] is None

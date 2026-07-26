@@ -20,10 +20,13 @@ You have access to a local SQLite database of extracted Claude Code sessions at
 | Command | Purpose |
 |---------|---------|
 | `m2s status` | Show pipeline health, counts, last run |
+| `m2s doctor` | Corpus health: schema version, pipeline reach, skill states, recall + learning readiness |
+| `m2s recall "<query>" [--k N] [--format text\|json]` | Retrieve active skills relevant to a query via FTS5 BM25 (silent unless `recall.enabled` is true) |
 | `m2s extract --include-memory` | Parse session JSONL and MEMORY.md files into the database |
 | `m2s analyze --include-memory` | Discover patterns from sessions and memory entries |
 | `m2s synthesize` | Generate SKILL.md files from patterns |
-| `m2s run` | Run full session pipeline (extract → analyze → synthesize → update) |
+| `m2s learn [--dry-run]` | Attribute recall outcomes and promote skills on evidence (silent no-op unless `learning.enabled` is true) |
+| `m2s run` | Run full session pipeline (extract → analyze → synthesize → update → learn) |
 | `m2s promote <name>` | Promote a staged skill to active |
 | `m2s obsidian sync [--vault PATH] [--via files\|rest]` | Export memories, patterns, projects, and skills as wikilinked notes |
 | `m2s obsidian open [note]` | Open a synced note through the Local REST API or an Obsidian URI |
@@ -31,7 +34,9 @@ You have access to a local SQLite database of extracted Claude Code sessions at
 
 The plugin MCP server exposes equivalent `m2s_obsidian_sync` and
 `m2s_obsidian_open` tools. Prefer those tools in Codex; they call the same
-Obsidian adapter and return structured results.
+Obsidian adapter and return structured results. It also exposes
+`m2s_recall(query, k)` — a JSON pull channel for skill retrieval that works
+even while automatic prompt-time injection (`recall.enabled`) is off.
 
 For memory-derived skills, prefer:
 
@@ -41,6 +46,23 @@ m2s analyze --include-memory
 m2s synthesize
 m2s update
 ```
+
+## Continual Learning (opt-in, off by default)
+
+When `learning.enabled` is true, each recalled skill is logged as an impression and
+`m2s learn` checks whether that skill's tool sequence actually recurred in the
+session and succeeded. Accumulated evidence promotes staged skills and protects
+proven skills from age-based retirement.
+
+- Injected blocks may carry `_(unverified trial candidate)_` — that skill is a
+  staged *exploration*, not something that earned its place. Treat it as a
+  suggestion to evaluate, not established practice.
+- The impression spool (`~/.claude/mem2skills/impressions.jsonl`) records only a
+  hash of the query terms, never prompt text.
+- `m2s learn` is idempotent (counters are recomputed, not incremented) and exits 0
+  as a no-op when the switch is off, so it is safe to suggest freely.
+- Learning state is queryable: `recall_impressions` (outcome per impression) and
+  `skills.use_count / success_count / fail_count / last_used`.
 
 ## Obsidian Knowledge Graph
 

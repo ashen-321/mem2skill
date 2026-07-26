@@ -113,3 +113,19 @@ def test_config_merge():
         assert config_with_override.get("extraction.incremental") is True
     finally:
         temp_path.unlink()
+
+
+@pytest.mark.unit
+def test_recall_defaults_are_off():
+    """Recall ships disabled (falsifier G9) with the documented budget defaults."""
+    config = Config()
+
+    assert config.get("recall.enabled") is False
+    assert config.get("recall.k") == 5
+    assert config.get("recall.max_tokens") == 800
+    assert config.get("recall.lambda_recency") == 0.0
+    assert config.get("recall.half_life_days") == 14.0
+    assert config.get("recall.lambda_usage") == 0.0
+    assert config.get("recall.lambda_verified") == 0.0
+    assert config.get("recall.mmr_lambda") == 0.0
+    assert config.get("recall.rerank") is False

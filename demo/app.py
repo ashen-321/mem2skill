@@ -91,6 +91,36 @@ def obsidian() -> dict:
     return data_source.get_source().obsidian_graph()
 
 
+@app.get("/api/recall/info")
+def recall_info() -> dict:
+    """Can prompt-time recall run here? (needs schema v5 / skills_fts)."""
+    return data_source.get_source().recall_info()
+
+
+@app.get("/api/learning")
+def learning() -> dict:
+    """Continual-learning loop state: impressions, attributed outcomes, evidence."""
+    return data_source.get_source().learning()
+
+
+class RecallRequest(BaseModel):
+    query: str
+    k: int = 5
+
+
+@app.post("/api/recall")
+def recall(req: RecallRequest) -> dict:
+    """Run the real recall_skills + render_context, read-only, over the active set.
+
+    Free-text is safe here: recall_skills tokenizes the raw prompt itself and
+    binds it as a SQL parameter, and the connection cannot write.
+    """
+    query = req.query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="query is required")
+    return data_source.get_source().recall(query, k=max(1, min(req.k, 20)))
+
+
 @app.get("/api/status-map")
 def status_map() -> dict:
     """The honest real-vs-placeholder capability map (from ARCHITECTURE.md)."""

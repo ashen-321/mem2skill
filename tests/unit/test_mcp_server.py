@@ -12,6 +12,7 @@ import mem2skills.mcp_tools as mcp_tools
 from mem2skills.mcp_tools import (
     m2s_obsidian_open,
     m2s_obsidian_sync,
+    m2s_recall,
     m2s_run_pipeline,
     m2s_search_sessions,
     m2s_status,
@@ -76,6 +77,30 @@ class TestMcpSearch:
 
 
 @pytest.mark.unit
+class TestMcpRecall:
+    def test_recall_returns_ranked_skills(self, db_conn, test_config):
+        db_conn.execute(
+            "INSERT INTO skills (skill_id, skill_name, display_name, state, tier, score, pinned, description) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            ("r1", "bisect-regression", "Bisect Regression", "active", "fresh", 0.9, 0,
+             "Bisect a failing pytest regression with git bisect"),
+        )
+        db_conn.commit()
+        db_path = test_config.get("paths.database")
+        db_conn.close()
+
+        raw = m2s_recall("help me bisect this regression", db_path=db_path)
+        assert isinstance(raw, str)
+        result = json.loads(raw)
+        assert result["count"] == 1
+        assert result["results"][0]["skill_name"] == "bisect-regression"
+
+    def test_recall_missing_db(self, tmp_path):
+        result = json.loads(m2s_recall("anything", db_path=tmp_path / "nonexistent.db"))
+        assert "error" in result
+
+
+@pytest.mark.unit
 class TestMcpRunPipeline:
     def test_rejects_invalid_phase(self):
         result = json.loads(m2s_run_pipeline("bad_phase"))
@@ -132,6 +157,7 @@ class TestMcpWrapper:
             "_search_sessions",
             lambda query, project="", limit=20: f"{query}:{project}:{limit}",
         )
+        monkeypatch.setattr(mcp_server, "_recall", lambda query, k=5: f"{query}:{k}")
         monkeypatch.setattr(mcp_server, "_run_pipeline", lambda phases="extract": phases)
         monkeypatch.setattr(
             mcp_server,
@@ -143,6 +169,7 @@ class TestMcpWrapper:
         assert mcp_server.m2s_status() == "status-json"
         assert mcp_server.status_resource() == "status-json"
         assert mcp_server.m2s_search_sessions("Read", project="p", limit=3) == "Read:p:3"
+        assert mcp_server.m2s_recall("bisect regression", k=3) == "bisect regression:3"
         assert mcp_server.m2s_run_pipeline("extract,analyze") == "extract,analyze"
         assert mcp_server.m2s_obsidian_sync("/vault", "rest") == "/vault:rest"
         assert mcp_server.m2s_obsidian_open("Skills/example") == "Skills/example"
@@ -150,3 +177,11 @@ class TestMcpWrapper:
     def test_fallback_registers_tools_without_fastmcp(self):
         assert len(getattr(mcp_server.mcp, "tools", [])) >= 5
         assert len(getattr(mcp_server.mcp, "resources", [])) >= 1
+
+    def test_recall_tool_registered(self, monkeypatch):
+        assert callable(mcp_server.m2s_recall)
+
+        monkeypatch.setattr(
+            mcp_server, "_recall", lambda query, k=5: '{"count": 0, "results": []}'
+        )
+        assert isinstance(mcp_server.m2s_recall("bisect a regression"), str)

@@ -18,11 +18,20 @@ logger = logging.getLogger(__name__)
 
 
 def _open_db_readonly(db_path: Path) -> sqlite3.Connection:
-    """Open database for read-only CLI commands with WAL mode."""
-    conn = sqlite3.connect(db_path)
+    """Open database read-only, so a query can never mutate or lock it."""
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout = 3000")
     return conn
+
+
+def _count_rows(conn: sqlite3.Connection, table: str) -> int | None:
+    """Row count for a table, or None when the table does not exist."""
+    try:
+        row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()  # noqa: S608
+    except sqlite3.OperationalError:
+        return None
+    return int(row[0]) if row else 0
 
 
 def _find_plugin_dir() -> Path | None:
@@ -331,6 +340,57 @@ def promote(ctx: click.Context, skill_name: str) -> None:
 
 
 @cli.command()
+@click.option("--dry-run", is_flag=True, help="Report pending evidence without writing")
+@click.pass_context
+def learn(ctx: click.Context, dry_run: bool) -> None:
+    """Attribute recall outcomes and update skill evidence.
+
+    No-ops with exit 0 when learning.enabled is false, so it is safe to chain
+    after every extract.
+    """
+    from mem2skills.core.learner import SkillLearner
+    from mem2skills.db.schema import init_database
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path or not Path(db_path).exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    if not config.get("learning.enabled", False):
+        click.echo("Learning is disabled (learning.enabled: false).")
+        return
+
+    # A database that only ever served recall may still be on schema v5.
+    init_database(db_path).close()
+
+    stats = SkillLearner(db_path=db_path, config=config).learn(dry_run=dry_run)
+
+    if stats.get("skipped"):
+        click.echo(f"Skipped: {stats['skipped']}")
+        return
+
+    if dry_run:
+        click.echo(f"  Spooled impressions: {stats['ingested']}")
+        click.echo(f"  Awaiting attribution: {stats['pending']}")
+        return
+
+    click.echo("🧠 Learning from recall outcomes...")
+    click.echo(f"  Impressions ingested: {stats['ingested']}")
+    click.echo(f"  Attributed: {stats['attributed']}")
+    click.echo(f"    applied (success): {stats['applied_success']}")
+    click.echo(f"    applied (failure): {stats['applied_failure']}")
+    click.echo(f"    not applied: {stats['not_applied']}")
+    click.echo(f"    unattributable: {stats['unattributable']}")
+    click.echo(f"    expired: {stats['expired']}")
+    click.echo(f"  Awaiting attribution: {stats['pending']}")
+    click.echo(f"  Skills with evidence updated: {stats['skills_updated']}")
+    if stats["promoted"]:
+        click.echo(f"  Promoted on evidence: {', '.join(stats['promoted'])}")
+
+
+@cli.command()
 @click.argument("skill_name")
 @click.pass_context
 def retire(ctx: click.Context, skill_name: str) -> None:
@@ -451,6 +511,185 @@ def status(ctx: click.Context, patterns: bool, stale: bool) -> None:
 
     if stats["sessions"] == 0:
         click.echo("\n💡 No sessions processed yet. Run 'm2s extract' to get started.")
+
+
+@cli.command()
+@click.pass_context
+def doctor(ctx: click.Context) -> None:
+    """Corpus health: schema version, pipeline reach, skill states, recall readiness."""
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' first.")
+        sys.exit(1)
+
+    # Read-only throughout: this is the instrumentation every gate re-runs, so it
+    # must never perturb the corpus it measures.
+    conn = _open_db_readonly(db_path)
+    try:
+        click.echo("🩺 mem2skills Doctor\n")
+        click.echo(f"Database: {db_path}")
+
+        version_row = conn.execute(
+            "SELECT version, applied_at FROM schema_version ORDER BY version DESC LIMIT 1"
+        ).fetchone()
+        if version_row:
+            click.echo(f"Schema version: {version_row['version']} "
+                       f"(applied {version_row['applied_at']})")
+        else:
+            click.echo("Schema version: unknown")
+
+        click.echo("\nPipeline reach:")
+        for table in ("sessions", "patterns", "episodes", "skill_ir", "skills"):
+            count = _count_rows(conn, table)
+            click.echo(f"  {table:<10} {'missing' if count is None else count}")
+
+        click.echo("\nSkills by state:")
+        states = conn.execute(
+            "SELECT state, COUNT(*) AS n FROM skills GROUP BY state ORDER BY state"
+        ).fetchall()
+        if states:
+            for row in states:
+                click.echo(f"  {(row['state'] or 'unknown'):<10} {row['n']}")
+        else:
+            click.echo("  (no skills)")
+
+        click.echo("\nRecall readiness:")
+        fts_rows = _count_rows(conn, "skills_fts")
+        if fts_rows is None:
+            click.echo("  skills_fts:      missing (schema v5 migration not applied)")
+        else:
+            click.echo(f"  skills_fts:      present, {fts_rows} indexed rows")
+        click.echo(f"  recall.enabled:  {bool(config.get('recall.enabled', False))}")
+        click.echo(f"  recall.k:        {config.get('recall.k', 5)}")
+        click.echo(f"  recall.max_tokens: {config.get('recall.max_tokens', 800)}")
+
+        click.echo("\nLearning readiness:")
+        click.echo(f"  learning.enabled: {bool(config.get('learning.enabled', False))}")
+        from mem2skills.core import impressions
+        from mem2skills.core.evidence import has_evidence_columns
+
+        spool = impressions.spool_path(db_path)
+        spool_bytes = spool.stat().st_size if spool.exists() else 0
+        click.echo(f"  evidence columns: {'present' if has_evidence_columns(conn) else 'missing (run m2s init)'}")
+        click.echo(f"  impression spool: {spool_bytes} bytes")
+        if _count_rows(conn, "recall_impressions") is None:
+            click.echo("  recall_impressions: missing (schema v6 migration not applied)")
+        else:
+            tallies = conn.execute(
+                """
+                SELECT COUNT(*) AS total,
+                       SUM(attributed_at IS NULL) AS pending,
+                       SUM(applied = 1) AS applied,
+                       SUM(rendered = 0) AS holdout,
+                       SUM(state_at_recall != 'active') AS trials
+                FROM recall_impressions
+                """
+            ).fetchone()
+            click.echo(f"  impressions:      {tallies['total']} "
+                       f"({tallies['pending'] or 0} awaiting attribution)")
+            click.echo(f"  applications:     {tallies['applied'] or 0}")
+            click.echo(f"  holdout / trials: {tallies['holdout'] or 0} / {tallies['trials'] or 0}")
+    finally:
+        conn.close()
+
+
+@cli.command()
+@click.argument("query")
+@click.option("--k", type=int, default=None, help="Maximum skills to return (default: recall.k)")
+@click.option("--format", "output_format", type=click.Choice(["text", "json"]), default="text",
+              help="text renders a context block; json emits the raw ranked rows")
+@click.option("--session-key", default=None,
+              help="Session identity for impression logging (transcript filename stem)")
+@click.option("--project", default=None, help="Project name recorded on impressions")
+@click.pass_context
+def recall(
+    ctx: click.Context,
+    query: str,
+    k: int | None,
+    output_format: str,
+    session_key: str | None,
+    project: str | None,
+) -> None:
+    """Retrieve active skills relevant to QUERY.
+
+    Invoked from the UserPromptSubmit hook on every prompt, so it stays silent
+    and exits 0 when recall is disabled, the database is absent, or nothing
+    matches. It never fails a turn.
+    """
+    try:
+        import json
+        import random
+
+        from mem2skills.core.curator import render_context
+        from mem2skills.db.queries import recall_skills, recall_terms, recall_trial_candidates
+
+        config = ctx.obj["config"]
+        if not config.get("recall.enabled", False):
+            return
+
+        db_path = config.get("paths.database")
+        if not db_path or not Path(db_path).exists():
+            return
+
+        learning = bool(config.get("learning.enabled", False))
+        limit = k if k is not None else int(config.get("recall.k", 5))
+        # With learning on, the tail of the budget explores staged candidates.
+        # They are appended last, so the render budget drops the trial before it
+        # drops anything that earned its place.
+        trial_slots = min(int(config.get("learning.trial_slots", 1)), limit - 1) if learning else 0
+        conn = _open_db_readonly(db_path)
+        try:
+            rows = recall_skills(conn, query, k=limit - trial_slots, state="active")
+            if trial_slots > 0:
+                rows += recall_trial_candidates(conn, query, k=trial_slots)
+        finally:
+            conn.close()
+
+        if not rows:
+            return
+
+        rendered = True
+        if learning:
+            from mem2skills.core import impressions
+
+            # Holdout arm: the impression is logged, but nothing is injected, so
+            # attribution can separate usefulness from mere suggestibility.
+            rendered = random.random() >= float(config.get("learning.holdout_rate", 0.1))
+            query_hash, term_count = impressions.query_fingerprint(recall_terms(query))
+            recalled_at = impressions.utc_now()
+            impressions.append_impressions(
+                impressions.spool_path(db_path),
+                [
+                    {
+                        "skill_id": row["skill_id"],
+                        "session_key": session_key,
+                        "project_name": project,
+                        "query_hash": query_hash,
+                        "term_count": term_count,
+                        "rank": position,
+                        "state_at_recall": row["state"],
+                        "rendered": int(rendered),
+                        "recalled_at": recalled_at,
+                    }
+                    for position, row in enumerate(rows, start=1)
+                ],
+                max_bytes=int(config.get("learning.spool_max_bytes", 1048576)),
+            )
+
+        if not rendered:
+            return
+
+        if output_format == "json":
+            click.echo(json.dumps(rows, default=str))
+            return
+
+        text = render_context(rows, max_tokens=int(config.get("recall.max_tokens", 800)))
+        if text:
+            click.echo(text, nl=False)
+    except Exception:  # noqa: BLE001 - runs on every prompt; must never block a turn
+        logger.debug("recall failed", exc_info=True)
 
 
 @cli.command("list")
@@ -753,7 +992,7 @@ def config_cmd(ctx: click.Context, show: bool, set_key: tuple[str, str] | None) 
 def run(ctx: click.Context, dry_run: bool, v2: bool, enable_game: bool) -> None:
     """Run full pipeline.
 
-    Default (legacy): extract → analyze → synthesize → update.
+    Default (legacy): extract → analyze → synthesize → update → learn.
     With --v2: extract → abstract → verify → curate (Skill IR pipeline).
     """
     click.echo("🚀 Running full mem2skills pipeline...\n")
@@ -787,6 +1026,9 @@ def run(ctx: click.Context, dry_run: bool, v2: bool, enable_game: bool) -> None:
     ctx.invoke(synthesize)
     click.echo()
     ctx.invoke(update)
+    click.echo()
+    # No-ops when learning.enabled is false.
+    ctx.invoke(learn)
 
     click.echo("\n✨ Pipeline complete!")
 

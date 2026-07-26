@@ -11,6 +11,18 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "HOOK=\"${CLAUDE_PLUGIN_ROOT:-}/hooks/on-prompt-submit.sh\"; [ ! -x \"$HOOK\" ] || \"$HOOK\"",
+            "timeout": 5000
+          }
+        ]
+      }
     ]
   }
 }

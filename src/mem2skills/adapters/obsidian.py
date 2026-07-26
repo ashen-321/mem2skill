@@ -265,6 +265,10 @@ class ObsidianVaultExporter:
             "SELECT skill_id, MAX(version) AS version, ir_yaml, intent_cluster, status "
             "FROM skill_ir GROUP BY skill_id ORDER BY skill_id"
         )
+        transition_rows = self._rows(
+            "SELECT skill_id, from_state, to_state, reason, transitioned_at "
+            "FROM skill_transitions ORDER BY transition_id"
+        )
 
         # Pass 1 — teach the redactor every username before any note is
         # rendered (episode_writer's two-pass design): project names may be
@@ -354,10 +358,36 @@ class ObsidianVaultExporter:
             notes.append(VaultNote(path, {k: self._clean_fm(v) if k != "tags" else v
                                           for k, v in fm.items() if v is not None}, body))
 
+        # Lineage (skill_transitions) ------------------------------------------
+        # A retirement reason names its successor ("merged into 'x'"); turning
+        # that into a wikilink makes the retired → survivor edge navigable.
+        skill_note_paths = {
+            row["skill_name"]: self._vpath("Skills", self._skill_note_name(row["skill_name"]))
+            for row in skill_rows
+        }
+        name_by_id = {row["skill_id"]: row["skill_name"] for row in skill_rows}
+        lineage: dict[str, list[str]] = {}
+        successors: dict[str, str] = {}
+        for row in transition_rows:
+            reason = row["reason"] or ""
+            entry = f"`{row['transitioned_at']}` {row['from_state']} → {row['to_state']}"
+            if reason:
+                entry += f" — {self._clean(reason)}"
+            successor = next(
+                (n for n in re.findall(r"'([^']+)'", reason)
+                 if n in skill_note_paths and n != name_by_id.get(row["skill_id"])),
+                None,
+            )
+            if successor:
+                spath = skill_note_paths[successor]
+                entry += f" → {wikilink(spath, spath.rsplit('/', 1)[-1])}"
+                successors[row["skill_id"]] = spath.rsplit("/", 1)[-1]
+            lineage.setdefault(row["skill_id"], []).append(entry)
+
         # Skills (v0.1 registry) ----------------------------------------------
         skill_paths: list[str] = []
         for row in skill_rows:
-            path = self._vpath("Skills", self._skill_note_name(row["skill_name"]))
+            path = skill_note_paths[row["skill_name"]]
             skill_paths.append(path)
             links = []
             if row["pattern_id"] in pattern_paths:
@@ -378,10 +408,16 @@ class ObsidianVaultExporter:
                 "frequency": row["frequency"],
                 "tags": ["mem2skills/skill", f"mem2skills/{row['state']}"],
             }
+            if row["skill_id"] in successors:
+                fm["successor"] = successors[row["skill_id"]]
             body = self._clean(row["display_name"] or row["skill_name"])
             body = f"# {body}\n\n" + self._clean(row["description"] or "")
             if links:
                 body += "\n\n## Links\n" + "\n".join(f"- {link}" for link in links)
+            if row["skill_id"] in lineage:
+                body += "\n\n## Lineage\n" + "\n".join(
+                    f"- {entry}" for entry in lineage[row["skill_id"]]
+                )
             notes.append(VaultNote(path, fm, body))
 
         # Skill IRs (v0.4) ----------------------------------------------------

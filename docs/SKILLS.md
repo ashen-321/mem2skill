@@ -223,6 +223,23 @@ When a new pipeline run finds a pattern that matches an existing skill:
 
 **Score uses exponentially weighted moving average (EMA)**, not monotonic max. This allows scores to decline when patterns become less relevant, keeping the ranking meaningful over time.
 
+### 2.7 Bitemporal Validity (schema v5)
+
+Schema v5 adds two nullable columns to the `skills` table that record when a skill was part of the active set:
+
+| Column | Set when | Semantics |
+|--------|----------|-----------|
+| `valid_from` | Promotion (staged → installed) | Start of the skill's validity interval |
+| `valid_to` | Every retirement path (manual retire, auto-retire, merge, eviction) | End of the validity interval; `NULL` while still active |
+
+This is the standard SCD-Type-2 pattern. It makes `as_of` time travel a single `WHERE` predicate — `recall_skills(conn, query, as_of=...)` keeps only skills with `valid_from <= as_of AND (valid_to IS NULL OR valid_to > as_of)`, reconstructing the active set at any point in time. Skills that pre-date v5 have `NULL` in both columns and are treated as always-valid; the migration is additive and automatic.
+
+These columns do **not** change recovery semantics: retirement was already archival, and `retired_at` + `skill_transitions` already reconstruct history. They make queries cleaner, not the data safer.
+
+### 2.8 Near-Duplicate Pre-Mint Gate
+
+Before minting a new skill, the synthesizer computes Jaccard similarity over tool sequences against every existing **non-retired** skill. If similarity exceeds `lifecycle.merge_similarity_threshold` (default `0.8`), the candidate is skipped and never created. This moves the same check the updater's merge detection performs *after* minting to *before* it, so near-duplicates never enter staging in the first place.
+
 ---
 
 ## 3. Data Flow

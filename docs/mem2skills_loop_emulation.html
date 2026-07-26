@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>mem2skills: the self-driven continual-learning loop (animated walkthrough)</title>
+<style>
+:root{
+  --bg:#0b1220; --bg2:#0f172a; --panel:#111c31; --line:#1e2d47;
+  --ink:#e6eefc; --dim:#93a4c0; --faint:#5f7392;
+  --cy:#22d3ee; --cy2:#67e8f9; --te:#2dd4bf; --am:#fbbf24; --rd:#f87171; --gy:#64748b;
+  --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:radial-gradient(1200px 700px at 20% -10%,#13233d 0%,var(--bg) 55%) fixed;
+  color:var(--ink);font-family:Inter,'Segoe UI',system-ui,-apple-system,sans-serif;
+  font-size:14px;overflow:hidden;
+}
+#app{display:flex;flex-direction:column;height:100vh}
+
+/* ---------- header ---------- */
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);
+  background:rgba(11,18,32,.85);backdrop-filter:blur(6px)}
+header h1{font-size:14.5px;margin:0;font-weight:700;letter-spacing:.2px}
+header h1 small{display:block;font-weight:400;color:var(--dim);font-size:10.5px;letter-spacing:.3px}
+.spacer{flex:1}
+button{font:inherit;font-size:12px;color:var(--ink);background:#16243c;border:1px solid var(--line);
+  border-radius:7px;padding:6px 11px;cursor:pointer;transition:.15s}
+button:hover{background:#1c2f4d;border-color:#2c4368}
+button.on{background:#0e7490;border-color:var(--cy)}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{font-size:10.5px;padding:4px 8px;border-radius:20px;border:1px solid var(--line);
+  color:var(--faint);cursor:pointer;white-space:nowrap;transition:.15s}
+.chip:hover{color:var(--ink);border-color:#2c4368}
+.chip.act{background:#083344;border-color:var(--cy);color:var(--cy2)}
+.chip.done{color:var(--dim)}
+
+/* ---------- progress ---------- */
+#bar{height:3px;background:#16243c;position:relative;cursor:pointer}
+#barfill{height:100%;width:0;background:linear-gradient(90deg,var(--te),var(--cy))}
+#barticks{position:absolute;inset:0}
+#barticks i{position:absolute;top:0;width:1px;height:100%;background:#2b415f}
+
+/* ---------- body ---------- */
+main{flex:1;display:grid;grid-template-columns:1fr 372px;min-height:0}
+#stagewrap{position:relative;min-height:0;overflow:hidden}
+.scene{position:absolute;inset:0;padding:16px 20px;opacity:0;pointer-events:none;
+  transition:opacity .45s ease}
+.scene.live{opacity:1;pointer-events:auto}
+.scene h2{margin:0 0 2px;font-size:17px;letter-spacing:.2px}
+.scene h2 b{color:var(--cy2)}
+.scene .sub{color:var(--dim);font-size:11.5px;margin-bottom:12px}
+.scene svg{display:block}
+
+aside{border-left:1px solid var(--line);background:linear-gradient(180deg,#0e1a2e,#0b1220);
+  padding:14px 15px;overflow:auto;min-height:0}
+aside h3{margin:0 0 8px;font-size:10.5px;letter-spacing:.9px;color:var(--cy);text-transform:uppercase}
+.blk{border:1px solid var(--line);border-radius:9px;padding:10px 11px;margin-bottom:10px;background:#0d1728}
+.blk .lb{font-size:9.5px;letter-spacing:.8px;text-transform:uppercase;color:var(--faint);margin-bottom:6px}
+.blk p{margin:0 0 7px;font-size:11.8px;line-height:1.5;color:#cfdcf0}
+.blk p:last-child{margin-bottom:0}
+.blk code,.mono{font-family:var(--mono);font-size:11px;color:var(--cy2)}
+.eq{font-family:var(--mono);font-size:11.5px;line-height:1.65;color:#e9f6ff;background:#0a1424;
+  border:1px solid #1b2c46;border-left:2px solid var(--cy);border-radius:6px;padding:8px 10px;margin:6px 0;
+  overflow-x:auto;white-space:pre}
+.tag{display:inline-block;font-size:9.5px;padding:2px 6px;border-radius:4px;margin:0 3px 3px 0;
+  border:1px solid var(--line);color:var(--dim)}
+.tag.ok{color:#5eead4;border-color:#115e59;background:#042f2e}
+.tag.no{color:#fca5a5;border-color:#7f1d1d;background:#2a1010}
+.tag.op{color:var(--am);border-color:#78350f;background:#291a04}
+
+/* ---------- narration ---------- */
+footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px 20px;min-height:62px;
+  display:flex;gap:14px;align-items:flex-start}
+#cap{font-size:13px;line-height:1.45;max-width:1100px}
+#cap b{color:var(--cy2)}
+#clock{font-family:var(--mono);font-size:11px;color:var(--faint);white-space:nowrap;padding-top:2px}
+
+/* ---------- reveal + widgets ---------- */
+.rv{opacity:0;transform:translateY(6px);transition:opacity .4s ease,transform .4s ease}
+.rv.in{opacity:1;transform:none}
+.card{border:1px solid var(--line);border-radius:9px;background:#0e1a2e;padding:9px 11px}
+.card.hot{border-color:var(--cy);box-shadow:0 0 0 1px #0e7490 inset,0 6px 18px -10px #22d3ee}
+.card.dead{opacity:.42;filter:grayscale(.7)}
+.grid{display:grid;gap:9px}
+.kv{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;padding:2px 0}
+.kv span:last-child{font-family:var(--mono);color:var(--cy2)}
+.meter{height:7px;border-radius:6px;background:#132540;overflow:hidden;position:relative}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,#0891b2,var(--cy));transition:width .18s linear}
+.meter.warn i{background:linear-gradient(90deg,#b45309,var(--am))}
+.meter.bad i{background:linear-gradient(90deg,#991b1b,var(--rd))}
+.pill{display:inline-block;font-family:var(--mono);font-size:10.5px;padding:2px 7px;border-radius:20px;
+  border:1px solid var(--line);color:var(--dim);background:#0c1626}
+.pill.hi{color:#7dd3fc;border-color:#0e7490}
+.pill.ok{color:#5eead4;border-color:#115e59}
+.pill.no{color:#fca5a5;border-color:#7f1d1d}
+.tbl{width:100%;border-collapse:collapse;font-size:11.5px}
+.tbl th,.tbl td{text-align:left;padding:4px 7px;border-bottom:1px solid #172742}
+.tbl th{color:var(--faint);font-weight:600;font-size:10px;letter-spacing:.6px;text-transform:uppercase}
+.tbl td.n{font-family:var(--mono);color:var(--cy2);text-align:right}
+.flow{font-family:var(--mono);font-size:11px;color:var(--dim)}
+.big{font-family:var(--mono);font-size:26px;color:#fff;letter-spacing:.5px}
+.lbl{font-size:9.5px;letter-spacing:.7px;text-transform:uppercase;color:var(--faint)}
+.hl{background:#083344;border-radius:3px;padding:0 2px;color:#a5f3fc}
+.strike{text-decoration:line-through;color:var(--gy)}
+</style>
+</head>
+<body>
+<div id="app">
+
+<header>
+  <h1>The Self-Driven Continual-Learning Loop
+    <small>mem2skills &middot; animated emulation of &#8466; = Promote &#8728; Attribute &#8728; Recall &#8728; Induce over a bounded skill registry</small>
+  </h1>
+  <div class="spacer"></div>
+  <div class="chips" id="chips"></div>
+  <button id="play">&#9199; pause</button>
+  <button id="rate">1&times;</button>
+  <button id="restart">&#8635;</button>
+</header>
+
+<div id="bar"><div id="barfill"></div><div id="barticks"></div></div>
+
+<main>
+  <div id="stagewrap">
+
+  <!-- =============== SCENE 1: thesis =============== -->
+  <section class="scene" data-dur="16" data-name="Thesis">
+    <h2>1. The claim: skill acquisition is a <b>loop</b>, not a mining pass</h2>
+    <div class="sub">Prior systems stop after mining. We close the loop as one deterministic operator and carry four invariants through it.</div>
+
+    <div class="rv" data-at="0.6" style="margin:18px 0 10px">
+      <div class="lbl">the loop operator (Eq. 1)</div>
+      <div class="big" style="margin-top:6px">&#8466; = <span id="s1op4">Promote</span> &#8728; <span id="s1op3">Attribute</span> &#8728; <span id="s1op2">Recall</span> &#8728; <span id="s1op1">Induce</span></div>
+      <div class="flow" style="margin-top:6px">&#8466; : &#931; &#8594; &#931; &nbsp;&nbsp; applied to a bounded registry &#931; of skills, once per session boundary</div>
+    </div>
+
+    <div class="grid rv" data-at="3.2" style="grid-template-columns:repeat(4,1fr);margin-top:14px">
+      <div class="card"><div class="lbl">Induce</div><p style="margin:6px 0 0;font-size:11.5px;color:#cfdcf0">logs &#8594; episodes &#8594; clusters &#8594; <b>staged</b> skills, admitted only above a value gate</p></div>
+      <div class="card"><div class="lbl">Recall</div><p style="margin:6px 0 0;font-size:11.5px;color:#cfdcf0">prompt &#8594; sanitized terms &#8594; BM25 candidates &#8594; a <b>budgeted prefix</b> of the ranking</p></div>
+      <div class="card"><div class="lbl">Attribute</div><p style="margin:6px 0 0;font-size:11.5px;color:#cfdcf0">impressions resolved against observed tool order by <b>bounded-gap</b> matching</p></div>
+      <div class="card"><div class="lbl">Promote</div><p style="margin:6px 0 0;font-size:11.5px;color:#cfdcf0">state changes only when a <b>Wilson lower bound</b> on the skill's own outcomes clears &#964;<sub>s</sub></p></div>
+    </div>
+
+    <div class="grid rv" data-at="6.4" style="grid-template-columns:1fr 1fr;margin-top:16px">
+      <div class="card">
+        <div class="lbl">four invariants, held at every step of &#8466;</div>
+        <div class="kv"><span>I1 capacity bound</span><span>|&#931;<sub>active</sub>| &#8804; max_active</span></div>
+        <div class="kv"><span>I2 bitemporal validity</span><span>[valid_from, valid_to)</span></div>
+        <div class="kv"><span>I3 monotone retirement</span><span>archive is one-way</span></div>
+        <div class="kv"><span>I4 single writer</span><span>one promote path, logged</span></div>
+      </div>
+      <div class="card">
+        <div class="lbl">why it is auditable</div>
+        <p style="font-size:11.5px;color:#cfdcf0;margin:6px 0 0">No language model appears anywhere inside &#8466;. Every operator is a pure function of the registry and the logs, so a run is <b>replayable</b> from the same inputs and <code>&#8466; &#8728; &#8466; = &#8466;</code> holds on the evidence counters.</p>
+      </div>
+    </div>
+
+    <div class="rv" data-at="10.2" style="margin-top:16px">
+      <span class="pill ok">measured: 7 component ablations</span>
+      <span class="pill ok">proved: 8 propositions</span>
+      <span class="pill no">refuted: epoch-cached memory</span>
+      <span class="pill">registry under test: 1,640 rows, schema v6</span>
+      <span class="pill">impressions recorded to date: 0</span>
+    </div>
+  </section>
+
+  <!-- =============== SCENE 2: the ring =============== -->
+  <section class="scene" data-dur="20" data-name="The loop">
+    <h2>2. One turn of the loop, end to end</h2>
+    <div class="sub">The four operators share exactly one piece of state: a single SQLite file. Watch what each one is allowed to write.</div>
+    <svg id="s2svg" viewBox="0 0 820 430" width="100%" height="calc(100% - 66px)" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M0 0 L10 5 L0 10 z" fill="#22d3ee"/></marker>
+      </defs>
+      <circle cx="410" cy="215" r="150" fill="none" stroke="#1e2d47" stroke-width="1.5" stroke-dasharray="4 4"/>
+      <!-- registry core -->
+      <g>
+        <rect x="322" y="176" width="176" height="78" rx="9" fill="#0d1728" stroke="#2dd4bf" stroke-width="1.3"/>
+        <text x="410" y="200" text-anchor="middle" font-size="12" fill="#5eead4" font-weight="700">&#931; &middot; bounded registry</text>
+        <text x="410" y="217" text-anchor="middle" font-size="9.5" fill="#93a4c0">mem2skills.db &middot; schema v6</text>
+        <text x="410" y="232" text-anchor="middle" font-size="9.5" fill="#93a4c0">skills &middot; skills_fts &middot; impressions</text>
+        <text x="410" y="246" text-anchor="middle" font-size="9.5" fill="#93a4c0" id="s2cnt">active 1 &middot; staged 95 &middot; retired 1,544</text>
+      </g>
+      <!-- four operator nodes -->
+      <g id="s2nodes" font-size="11.5" text-anchor="middle">
+        <g data-i="0"><rect x="300" y="18" width="220" height="60" rx="9" fill="#0e1a2e" stroke="#1e2d47"/>
+          <text x="410" y="40" fill="#e6eefc" font-weight="700">1. Induce</text>
+          <text x="410" y="57" font-size="9.5" fill="#93a4c0">writes: staged skills</text></g>
+        <g data-i="1"><rect x="600" y="185" width="200" height="60" rx="9" fill="#0e1a2e" stroke="#1e2d47"/>
+          <text x="700" y="207" fill="#e6eefc" font-weight="700">2. Recall</text>
+          <text x="700" y="224" font-size="9.5" fill="#93a4c0">writes: nothing (?mode=ro)</text></g>
+        <g data-i="2"><rect x="300" y="352" width="220" height="60" rx="9" fill="#0e1a2e" stroke="#1e2d47"/>
+          <text x="410" y="374" fill="#e6eefc" font-weight="700">3. Attribute</text>
+          <text x="410" y="391" font-size="9.5" fill="#93a4c0">writes: spool &#8594; impressions</text></g>
+        <g data-i="3"><rect x="20" y="185" width="200" height="60" rx="9" fill="#0e1a2e" stroke="#1e2d47"/>
+          <text x="120" y="207" fill="#e6eefc" font-weight="700">4. Promote</text>
+          <text x="120" y="224" font-size="9.5" fill="#93a4c0">writes: state, evidence</text></g>
+      </g>
+      <!-- travelling token -->
+      <circle id="s2tok" r="7" cx="410" cy="65" fill="#22d3ee"/>
+      <text id="s2lab" x="410" y="112" text-anchor="middle" font-size="10" fill="#67e8f9"></text>
+      <text x="410" y="426" text-anchor="middle" font-size="9.5" fill="#5f7392" id="s2turn">turn 0</text>
+    </svg>
+  </section>
+
+  <!-- =============== SCENE 3: induce =============== -->
+  <section class="scene" data-dur="34" data-name="Induce">
+    <h2>3. <b>Induce</b>: a value gate decides what is even a candidate</h2>
+    <div class="sub">Episodes are scored by a closed-form functional over the tool calls they contain. Nothing about frequency enters the decision.</div>
+
+    <div class="grid" style="grid-template-columns:200px 1fr 232px;height:calc(100% - 70px)">
+      <div class="card rv" data-at="0.4" style="overflow:hidden">
+        <div class="lbl">session log (redacted)</div>
+        <div id="s3feed" class="flow" style="margin-top:8px;line-height:1.85;font-size:10.5px"></div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px;min-height:0">
+        <div class="card rv" data-at="1.6" id="s3ep">
+          <div class="lbl">episode bundle <span id="s3epid" class="mono" style="color:var(--cy2)"></span></div>
+          <div id="s3calls" style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px"></div>
+          <div class="flow" id="s3sig" style="font-size:10.5px"></div>
+        </div>
+        <div class="card rv" data-at="2.6">
+          <div class="lbl">value functional &#183; v(e) = min(1, max{g_tool, g_cmd, g_rec} + &#946;&#183;1[s(e)&#8712;S&#8314;])</div>
+          <div id="s3terms" class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:9px"></div>
+          <div style="margin-top:12px">
+            <div class="kv"><span>v(e)</span><span id="s3v">0.000</span></div>
+            <div class="meter" id="s3meter"><i></i></div>
+            <div class="flow" style="margin-top:5px;font-size:10px">gate &#964;<sub>v</sub> = 0.55 &nbsp;&#183;&nbsp; a cluster is admitted iff mean(v) &#8805; &#964;<sub>v</sub> <b>and</b> some member &#8805; &#964;<sub>v</sub></div>
+          </div>
+          <div id="s3verdict" style="margin-top:9px"></div>
+        </div>
+        <div class="card rv" data-at="18" style="flex:1">
+          <div class="lbl">leave-one-out over all 801 real episode bundles (AB7)</div>
+          <div id="s3ab7" style="margin-top:8px"></div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="1.0">
+          <div class="lbl">running tally</div>
+          <div class="kv"><span>episodes scored</span><span class="count" data-n="s3n">0</span></div>
+          <div class="kv"><span>admitted (v &#8805; 0.55)</span><span class="count" data-n="s3a">0</span></div>
+          <div class="kv"><span>rejected</span><span class="count" data-n="s3r">0</span></div>
+        </div>
+        <div class="card rv" data-at="4.2">
+          <div class="lbl">the codomains are tiny by construction</div>
+          <div class="kv"><span>g_tool</span><span>{1, 0.7, 0}</span></div>
+          <div class="kv"><span>g_cmd</span><span>{1, 0.7, 0.35, 0}</span></div>
+          <div class="kv"><span>g_rec</span><span>{0.9, 0}</span></div>
+          <div class="kv"><span>&#946;</span><span>0.1</span></div>
+          <div class="flow" style="margin-top:7px;font-size:10px">Gate behaviour is piecewise constant in its thresholds: the free parameters are the curated tool tables, not the numbers.</div>
+        </div>
+        <div class="card rv" data-at="26" id="s3note">
+          <div class="lbl">what the ablation decided</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">The <b>basic-tool gate</b> is the load-bearing term: neutralising it admits <b>801 of 801</b> episodes, i.e. the gate stops being a gate. The <b>success bonus &#946;</b> changes <b>zero</b> admission decisions, so we do not claim it as a functioning component.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- =============== SCENE 4: recall =============== -->
+  <section class="scene" data-dur="36" data-name="Recall">
+    <h2>4. <b>Recall</b>: a budgeted prefix of a lexical ranking</h2>
+    <div class="sub">Read-only, fail-open, no embeddings. The interesting property is not the ranker but the render: a smaller budget always yields a prefix of a larger one.</div>
+
+    <div class="grid" style="grid-template-columns:1fr 300px;height:calc(100% - 70px)">
+      <div style="display:flex;flex-direction:column;gap:9px;min-height:0">
+        <div class="card rv" data-at="0.3">
+          <div class="lbl">1 &middot; the prompt arrives at the hook</div>
+          <div class="mono" id="s4prompt" style="margin:7px 0 8px;font-size:12px;color:#e6eefc;min-height:17px"></div>
+          <div class="lbl">2 &middot; sanitize: T(q) = first<sub>32</sub>( [A-Za-z0-9_]{3,} on lower(q) )</div>
+          <div id="s4terms" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px;min-height:22px"></div>
+          <div class="flow" style="margin-top:6px;font-size:10px">|T(q)| = <span class="mono" id="s4nt">0</span> / 32 &nbsp;&#183;&nbsp; the codomain of the sanitizer contains no FTS5 operator character, so injection is excluded by construction, not by escaping</div>
+        </div>
+
+        <div class="card rv" data-at="6.5" style="flex:1;min-height:0;display:flex;flex-direction:column">
+          <div class="lbl">3 &middot; FTS5 MATCH over an OR-join, ordered by BM25 &nbsp;<span class="pill hi" id="s4lat">&mdash;</span></div>
+          <div class="mono" id="s4sql" style="font-size:10.5px;color:#7dd3fc;margin:7px 0 9px;white-space:pre-wrap"></div>
+          <div class="lbl">4 &middot; greedy render under B = 800 tokens, cost c<sub>j</sub> = &#8968;|r(&#963;<sub>j</sub>)|/4&#8969;</div>
+          <div id="s4list" class="grid" style="grid-template-columns:1fr;gap:5px;margin-top:8px;overflow:auto"></div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="9">
+          <div class="lbl">token budget</div>
+          <div class="kv"><span>spent</span><span><span class="count" data-n="s4tok">0</span> / 800</span></div>
+          <div class="meter" id="s4meter"><i></i></div>
+          <div class="kv" style="margin-top:6px"><span>skills admitted</span><span class="count" data-n="s4k">0</span></div>
+          <div class="flow" style="margin-top:5px;font-size:10px">Admission stops at the first skill that does not fit and does <b>not</b> resume: that is what makes the render a prefix.</div>
+        </div>
+        <div class="card rv" data-at="20">
+          <div class="lbl">prefix monotonicity, measured (AB2)</div>
+          <table class="tbl" style="margin-top:4px"><tbody id="s4tbl"></tbody></table>
+          <div class="flow" style="margin-top:6px;font-size:10px">0 prefix violations over 4 consecutive budget pairs on 50 real skill descriptions. Per-skill cost 14 / 48 / 66 tokens (min / median / max).</div>
+        </div>
+        <div class="card rv" data-at="27">
+          <div class="lbl">latency, and which mix gates</div>
+          <div class="kv"><span>FTS mean @ 1k / 5k / 20k</span><span>1.23 / 5.26 / 20.56 ms</span></div>
+          <div class="kv"><span>sanitize + render + spool</span><span>&lt; 0.12 ms, flat</span></div>
+          <div class="kv"><span>worst case, |T| = 32 @ 20k</span><span>33.7 ms p95</span></div>
+          <div class="kv"><span>budget (gate G8)</span><span>50 ms &#8594; pass, 1.5&times;</span></div>
+          <div class="flow" style="margin-top:6px;font-size:10px">Only the index query scales with the registry. The gate is held to the adversarial mix, not to the 13.15 ms nine-term mix.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============== SCENE 5: attribute =============== -->
+  <section class="scene" data-dur="32" data-name="Attribute">
+    <h2>5. <b>Attribute</b>: did the agent actually do what the skill prescribed?</h2>
+    <div class="sub">An impression is a hash, a term count and a slot. Resolution is a bounded-gap subsequence test against the observed tool order.</div>
+
+    <div class="grid" style="grid-template-columns:286px 1fr 262px;height:calc(100% - 70px)">
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="0.4">
+          <div class="lbl">the impression record &#953; (Eq. 9)</div>
+          <div class="mono" id="s5imp" style="font-size:10.5px;line-height:1.8;margin-top:7px;color:#cfe6ff"></div>
+          <div class="flow" style="margin-top:7px;font-size:10px">No prompt text. No path. No content. <b>H(q)</b> = SHA-256 over the sorted term list, so two identical prompts collide deliberately and nothing else does.</div>
+        </div>
+        <div class="card rv" data-at="5">
+          <div class="lbl">how it reaches disk</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">One <code>os.write</code> of a single line below <code>PIPE_BUF</code> to an <code>O_APPEND</code> spool at mode <code>0600</code>: atomic against concurrent sessions without a lock, and the read path stays a reader.</p>
+        </div>
+        <div class="card rv" data-at="9">
+          <div class="lbl">holdout: the control arm</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">A fraction p<sub>h</sub> = 0.1 of surfaceable skills is deliberately <b>withheld</b> and still logged as an impression. Runs configured with p<sub>h</sub> = 0 are inadmissible as evidence, because without the control arm the applied rate measures exposure, not utility.</p>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px;min-height:0">
+        <div class="card rv" data-at="12" style="flex:1">
+          <div class="lbl">bounded-gap embedding: &#964;(&#963;) &#8849;<sub>g</sub> &#964;(e), g &#8804; 2, inside W = 60 min</div>
+          <div style="margin-top:10px" class="lbl">pattern sequence &#964;(&#963;)</div>
+          <div id="s5pat" style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"></div>
+          <div style="margin-top:12px" class="lbl">observed tool order in the session &#964;(e)</div>
+          <div id="s5obs" style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap"></div>
+          <div class="flow" id="s5state" style="margin-top:11px;font-size:10.5px"></div>
+          <div id="s5out" style="margin-top:9px"></div>
+        </div>
+        <div class="card rv" data-at="24">
+          <div class="lbl">gap-bound sensitivity over 215 real sequences &times; 304 real sessions (AB6)</div>
+          <div id="s6gap" style="margin-top:8px"></div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="2">
+          <div class="lbl">outcome codomain (Eq. 11)</div>
+          <div id="s5codo" style="margin-top:6px"></div>
+          <div class="flow" style="margin-top:8px;font-size:10px">TTL 7 days: an unresolved impression <b>expires</b> rather than lingering as a pending success. Attribution is behavioural, not causal at the step level.</div>
+        </div>
+        <div class="card rv" data-at="19">
+          <div class="lbl">why the bound exists</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">Unbounded subsequence matching accepts <b>99.1%</b> of sequences against some session: it would confirm almost anything. g = 2 keeps about seven tenths of that reach while still requiring local contiguity.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============== SCENE 6: promote =============== -->
+  <section class="scene" data-dur="30" data-name="Promote">
+    <h2>6. <b>Promote</b>: a state change needs a lower bound, not a success</h2>
+    <div class="sub">Evidence is recomputed as an aggregate over resolved impressions, never incremented. That single choice buys idempotence.</div>
+
+    <div class="grid" style="grid-template-columns:1fr 320px;height:calc(100% - 70px)">
+      <div style="display:flex;flex-direction:column;gap:9px;min-height:0">
+        <div class="card rv" data-at="0.4">
+          <div class="lbl">Wilson lower bound at z = 1.96 (Eq. 13) &#183; promote iff n<sub>&#963;</sub> &#8805; 2 and W&#8315; &#8805; &#964;<sub>s</sub> = 0.5</div>
+          <svg id="s6svg" viewBox="0 0 660 260" width="100%" height="260" style="margin-top:8px">
+            <g id="s6axes"></g><path id="s6curve" fill="none" stroke="#22d3ee" stroke-width="2"/>
+            <line id="s6thr" x1="60" x2="640" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="5 4"/>
+            <text id="s6thrl" x="646" font-size="9.5" fill="#fbbf24">&#964;s</text>
+            <circle id="s6dot" r="5.5" fill="#5eead4" opacity="0"/>
+            <text id="s6dotl" font-size="10" fill="#5eead4" text-anchor="middle" opacity="0"></text>
+          </svg>
+        </div>
+        <div class="card rv" data-at="3">
+          <div class="lbl">live trial &#183; one staged skill accumulating resolved impressions</div>
+          <div id="s6trial" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;min-height:26px"></div>
+          <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:11px">
+            <div><div class="lbl">n</div><div class="mono" id="s6n" style="font-size:16px">0</div></div>
+            <div><div class="lbl">successes</div><div class="mono" id="s6s" style="font-size:16px">0</div></div>
+            <div><div class="lbl">W&#8315;(s,f)</div><div class="mono" id="s6lb" style="font-size:16px;color:var(--cy2)">0.000</div></div>
+            <div><div class="lbl">state</div><div class="mono" id="s6st" style="font-size:16px;color:var(--am)">staged</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="14">
+          <div class="lbl">decision surface (AB5)</div>
+          <table class="tbl" style="margin-top:4px">
+            <thead><tr><th>n</th><th style="text-align:right">0 fail</th><th style="text-align:right">1 fail</th><th style="text-align:right">2 fail</th></tr></thead>
+            <tbody id="s6tbl"></tbody>
+          </table>
+          <div class="flow" style="margin-top:6px;font-size:10px">Minimum clean successes to clear the threshold: <b>2</b> at &#964;<sub>s</sub>=0.3, <b>4</b> at the shipped 0.5, <b>9</b> at 0.7. One failure inside eight uses still clears 0.5 (0.5291).</div>
+        </div>
+        <div class="card rv" data-at="21">
+          <div class="lbl">two asymmetries, both deliberate</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0"><b>Evidence only protects.</b> A cleared bound can rescue a skill from lifecycle retirement; it can never retire one. Retirement stays with the value gate, so the loop cannot delete a skill on the strength of a few bad turns.</p>
+          <p style="font-size:11.3px;margin:7px 0 0;color:#cfdcf0"><b>Counters are aggregates.</b> Re-running Promote over the same impressions recomputes the same numbers, so &#8466; &#8728; &#8466; = &#8466; and a crashed pass is safe to repeat.</p>
+        </div>
+        <div class="card rv" data-at="26">
+          <div class="lbl">status, stated plainly</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">The instrument is verified and the effect is <b>unmeasured</b>: the loop ships default-off and the registry holds <b>0</b> impressions. Gates G9 and G10 are open, and we report that as open.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <!-- =============== SCENE 7: guarantees =============== -->
+  <section class="scene" data-dur="26" data-name="Guarantees">
+    <h2>7. What is <b>proved</b>, and what the proofs are about</h2>
+    <div class="sub">Eight propositions, all about the shipped implementation. Where a property is enforced by test rather than by proof, we say so.</div>
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:9px;height:calc(100% - 70px);align-content:start">
+      <div id="s7list" style="display:flex;flex-direction:column;gap:7px"></div>
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="3">
+          <div class="lbl">the one that carries the loop</div>
+          <div class="eq" style="margin:4px 0 6px">S&#8320; = 0,  S&#8332; = &#931;<sub>t&#8804;j</sub> c&#8348;,  admit &#963;&#8332; iff S&#8332; &#8804; B
+&#8658;  render(B&#8321;) is a prefix of render(B&#8322;) for B&#8321; &#8804; B&#8322;</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">Because admission is first-failure-terminal on a fixed ranking, the admitted set is <code>{j : S&#8332; &#8804; B}</code>, which is upward closed in B. Halving the budget therefore <b>truncates</b> the injected context; it never reshuffles it. That is why the budget is safe to tune in production.</p>
+        </div>
+        <div class="card rv" data-at="9">
+          <div class="lbl">capacity, formally</div>
+          <p style="font-size:11.3px;margin:0;color:#cfdcf0">Induce writes only <code>staged</code> rows and Promote is the single path into <code>active</code>, gated by a count check. So |&#931;<sub>active</sub>| &#8804; max_active is preserved by every operator, and hence by any finite composition of them: the loop <b>cannot</b> grow the injected surface without bound, whatever the logs contain.</p>
+        </div>
+        <div class="card rv" data-at="15">
+          <div class="lbl">replayability</div>
+          <p style="font-size:11.3px;margin:0;color:#cfdcf0">Every operator is a deterministic function of (registry, logs): regex sanitization, integer arithmetic, a closed-form bound, and SQL. No sampling, no model call, no wall-clock dependence except the recency prior, whose &#955; is 0. Two runs over the same inputs produce byte-identical registries.</p>
+        </div>
+        <div class="card rv" data-at="20">
+          <div class="lbl">what is <em>not</em> proved</div>
+          <p style="font-size:11.3px;margin:0;color:#cfdcf0">That any of this <b>helps</b>. Utility is gated (G9, G10) and undecided. The proofs bound the damage the loop can do; they say nothing about the benefit it can deliver.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============== SCENE 8: refuted branch =============== -->
+  <section class="scene" data-dur="30" data-name="Refuted branch">
+    <h2>8. The branch we <b>deleted</b>: epoch-cached memory for recall</h2>
+    <div class="sub">Designed, derived over nine methods, then refuted by a two-line argument. We report it because the argument generalises.</div>
+
+    <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:10px;height:calc(100% - 70px);align-content:start">
+      <div class="card dead rv" data-at="0.4">
+        <div class="lbl" style="color:#94a3b8">the construction</div>
+        <div class="eq" style="border-left-color:#64748b;color:#cbd5e1">s(&#963;,q) = &#931;<sub>e</sub> w<sub>e</sub>(q) &#183; f(h<sub>e</sub>, q)</div>
+        <p style="font-size:11.3px;color:#b8c6da;margin:6px 0 0">Partition the registry into recency <b>epochs</b>, cache one state h<sub>e</sub> per epoch, and route a query to a few epochs instead of scanning everything. Ported from growing-memory recurrent models, where h is a fixed-size vector and caching therefore buys real capacity.</p>
+      </div>
+      <div class="card dead rv" data-at="6">
+        <div class="lbl" style="color:#94a3b8">theorem 1 &#183; capacity neutrality</div>
+        <p style="font-size:11.3px;color:#b8c6da;margin:0 0 6px">When the retrieval unit is an <b>unbounded set of rows</b>, h<sub>e</sub> is just the rows of epoch e. Then s(&#963;,q) is termwise identical to a flat <code>(skill, epoch)</code> table with a <code>GROUP BY</code>: same terms, same weights, same sum.</p>
+        <div class="eq" style="border-left-color:#64748b;color:#cbd5e1">cache(&#931;) &#8801; flat(&#931;) &#8658; &#916;capacity = 0</div>
+        <p style="font-size:11.3px;color:#b8c6da;margin:6px 0 0"><b>Corollary 2:</b> the cache is size-bounded only if the rows already were. <b>Proposition 3:</b> what survives the reduction is cluster retrieval plus a time prior, both of which we already have.</p>
+      </div>
+      <div class="card dead rv" data-at="13">
+        <div class="lbl" style="color:#94a3b8">four pre-committed revival conditions</div>
+        <div id="s8c" style="margin-top:4px"></div>
+        <p style="font-size:11.3px;color:#b8c6da;margin:8px 0 0"><b>C1 is load-bearing</b>: it is a design decision rather than a measurement, and nothing else revives without it. So the branch is <span class="strike">future work</span> <b>refuted</b>, and the code is deleted.</p>
+      </div>
+
+      <div class="card rv" data-at="21" style="grid-column:1 / span 3">
+        <div class="lbl">the Amdahl check that made the decision easy</div>
+        <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">
+          <div><div class="lbl">exhaustive python scan @ 20k</div><div class="mono" style="font-size:15px;color:#fca5a5">37.34 ms</div></div>
+          <div><div class="lbl">shipped FTS5 index @ 20k (9-term p95)</div><div class="mono" style="font-size:15px;color:#5eead4">13.15 ms</div></div>
+          <div><div class="lbl">a language-model turn</div><div class="mono" style="font-size:15px">500&#8211;2000 ms</div></div>
+          <div><div class="lbl">retrieval share of the turn</div><div class="mono" style="font-size:15px;color:var(--cy2)">0.05&#8211;1%</div></div>
+        </div>
+        <p style="font-size:11.5px;color:#cfdcf0;margin:9px 0 0">A cache can only recover the fraction it sits on. Even a <b>free</b> retrieval stage would move a turn by under one percent, so the entire optimisation was chasing a term that does not exist at this scale. We kept the derivation and deleted the branch.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============== SCENE 9: ledger =============== -->
+  <section class="scene" data-dur="24" data-name="Ledger">
+    <h2>9. The gate ledger: every gate carries a pre-committed <b>removal</b></h2>
+    <div class="sub">A gate that fires deletes the component it guards. That is the discipline that lets us report an unmeasured loop without overclaiming it.</div>
+
+    <div class="grid" style="grid-template-columns:1fr 340px;gap:12px;height:calc(100% - 70px);align-content:start">
+      <div class="card rv" data-at="0.3">
+        <table class="tbl">
+          <thead><tr><th>Gate</th><th>Quantity</th><th>State</th><th>Action if it fires</th></tr></thead>
+          <tbody id="s9tbl"></tbody>
+        </table>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="8">
+          <div class="lbl">the registry as it actually stands</div>
+          <div class="kv"><span>schema</span><span>v6</span></div>
+          <div class="kv"><span>skill rows</span><span>1,640</span></div>
+          <div class="kv"><span>active / staged / retired</span><span>1 / 95 / 1,544</span></div>
+          <div class="kv"><span>episode bundles</span><span>801</span></div>
+          <div class="kv"><span>mined patterns</span><span>2,195</span></div>
+          <div class="kv"><span>sessions with tool calls</span><span>304</span></div>
+          <div class="kv"><span>recorded impressions</span><span style="color:var(--am)">0</span></div>
+          <div class="flow" style="margin-top:6px;font-size:10px">Two score terms (&#955;<sub>u</sub>, &#955;<sub>r</sub>) are structurally <b>inert</b> on this registry: 0 rows have a use count or a last-use instant, so they multiply constants and cannot change a ranking. We report the shipped ranker as pure BM25 rather than as a tuned combination.</div>
+        </div>
+        <div class="card rv" data-at="15">
+          <div class="lbl">closing</div>
+          <p style="font-size:11.8px;margin:6px 0 0;color:#e6eefc">Treating skill acquisition as a loop changes what has to be specified: not just how to extract a skill, but which skill to <b>show</b>, whether showing it was <b>followed</b>, and what evidence licenses a <b>change of state</b>. All four questions admit closed-form, language-model-free gates. Whether the loop helps is the one question still open, and it is now <b>decidable</b>.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  </div>
+
+  <aside id="aside"></aside>
+</main>
+
+<footer>
+  <div id="cap"></div><div class="spacer"></div><div id="clock">00:00 / 00:00</div>
+</footer>
+</div>
+<script>
+"use strict";
+/* ============================================================ engine ==== */
+const $  = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+const lerp=(a,b,u)=>a+(b-a)*clamp(u,0,1);
+const ease=u=>(u=clamp(u,0,1),u*u*(3-2*u));
+const fmt=(x,d=2)=>x.toFixed(d);
+const gr=n=>n.toLocaleString('en-US');
+const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;};
+const mmss=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
+
+const SCENES=$$('.scene').map((n,i)=>({node:n,dur:+n.dataset.dur,name:n.dataset.name,i}));
+const TOTAL=SCENES.reduce((a,s)=>a+s.dur,0);
+let START=[],acc=0; for(const s of SCENES){START.push(acc);acc+=s.dur;}
+
+let T=0, playing=true, rate=1, cur=-1, last=performance.now();
+
+/* chips + ticks */
+const chips=$('#chips');
+SCENES.forEach((s,i)=>{const c=el('div','chip',(i+1)+'. '+s.name);c.onclick=()=>seek(START[i]+0.01);chips.append(c);});
+$('#barticks').innerHTML=SCENES.map((s,i)=>`<i style="left:${(START[i]/TOTAL*100).toFixed(3)}%"></i>`).join('');
+$('#bar').onclick=e=>{const r=$('#bar').getBoundingClientRect();seek((e.clientX-r.left)/r.width*TOTAL);};
+$('#play').onclick=()=>setPlay(!playing);
+$('#restart').onclick=()=>{seek(0);setPlay(true);};
+$('#rate').onclick=()=>{rate=rate===1?1.75:rate===1.75?0.5:1;$('#rate').textContent=rate+'\u00d7';};
+addEventListener('keydown',e=>{
+  if(e.code==='Space'){e.preventDefault();setPlay(!playing);}
+  if(e.key==='ArrowRight')seek(START[Math.min(SCENES.length-1,sceneOf(T)+1)]+.01);
+  if(e.key==='ArrowLeft'){const i=sceneOf(T);seek(T-START[i]<1.2?START[Math.max(0,i-1)]+.01:START[i]+.01);}
+  if(e.key==='r'||e.key==='R'){seek(0);setPlay(true);}
+  if(e.key==='f'||e.key==='F'){document.documentElement.requestFullscreen?.();}
+});
+function setPlay(p){playing=p;$('#play').innerHTML=p?'&#9199; pause':'&#9205; play';$('#play').classList.toggle('on',!p);}
+function seek(t){T=clamp(t,0,TOTAL-0.001);frame(true);}
+function sceneOf(t){let i=0;while(i<SCENES.length-1&&t>=START[i+1])i++;return i;}
+
+/* counters written by scene code */
+const NUM={};
+function setN(name,v,d=0){NUM[name]=v;$$('[data-n="'+name+'"]').forEach(n=>n.textContent=typeof v==='number'?(d?v.toFixed(d):gr(Math.round(v))):v);}
+
+function frame(force){
+  const now=performance.now(),dt=(now-last)/1000;last=now;
+  if(playing&&!force){T+=dt*rate;if(T>=TOTAL){T=TOTAL-0.001;setPlay(false);}}
+  const i=sceneOf(T),loc=T-START[i];
+  if(i!==cur){
+    SCENES.forEach((s,j)=>s.node.classList.toggle('live',j===i));
+    $$('#chips .chip').forEach((c,j)=>{c.classList.toggle('act',j===i);c.classList.toggle('done',j<i);});
+    $('#aside').innerHTML=ASIDE[i]||'';
+    cur=i;
+  }
+  $$('.rv',SCENES[i].node).forEach(n=>n.classList.toggle('in',loc>=+n.dataset.at));
+  (SC[i]||(()=>{}))(loc);
+  const beats=NARR[i]||[];let cap='';for(const b of beats)if(loc>=b[0])cap=b[1];
+  $('#cap').innerHTML=cap;
+  $('#barfill').style.width=(T/TOTAL*100).toFixed(3)+'%';
+  $('#clock').textContent=mmss(T)+' / '+mmss(TOTAL)+'  \u00b7  scene '+(i+1)+'/'+SCENES.length;
+}
+function tick(){frame(false);requestAnimationFrame(tick);}
+
+/* ============================================================ math ====== */
+function wilson(s,f){const n=s+f;if(!n)return 0;const z=1.96,p=s/n,z2=z*z;
+  return (p+z2/(2*n)-z*Math.sqrt(p*(1-p)/n+z2/(4*n*n)))/(1+z2/n);}
+function terms(q){return (q.toLowerCase().match(/[a-z0-9_]{3,}/g)||[]).slice(0,32);}
+function boundedGap(pat,obs,g){/* returns array of matched obs indices or null */
+  let out=[],pi=0,lastIdx=-1;
+  for(let i=0;i<obs.length&&pi<pat.length;i++){
+    if(obs[i]!==pat[pi])continue;
+    if(pi>0&&i-lastIdx-1>g)continue;
+    out.push(i);lastIdx=i;pi++;
+  }
+  return pi===pat.length?out:null;
+}
+
+/* ============================================================ aside ===== */
+const ASIDE=[
+/* 1 */`<h3>Theory &#183; the object of study</h3>
+<div class="blk"><div class="lb">definition</div>
+<p>A <b>skill registry</b> &#931; is a set of rows, each carrying a description, a state in {staged, active, retired}, a validity interval, and evidence counters. The loop is the composition</p>
+<div class="eq">&#8466; = Promote &#8728; Attribute &#8728; Recall &#8728; Induce</div>
+<p>applied once per session boundary. Prior skill-mining systems implement the first factor and stop; the contribution here is that the other three exist, are closed-form, and are gated.</p></div>
+<div class="blk"><div class="lb">implementation</div>
+<p>One SQLite file (<code>schema v6</code>) is the entire shared state. Induce runs in a session-end hook, Recall in a prompt-submit hook on a <code>?mode=ro</code> connection, Attribute appends to a spool and later drains it, Promote runs as an aggregate pass. There is no service, no queue and no model call anywhere inside &#8466;.</p></div>
+<div class="blk"><div class="lb">why it matters</div>
+<p>Because &#8466; is deterministic, a deployment can be <b>replayed</b> and audited: the same logs produce the same registry. That is what makes the safety properties provable rather than merely tested.</p></div>`,
+/* 2 */`<h3>Theory &#183; one turn</h3>
+<div class="blk"><div class="lb">write discipline</div>
+<p>The four operators are separated by <b>what they may write</b>: Induce may only insert <code>staged</code> rows; Recall writes nothing at all; Attribute writes only append-only impression records; Promote is the single path that changes a skill's state. Invariant I4 (single writer) is exactly this separation.</p></div>
+<div class="blk"><div class="lb">closing the loop</div>
+<p>Evidence produced by Attribute and Promote re-enters Recall through the ranking, so later turns are conditioned on earlier outcomes. What is <em>not</em> revised is the score prior itself: no gradient, no learned weights, no drift.</p>
+<div class="eq">&#931;&#8340;&#8330;&#8321; = &#8466;(&#931;&#8340;)  &#183;  |&#931;&#8340;<sup>active</sup>| &#8804; max_active &#8704;k</div></div>
+<div class="blk"><div class="lb">implementation</div>
+<p>Hook wiring is fail-open by construction: <code>timeout 3 m2s recall ... || true</code>. If the loop is slow, broken, or absent, the agent turn proceeds unchanged. A continual-learning system that can break the host agent will be turned off, so it is designed so that it cannot.</p></div>`,
+/* 3 */`<h3>Theory &#183; the value gate</h3>
+<div class="blk"><div class="lb">definition (Eq. 2&#8211;4)</div>
+<div class="eq">v(e) = min(1, max{g_tool, g_cmd, g_rec} + &#946;&#183;1[s(e)&#8712;S&#8314;])
+
+g_tool = 1   high-signal or mcp__* tool
+       = 0   basic coding tool (Read/Edit/Grep/&#8230;)
+       = 0.7 anything unrecognised
+
+g_cmd  &#8712; {1, 0.7, 0.35, 0}   curated command classes
+g_rec  = 0.9&#183;1[&#8707;c: fail(c) &#8743; (tool(c)&#8800;Bash &#8744; g_cmd(c)&gt;0)]</div>
+<p>A cluster of episodes is admitted iff its mean value clears &#964;<sub>v</sub> = 0.55 <b>and</b> at least one member clears it, so a large mass of mediocre episodes cannot average its way in.</p></div>
+<div class="blk"><div class="lb">why a max, not a sum</div>
+<p>The terms are alternative <em>evidences of difficulty</em>, not independent contributions. A max keeps the functional piecewise constant in its thresholds, which is why the free parameters are the curated tool tables rather than the coefficients.</p></div>
+<div class="blk"><div class="lb">implementation</div>
+<p><code>skill_value.py</code>: <code>BASIC_TOOLS</code>, <code>HIGH_SIGNAL_TOOLS</code>, <code>command_signal()</code>, <code>_is_nontrivial_failure()</code>, <code>bundle_skill_value()</code>, <code>is_high_value_cluster(min_value=0.55)</code>. Redaction runs <b>before</b> scoring, so the gate never sees a secret.</p></div>
+<div class="blk"><div class="lb">measured (AB7, 801 real bundles)</div>
+<p>full gate admits 597 (74.5%, mean v 0.735) &#183; no basic-tool gate 801 (100%) &#183; no command signal 455 (56.8%) &#183; no recovery term 528 (65.9%) &#183; no &#946; bonus 597 (identical decisions, mean 0.673).</p></div>`,
+/* 4 */'', /* 5 */'', /* 6 */'', /* 7 */'', /* 8 */'', /* 9 */''
+];
+
+/* ============================================================ narration = */
+const NARR=[
+/* 1 */[[0,'Agents accumulate logs, and a growing number of systems mine those logs into skills. Almost all of them <b>stop there</b>.'],
+ [3.4,'We treat acquisition as one deterministic operator: <b>Induce</b> proposes, <b>Recall</b> shows, <b>Attribute</b> checks whether showing changed behaviour, <b>Promote</b> licenses a change of state.'],
+ [6.6,'Four invariants ride along: the active set is capacity-bounded, every row is bitemporally valid, retirement is one-way, and exactly one code path writes state.'],
+ [10.4,'Everything you are about to see is either measured on a live deployment copy, proved, or explicitly labelled as unmeasured. One branch is reported as <b>refuted</b>.']],
+/* 2 */[[0,'One turn. Watch the token travel: each operator touches the same SQLite file, and each is restricted in what it may write.'],
+ [4.2,'<b>Induce</b> may only insert <span class="hl">staged</span> rows. It cannot make a skill visible, so a bad induction pass cannot reach a prompt.'],
+ [8.0,'<b>Recall</b> opens the database read-only. It is structurally incapable of corrupting the registry it reads.'],
+ [11.6,'<b>Attribute</b> appends impressions. <b>Promote</b> is the only path into <span class="hl">active</span>, and it is gated and logged.'],
+ [15.4,'The loop closes when evidence re-enters the ranking. Note what never happens: no weights are learned, so there is nothing to drift.']],
+/* 3 */[[0,'Induction starts from redacted session logs, segmented into episode bundles.'],
+ [2.2,'Each bundle is scored by a closed-form functional. Reading and editing files scores <b>zero</b>: routine coding work is not a skill.'],
+ [6.0,'A recovered failure scores 0.9. Fixing something that broke is the signal we most want to keep.'],
+ [10.5,'An MCP or high-signal tool scores 1. An unrecognised tool scores 0.7 &#8212; unknown is treated as plausibly interesting, not as noise.'],
+ [12.6,'Pure reading and grepping scores zero, so the bundle is rejected outright. No amount of repetition rescues it: frequency never enters the decision.'],
+ [15.6,'A curated command class scores 0.7, and only clusters above &#964;<sub>v</sub> = 0.55 become staged candidates.'],
+ [18.5,'Leave-one-out over all 801 real bundles isolates each term. Two results matter.'],
+ [24.0,'Neutralise the <b>basic-tool gate</b> and every single episode is admitted: that one term is what makes the gate a gate.'],
+ [28.0,'Remove the success bonus &#946; and the admission decisions are <b>identical</b>. So we report &#946; as a component we cannot claim works.']],
+/* 4 */[[0,'Recall runs inside a prompt-submit hook, before the model sees the turn.'],
+ [3.3,'First the prompt is sanitized into a term list. The pattern admits only alphanumerics and underscores, so no FTS5 operator character can survive.'],
+ [6.6,'Injection is excluded by the <b>codomain</b> of the sanitizer, not by escaping a full query language. The term list is then capped at 32.'],
+ [10.0,'The candidates come from one FTS5 MATCH ordered by BM25, filtered to the bitemporally valid active set.'],
+ [14.0,'Then the render: greedily admit skills in rank order while the running cost stays under 800 tokens, and stop at the first one that does not fit.'],
+ [20.5,'Because admission is first-failure-terminal, a smaller budget yields a <b>prefix</b> of a larger one. Measured over 50 real descriptions: zero violations.'],
+ [27.0,'Latency is dominated entirely by the index query. We hold gate G8 to the adversarial 32-term case, 33.7 ms against a 50 ms budget, not to the comfortable nine-term figure.'],
+ [32.0,'And all three learned-looking &#955; terms ship at zero, because on this registry two of them are structurally inert. The shipped ranker is pure BM25, and we say so.']],
+/* 5 */[[0,'Showing a skill is not using it. Attribution asks whether the agent then did what the skill prescribed.'],
+ [2.6,'The impression is deliberately impoverished: a skill id, a hash of the sorted term list, a term count, a timestamp and a slot. No prompt text, no path, no content.'],
+ [6.0,'It reaches disk as a single sub-PIPE_BUF append under O_APPEND, which is atomic across concurrent sessions without any lock.'],
+ [9.5,'Ten percent of surfaceable skills are deliberately withheld as a control arm. Without it, an applied rate measures exposure rather than usefulness.'],
+ [13.0,'Resolution is a subsequence test with a <b>gap bound</b>: the skill\'s tool sequence must embed in the observed order with at most two foreign calls between consecutive matches.'],
+ [19.5,'Why bound it? Unbounded matching accepts 99.1% of sequences against some session. It would confirm almost anything.'],
+ [24.5,'At g = 2 the match rate is 0.693 over 215 real sequences and 304 real sessions: most of the reach, with local contiguity still required.'],
+ [29.0,'Unresolved impressions expire after seven days. A pending success is never allowed to become a silent one.']],
+/* 6 */[[0,'Promotion is where the loop is allowed to change state, and it needs more than a success.'],
+ [3.2,'The criterion is a Wilson lower bound on the skill\'s own success rate at 95% confidence, against a threshold of 0.5.'],
+ [7.0,'One clean success gives a bound of 0.207: nowhere near. Two gives 0.342. Three gives 0.439.'],
+ [11.0,'The fourth clean success crosses the line at 0.510, and only then does the skill become active. Small-sample enthusiasm is structurally impossible.'],
+ [14.8,'A later failure pulls the bound back down &#8212; and the skill stays active, because evidence in this system only <b>protects</b>; it never retires.'],
+ [21.5,'The counters are recomputed as aggregates rather than incremented, so re-running the pass is a no-op: &#8466; &#8728; &#8466; = &#8466;. A crashed pass is safe to repeat.'],
+ [26.0,'The honest status: the instrument is verified, the effect is unmeasured. Zero impressions have been recorded, because the loop ships off.']],
+/* 7 */[[0,'Eight properties are proved, and it matters what they are about: the shipped implementation, not an idealisation of it.'],
+ [3.4,'The budget property is the one that carries production risk. Halving the budget truncates the injected context; it never reshuffles it.'],
+ [9.0,'Capacity is preserved by every operator, so it is preserved by any composition of them. The loop cannot grow the injected surface without bound, whatever the logs contain.'],
+ [15.0,'And because no operator samples or calls a model, two runs over the same inputs produce byte-identical registries.'],
+ [20.5,'What is not proved is that any of it <b>helps</b>. The proofs bound the damage the loop can do; they say nothing about the benefit.']],
+/* 8 */[[0,'Now the negative result, which we consider part of the contribution.'],
+ [2.4,'We designed an epoch-cached memory for recall: partition the registry by recency, cache one state per epoch, route a query to a few epochs. Nine methods were derived on that basis.'],
+ [7.0,'Then the theorem. When the retrieval unit is an unbounded set of rows, the cached state <em>is</em> the rows, and the score is termwise identical to a flat table with a GROUP BY.'],
+ [12.0,'Zero added capacity. The cache is size-bounded only if the rows already were, and what survives the reduction is cluster retrieval plus a time prior, which we already have.'],
+ [15.5,'We pre-committed four revival conditions. All four are unmet, and the load-bearing one is a design decision rather than a measurement.'],
+ [21.5,'The Amdahl check settles it: retrieval is between 0.05 and 1 percent of a turn. Even a free retrieval stage would be invisible.'],
+ [26.0,'So the branch is refuted rather than deferred, and the code is deleted. We kept the derivation because the argument generalises to any cache over an unbounded retrieval unit.']],
+/* 9 */[[0,'Finally the ledger. Every gate in this system carries a pre-committed action, and in every case the action is a <b>removal</b>.'],
+ [4.0,'A gate that fires deletes the component it guards rather than retuning it. That is what keeps a default-off loop from becoming an unfalsifiable claim.'],
+ [8.5,'This is the registry as it actually stands: 1,640 rows, one active skill, and zero impressions. Two score terms are structurally inert, so we report pure BM25.'],
+ [15.0,'Treating acquisition as a loop changes what has to be specified: which skill to show, whether showing it was followed, and what licenses a change of state.'],
+ [19.5,'All four questions admit closed-form, model-free gates. Whether the loop helps is the one question still open &#8212; and it is now decidable.']]
+];
+
+/* ============================================================ scenes ==== */
+const SC={};
+
+/* ---- scene 1 ---- */
+SC[0]=loc=>{
+  ['s1op1','s1op2','s1op3','s1op4'].forEach((id,k)=>{
+    const on=loc>=1.0+k*0.55;
+    const n=$('#'+id);n.style.transition='color .35s, opacity .35s';
+    n.style.color=on?'#67e8f9':'#334e6d';n.style.opacity=on?1:.55;
+  });
+};
+
+/* ---- scene 2 ---- */
+const S2POS=[[410,48],[700,215],[410,382],[120,215]];
+const S2MSG=['insert staged rows  (no visibility granted)','SELECT only  (?mode=ro, fail-open)','append impressions  (one atomic os.write)','state + evidence  (single writer, logged)'];
+SC[1]=loc=>{
+  const t=Math.max(0,loc-1.0), per=4.0, k=t/per, seg=Math.floor(k)%4, u=ease(k%1);
+  const a=S2POS[seg], b=S2POS[(seg+1)%4];
+  const cx=410,cy=215,r=150;
+  const ang=[-Math.PI/2,0,Math.PI/2,Math.PI], a0=ang[seg], a1=a0+Math.PI/2*u;
+  $('#s2tok').setAttribute('cx',cx+r*Math.cos(a1));
+  $('#s2tok').setAttribute('cy',cy+r*Math.sin(a1));
+  $$('#s2nodes > g').forEach((g,i)=>{
+    const on=i===seg, rect=g.querySelector('rect');
+    rect.setAttribute('stroke',on?'#22d3ee':'#1e2d47');
+    rect.setAttribute('stroke-width',on?'1.8':'1');
+    rect.setAttribute('fill',on?'#0b2b3a':'#0e1a2e');
+  });
+  $('#s2lab').textContent=t>0.2?S2MSG[seg]:'';
+  $('#s2lab').setAttribute('x',a[0]);$('#s2lab').setAttribute('y',a[1]+(seg===0?64:seg===2?-52:6));
+  $('#s2turn').textContent='turn '+(1+Math.floor(k/4))+'  \u00b7  \u2112 applied '+(1+Math.floor(k/4))+'\u00d7, registry still bounded';
+};
+
+/* ---- scene 3 ---- */
+const EP=[
+ {id:'e-0d41',calls:[['Read','src/db.py'],['Edit','src/db.py'],['Bash','git status']],sig:'exit_zero',gt:0,gc:.35,gr:0,b:.1,why:'basic edits + a git command'},
+ {id:'e-7c19',calls:[['Bash','uv run pytest -k gate'],['Bash','pytest &#8594; 2 failed'],['Edit','core/curator.py'],['Bash','uv run pytest &#8594; ok']],sig:'tests_passed',gt:0,gc:1,gr:.9,b:.1,why:'test command + a recovered failure'},
+ {id:'e-b3aa',calls:[['mcp__github__create_pull_request','&#8230;'],['Bash','gh pr view 214']],sig:'user_thanks',gt:1,gc:.7,gr:0,b:.1,why:'MCP tool = high signal'},
+ {id:'e-51f2',calls:[['Read','tasks/todo.md'],['Grep','TODO'],['Read','notes.md']],sig:'none',gt:0,gc:0,gr:0,b:0,why:'pure reading: not a skill'},
+ {id:'e-9ee4',calls:[['Bash','docker compose up -d'],['Bash','docker logs -f api'],['Edit','compose.yaml']],sig:'exit_zero',gt:0,gc:.7,gr:0,b:.1,why:'curated command class'},
+ {id:'e-2a76',calls:[['WebFetch','api reference'],['WebFetch','migration guide'],['Edit','adapters/obsidian.py']],sig:'none',gt:.7,gc:0,gr:0,b:0,why:'unrecognised tool = 0.7'}
+];
+const EP_T0=2.2, EP_EVERY=2.9;
+const AB7=[['full gate (shipped)',597,.7453,.735,'ok'],['&#8722; command signal',455,.568,.5934,''],['&#8722; recovery term',528,.6592,.6375,''],['&#8722; success bonus &#946;',597,.7453,.6732,'same decisions'],['&#8722; basic-tool gate',801,1,.9132,'gate collapses']];
+SC[2]=loc=>{
+  const k=clamp(Math.floor((loc-EP_T0)/EP_EVERY),-1,EP.length-1);
+  const u=(loc-EP_T0)/EP_EVERY-k;
+  // feed
+  let feed=[];
+  for(let j=0;j<=k;j++)for(const c of EP[j].calls)feed.push(`<span style="color:#67e8f9">${c[0]}</span> <span style="color:#5f7392">${c[1]}</span>`);
+  $('#s3feed').innerHTML=feed.slice(-11).join('<br>');
+  if(k<0){$('#s3epid').textContent='';$('#s3calls').innerHTML='';$('#s3sig').textContent='';$('#s3terms').innerHTML='';$('#s3verdict').innerHTML='';setN('s3n',0);setN('s3a',0);setN('s3r',0);$('#s3meter').querySelector('i').style.width='0%';$('#s3v').textContent='0.000';}
+  else{
+    const e=EP[k], v=Math.min(1,Math.max(e.gt,e.gc,e.gr)+e.b);
+    $('#s3epid').textContent=e.id+'  \u00b7  '+e.calls.length+' tool calls  \u00b7  '+e.why;
+    $('#s3calls').innerHTML=e.calls.map(c=>`<span class="pill hi">${c[0]}<span style="color:#5f7392"> ${c[1]}</span></span>`).join('');
+    $('#s3sig').innerHTML='success_signal = <span class="mono" style="color:#5eead4">'+e.sig+'</span>'+(e.b?'  &#8594; &#946; = +0.1':'  &#8594; no bonus');
+    const rows=[['g_tool',e.gt],['g_cmd',e.gc],['g_rec',e.gr],['&#946; bonus',e.b]];
+    const mx=Math.max(e.gt,e.gc,e.gr);
+    $('#s3terms').innerHTML=rows.map(([n,x],i)=>{
+      const hot=(i<3&&x===mx&&x>0);
+      return `<div class="card${hot?' hot':''}" style="padding:7px 8px"><div class="lbl">${n}</div>
+      <div class="mono" style="font-size:17px;color:${x>0?(hot?'#67e8f9':'#e6eefc'):'#475569'}">${x.toFixed(2)}</div></div>`;}).join('');
+    const shown=v*ease(clamp((u-0.15)/0.5,0,1));
+    $('#s3v').textContent=shown.toFixed(3);
+    const m=$('#s3meter');m.className='meter'+(shown>=.55?'':' bad');
+    m.querySelector('i').style.width=(shown*100).toFixed(1)+'%';
+    $('#s3verdict').innerHTML=u>0.75?(v>=.55
+      ?'<span class="pill ok">admitted &#8594; staged candidate</span>'
+      :'<span class="pill no">rejected &#183; v &lt; &#964;<sub>v</sub></span>'):'';
+    let n=0,a=0;for(let j=0;j<=k;j++){n++;if(Math.min(1,Math.max(EP[j].gt,EP[j].gc,EP[j].gr)+EP[j].b)>=.55)a++;}
+    setN('s3n',n);setN('s3a',a);setN('s3r',n-a);
+  }
+  // AB7 bars
+  const w=clamp((loc-18.6)/4.5,0,1);
+  $('#s3ab7').innerHTML=AB7.map(([n,c,r,mv,note],i)=>{
+    const u2=ease(clamp(w*5-i*0.55,0,1));
+    return `<div style="margin-bottom:7px"><div class="kv" style="padding:0"><span>${n}</span>
+     <span>${gr(Math.round(c*u2))} / 801 &#183; ${(r*100).toFixed(1)}%${note?` <span class="pill ${note==='gate collapses'?'no':'ok'}" style="margin-left:4px">${note}</span>`:''}</span></div>
+     <div class="meter ${c===801?'bad':''}" style="margin-top:3px"><i style="width:${(r*100*u2).toFixed(1)}%"></i></div></div>`;}).join('');
+};
+</script>
+<script>
+"use strict";
+/* ============================================================ scene 4 === */
+ASIDE[3]=`<h3>Theory &#183; the render, not the ranker</h3>
+<div class="blk"><div class="lb">sanitization (Eq. 5)</div>
+<div class="eq">T(q) = first&#8323;&#8322;( [A-Za-z0-9_]{3,} on lower(q) )</div>
+<p>The sanitizer is <b>total</b>: it is defined on every string, and its codomain contains no character that FTS5 treats as an operator. So query injection is not mitigated, it is <em>unreachable</em>. The 32-term cap turns an adversarially long paste into a bounded disjunction.</p></div>
+<div class="blk"><div class="lb">the ranking (Eq. 7)</div>
+<div class="eq">score = bm25 + &#955;&#7523;&#183;e^(&#8722;&#916;/h) + &#955;&#7512;&#183;log(1+u) + &#955;&#7515;&#183;&#957;</div>
+<p>All three &#955; ship at <b>0</b>. Ablation AB4 explains why we do not describe this as a tuned combination: on the live registry 0 of 1,640 rows have a use count and 0 have a last-use instant, so &#955;&#7512; and &#955;&#7523; multiply constants across the whole table and cannot reorder anything for <em>any</em> value. The shipped ranker is pure BM25 with two structurally inert terms.</p></div>
+<div class="blk"><div class="lb">the budget (Eq. 8) &#183; the load-bearing property</div>
+<div class="eq">c&#8332; = &#8968;|r(&#963;&#8332;)|/4&#8969;,  admit &#963;&#8332; iff &#931;&#7511;&#8804;&#8332; c&#7511; &#8804; B</div>
+<p>Admission is <b>first-failure-terminal</b> on a fixed ranking, so the admitted set is upward closed in B and render(B&#8321;) is a prefix of render(B&#8322;) whenever B&#8321; &#8804; B&#8322;. Operationally: lowering the budget truncates the injected context and never reshuffles it, which is what makes B a safe production dial.</p></div>
+<div class="blk"><div class="lb">implementation</div>
+<p>A prompt-submit hook runs <code>timeout 3 m2s recall --budget 800 || true</code> against a <code>?mode=ro</code> connection. Fail-open at every step: a missing binary, a locked file or a slow query degrades to the unmodified turn.</p></div>
+<div class="blk"><div class="lb">measured (AB1, AB2, AB3)</div>
+<p>Per-stage @ 20k: FTS 20.56 ms, sanitize 0.0017 ms, render 0.094 ms, spool 0.019 ms. Budget ladder 200/400/800/1600/3200 &#8594; 3/9/17/34/50 skills, <b>0</b> prefix violations of 4 pairs. Term cap 8 and above returns the shipped top-5 exactly; a cap of 4 is 1.6&#215; faster and loses 40% of it.</p></div>`;
+
+const PROMPT='pytest keeps failing after the sqlite migration - how do I re-run the gate tests in docker?';
+const PTERMS=terms(PROMPT);
+const SKL=[
+ ['docker-pytest-gate-rerun','rebuild the image, then run the gate suite inside compose',-6.42,66],
+ ['sqlite-migration-recovery','recover a half-applied schema migration from a backup copy',-5.81,48],
+ ['pytest-k-selection-uv','select a subset of tests through uv run without editing config',-5.20,45],
+ ['docker-compose-log-tail','tail a service log while the stack is running',-4.63,31],
+ ['fts5-index-rebuild','rebuild the full-text index after a schema change',-4.10,14]
+];
+const AB2=[[200,3,629,158],[400,9,1580,395],[800,17,2990,748],[1600,34,6218,1555],[3200,50,8933,2234]];
+SC[3]=loc=>{
+  /* 1. typing */
+  const nch=Math.round(lerp(0,PROMPT.length,(loc-0.4)/2.6));
+  $('#s4prompt').innerHTML=(loc<0.4?'':PROMPT.slice(0,nch).replace(/ /g,'&nbsp;'))+(loc<3.2?'<span style="color:#22d3ee">&#9608;</span>':'');
+  /* 2. terms */
+  const nt=clamp(Math.floor((loc-3.3)/0.16),0,PTERMS.length);
+  $('#s4terms').innerHTML=PTERMS.slice(0,nt).map(t=>`<span class="pill hi">${t}</span>`).join('')
+    +(loc>5.6?' <span class="pill no">dropped: "-", "do", "I", "re", "?"</span>':'');
+  $('#s4nt').textContent=nt;
+  /* 3. sql */
+  if(loc>6.6){
+    const dis=PTERMS.slice(0,6).join(' OR ')+' OR \u2026';
+    $('#s4sql').textContent=
+`SELECT s.id, s.name, s.description, fts.rank
+  FROM skills_fts fts JOIN skills s ON s.rowid = fts.rowid
+ WHERE skills_fts MATCH '${dis}'
+   AND s.state = 'active'
+   AND s.valid_from <= :now AND (s.valid_to IS NULL OR s.valid_to > :now)
+ ORDER BY fts.rank        -- BM25, ascending = better
+ LIMIT :k;`;
+  } else $('#s4sql').textContent='';
+  const lp=$('#s4lat');
+  if(loc>8.2){const u=ease((loc-8.2)/1.6);lp.textContent=fmt(20.56*u,2)+' ms  \u00b7  20k rows  \u00b7  k = 5';}
+  else lp.innerHTML='&mdash;';
+  /* 4. greedy render */
+  const kshow=clamp(Math.floor((loc-14.0)/1.15),-1,SKL.length-1);
+  let spent=0,adm=0,cut200=-1,run=0;
+  SKL.forEach((s,i)=>{run+=s[3];if(run<=200)cut200=i;});
+  $('#s4list').innerHTML=SKL.map((s,i)=>{
+    if(i>kshow)return '';
+    spent+=s[3];adm++;
+    return `<div class="card${i<=cut200?' hot':''}" style="padding:6px 9px">
+      <div class="kv" style="padding:0"><span class="mono" style="color:#67e8f9">${i+1}. ${s[0]}</span>
+      <span class="mono" style="font-size:10px">bm25 ${fmt(s[2],2)} &#183; ${s[3]} tok &#183; &#931; ${spent}</span></div>
+      <div style="font-size:10.5px;color:#8fa3bf;margin-top:2px">${s[1]}${i<=cut200?' <span class="pill ok" style="margin-left:4px">also kept at B = 200</span>':''}</div></div>`;
+  }).join('')+(kshow>=SKL.length-1?`<div class="flow" style="font-size:10px;margin-top:2px">ranked list exhausted at ${spent} / 800 tokens: the budget is not the binding constraint on this query, the index is. Had a sixth skill cost more than ${800-spent} tokens, admission would have stopped there and <b>not</b> resumed.</div>`:'');
+  setN('s4tok',spent);setN('s4k',adm);
+  const m=$('#s4meter');m.querySelector('i').style.width=(spent/800*100).toFixed(1)+'%';
+  /* AB2 ladder */
+  const w=clamp((loc-20.3)/2.4,0,1);
+  $('#s4tbl').innerHTML='<tr><th>B</th><th style="text-align:right">skills</th><th style="text-align:right">chars</th><th style="text-align:right">est. tok</th></tr>'
+   +AB2.map((r,i)=>{const on=w*5>i*0.7;return `<tr style="opacity:${on?1:.15}"><td class="mono">${r[0]}</td>
+     <td class="mono" style="text-align:right;color:#67e8f9">${r[1]}</td><td class="mono" style="text-align:right">${gr(r[2])}</td>
+     <td class="mono" style="text-align:right">${gr(r[3])}</td></tr>`;}).join('');
+};
+
+/* ============================================================ scene 5 === */
+ASIDE[4]=`<h3>Theory &#183; attribution without causality</h3>
+<div class="blk"><div class="lb">the record (Eq. 9)</div>
+<div class="eq">&#953; = &#10216; &#963;, H(q), |T(q)|, t, slot &#10217;</div>
+<p>H is SHA-256 over the <em>sorted</em> term list, so the record is a query fingerprint and not a query. The design constraint was that the highest-volume write in the system must be safe to keep forever: no prompt text, no path, no file content, nothing reconstructible.</p></div>
+<div class="blk"><div class="lb">resolution (Eq. 10&#8211;12)</div>
+<div class="eq">&#964;(&#963;) &#8849;&#8347; &#964;(e)  iff  &#8707; i&#8321;&lt;&#8230;&lt;i&#8344; with
+&#964;(e)[i&#7523;] = &#964;(&#963;)[r]  and  i&#7523;&#8330;&#8321; &#8722; i&#7523; &#8722; 1 &#8804; g,  g = 2</div>
+<p>Plain subsequence matching is too permissive and exact contiguity is too brittle, because a real agent interleaves reads and greps. The gap bound is the parameter that makes "the agent followed this" falsifiable at all.</p></div>
+<div class="blk"><div class="lb">why a holdout is mandatory</div>
+<p>Every surfaced skill has a chance to be attributed simply because it was surfaced. Withholding p<sub>h</sub> = 0.1 of eligible skills while still logging the impression gives a control arm; without it an applied rate measures <b>exposure</b>. Configurations with p<sub>h</sub> = 0 are declared inadmissible as evidence rather than merely discouraged.</p></div>
+<div class="blk"><div class="lb">implementation</div>
+<p>Write path: one <code>os.write</code> of a sub-<code>PIPE_BUF</code> line to an <code>O_APPEND</code> fd at <code>0600</code>, which POSIX makes atomic across processes without a lock. Drain path: a session-end pass that reads the observed tool order, runs the gap test inside a 60-minute window, and writes one of five outcomes; unresolved impressions expire at 7 days.</p></div>
+<div class="blk"><div class="lb">measured (AB6) &#183; and honestly</div>
+<p>215 attributable sequences &#215; 304 real sessions (median 29 calls): match rate 0.372 at g=0, <b>0.693</b> at the shipped g=2, 0.991 unbounded. The last number is the argument for the bound. What is <em>not</em> measured: any real outcome. The registry holds <b>0</b> impressions, because the loop ships off.</p></div>`;
+
+const S5PAT=['Bash','Edit','Bash'];
+const S5OBS=['Read','Grep','Bash','Read','Edit','Bash','Bash','Read'];
+const S5HIT=boundedGap(S5PAT,S5OBS,2);
+const CODO=[['applied_success','ok'],['applied_failure','no'],['not_applied',''],['unattributable',''],['expired','']];
+const AB6=[[0,80,.3721],[1,127,.5907],[2,149,.6930],[4,172,.8000],[8,193,.8977],['\u221e',213,.9907]];
+SC[4]=loc=>{
+  $('#s5imp').innerHTML=loc<0.6?'':[
+   '&#963;      = docker-pytest-gate-rerun',
+   'H(q)   = 9f3c1a\u20268e04b2   <span style="color:#5f7392">(sha256 of sorted T(q))</span>',
+   '|T(q)| = 13',
+   't      = 2026-07-26T14:02:11Z',
+   'slot   = 2 of 5',
+   'held   = false   <span style="color:#5f7392">(p_h = 0.1 control arm)</span>'
+  ].slice(0,clamp(Math.floor((loc-0.6)/0.45),0,6)).join('<br>');
+  const cw=loc>2.4, done=loc>18.2;
+  $('#s5codo').innerHTML=CODO.map(([n,c],i)=>`<span class="pill ${done&&i===0?'ok':(cw?c&&i===1?'no':'':'')}" style="margin:2px 3px 2px 0;opacity:${cw?(done?(i===0?1:.35):1):0}">${n}</span>`).join('');
+  /* pattern + scan */
+  const p=clamp(Math.floor((loc-13.0)/0.62),-1,S5OBS.length);
+  const hitsSoFar=S5HIT.filter(i=>i<=p);
+  $('#s5pat').innerHTML=S5PAT.map((t,r)=>`<span class="pill ${r<hitsSoFar.length?'ok':'hi'}">${r+1}. ${t}</span>`).join('');
+  $('#s5obs').innerHTML=S5OBS.map((t,i)=>{
+    const hit=S5HIT.includes(i)&&i<=p, seen=i<=p;
+    return `<span class="pill ${hit?'ok':''}" style="opacity:${seen?1:.22};${i===p?'outline:1.5px solid #22d3ee;':''}">${i}. ${t}</span>`;}).join('');
+  if(p<0)$('#s5state').innerHTML='';
+  else{
+    const gaps=hitsSoFar.slice(1).map((x,j)=>x-hitsSoFar[j]-1);
+    $('#s5state').innerHTML=`matched <b>${hitsSoFar.length}</b> / ${S5PAT.length} at indices [${hitsSoFar.join(', ')}]`
+      +(gaps.length?` &#183; intervening foreign calls: ${gaps.join(', ')} &#8804; g = 2 &#10003;`:'')
+      +(p>=S5OBS.length?' &#183; scan complete inside W = 60 min':'');
+  }
+  $('#s5out').innerHTML=loc>18.2
+   ?`<span class="pill ok">&#964;(&#963;) &#8849;&#8322; &#964;(e) &#8594; outcome = applied_success</span> <span class="pill" style="margin-left:4px">evidence: s&#963; += 1</span>`
+   :(p>=S5OBS.length?'<span class="pill">resolving\u2026</span>':'');
+  const w=clamp((loc-24.3)/2.6,0,1);
+  $('#s6gap').innerHTML=AB6.map((r,i)=>{
+    const u=ease(clamp(w*5-i*0.5,0,1)),ship=r[0]===2;
+    return `<div style="margin-bottom:5px"><div class="kv" style="padding:0"><span class="mono">g = ${r[0]}${ship?' <span class="pill ok" style="margin-left:3px">shipped</span>':''}${r[0]==='\u221e'?' <span class="pill no" style="margin-left:3px">confirms anything</span>':''}</span>
+      <span class="mono" style="font-size:10px">${Math.round(r[1]*u)} / 215 &#183; ${fmt(r[2]*100,1)}%</span></div>
+      <div class="meter ${r[0]==='\u221e'?'bad':''}" style="margin-top:2px"><i style="width:${(r[2]*100*u).toFixed(1)}%"></i></div></div>`;}).join('');
+};
+
+/* ============================================================ scene 6 === */
+ASIDE[5]=`<h3>Theory &#183; the promotion criterion</h3>
+<div class="blk"><div class="lb">definition (Eq. 13)</div>
+<div class="eq">W&#8315;(s,f) = ( p&#770; + z&#178;/2n &#8722; z&#8730;(p&#770;(1&#8722;p&#770;)/n + z&#178;/4n&#178;) ) / (1 + z&#178;/n)
+promote(&#963;)  iff  n&#963; &#8805; 2  &#8743;  W&#8315;(s&#963;, f&#963;) &#8805; &#964;&#8347; = 0.5,  z = 1.96</div>
+<p>The raw success rate after one success is 1.0, which is exactly the estimate a small-sample system must not act on. The Wilson lower bound is the cheapest correction that is monotone in both arguments and needs no prior, and it makes the promotion threshold read as "the true rate is above one half at 95% confidence".</p></div>
+<div class="blk"><div class="lb">what the surface actually requires</div>
+<p>LB(1,0) = 0.207, LB(2,0) = 0.342, LB(3,0) = 0.439, LB(4,0) = <b>0.510</b>. So the shipped gate needs <b>four</b> clean successes, not the six an earlier draft of this system claimed; AB5 is the ablation that caught that error and we correct it here. One failure inside eight uses still clears the gate (0.529).</p></div>
+<div class="blk"><div class="lb">two deliberate asymmetries</div>
+<p><b>Idempotence.</b> Counters are recomputed as aggregates over resolved impressions rather than incremented, so Promote &#8728; Promote = Promote and a crashed pass is safe to re-run. Incrementing would have made the loop non-idempotent and its history unreplayable.</p>
+<p><b>Evidence only protects.</b> A cleared bound can rescue a skill from lifecycle retirement; it can never cause a retirement. Retirement stays with the value gate, so a run of unlucky turns cannot delete a skill.</p></div>
+<div class="blk"><div class="lb">implementation</div>
+<p><code>evidence.py</code>: <code>wilson_lower_bound(s, f, z=1.96)</code>, aggregate recompute over <code>impressions</code>, one <code>promote()</code> path that also writes the transition log. Invariant I4 means no other code path may set <code>state</code>.</p></div>
+<div class="blk"><div class="lb">status</div>
+<p>Verified by unit test on the closed form and by an idempotence test on the pass. <b>Unmeasured</b> in deployment: 0 impressions recorded, gates G9 and G10 open.</p></div>`;
+
+const TRIALS=['S','S','S','S','S','F','S','S'];
+const T6_T0=3.4,T6_EV=2.2;
+const X6=n=>60+(n-1)/19*580, Y6=v=>235-v*200;
+let s6built=false;
+SC[5]=loc=>{
+  if(!s6built){
+    let ax='';
+    for(const v of [0,0.25,0.5,0.75,1]){ax+=`<line x1="60" x2="640" y1="${Y6(v)}" y2="${Y6(v)}" stroke="#1b2740" stroke-width="1"/>
+      <text x="52" y="${Y6(v)+3}" font-size="9" fill="#5f7392" text-anchor="end">${v.toFixed(2)}</text>`;}
+    for(const n of [1,4,8,12,16,20]){ax+=`<text x="${X6(n)}" y="252" font-size="9" fill="#5f7392" text-anchor="middle">n=${n}</text>`;}
+    ax+='<text x="60" y="20" font-size="9.5" fill="#5f7392">W&#8315;(n, 0 failures)</text>';
+    $('#s6axes').innerHTML=ax;
+    let d='';for(let n=1;n<=20;n++){d+=(n===1?'M':'L')+X6(n).toFixed(1)+' '+Y6(wilson(n,0)).toFixed(1)+' ';}
+    $('#s6curve').setAttribute('d',d);
+    $('#s6thr').setAttribute('y1',Y6(0.5));$('#s6thr').setAttribute('y2',Y6(0.5));
+    $('#s6thrl').setAttribute('y',Y6(0.5)+3);
+    $('#s6tbl').innerHTML=[1,2,3,4,6,8,12,20].map(n=>{
+      const c=[0,1,2].map(f=>f>=n?'&mdash;':fmt(wilson(n-f,f),4));
+      const hot=n===4;
+      return `<tr style="${hot?'background:#0b2b3a':''}"><td class="mono">${n}</td>`+
+        c.map((x,f)=>`<td class="mono" style="text-align:right;color:${x!=='&mdash;'&&+x>=0.5?'#5eead4':'#8fa3bf'}">${x}</td>`).join('')+'</tr>';}).join('');
+    s6built=true;
+  }
+  const k=clamp(Math.floor((loc-T6_T0)/T6_EV)+1,0,TRIALS.length);
+  const seen=TRIALS.slice(0,k);
+  const s=seen.filter(x=>x==='S').length, f=k-s, lb=wilson(s,f);
+  $('#s6trial').innerHTML=seen.map((x,i)=>`<span class="pill ${x==='S'?'ok':'no'}">${i+1}. ${x==='S'?'applied_success':'applied_failure'}</span>`).join('')
+    ||'<span class="pill">no resolved impressions yet</span>';
+  setN('s6n',k);
+  $('#s6n').textContent=k;$('#s6s').textContent=s;$('#s6lb').textContent=fmt(lb,4);
+  const active=k>=4;
+  const st=$('#s6st');st.textContent=active?'active':'staged';
+  st.style.color=active?'#5eead4':'#fbbf24';
+  const dot=$('#s6dot'),dl=$('#s6dotl');
+  if(k>0){
+    dot.setAttribute('opacity',1);dot.setAttribute('cx',X6(k));dot.setAttribute('cy',Y6(lb));
+    dot.setAttribute('fill',lb>=0.5?'#5eead4':'#fbbf24');
+    dl.setAttribute('opacity',1);dl.setAttribute('x',X6(k));dl.setAttribute('y',Y6(lb)-12);
+    dl.textContent=`n=${k}, f=${f} \u2192 ${fmt(lb,3)}`+(k===4?'  crosses \u03c4s':'');
+    dl.setAttribute('fill',lb>=0.5?'#5eead4':'#fbbf24');
+  } else {dot.setAttribute('opacity',0);dl.setAttribute('opacity',0);}
+};
+</script>
+<script>
+"use strict";
+/* ============================================================ scene 7 === */
+ASIDE[6]=`<h3>Theory &#183; what a proof is worth here</h3>
+<div class="blk"><div class="lb">the standard we hold ourselves to</div>
+<p>Each statement is about the <b>shipped</b> artifact: a regex, a greedy loop, a SQL predicate, a closed-form bound, a configuration guard. Nothing is proved about an idealised model of the system. Where a property is enforced by test rather than by argument (the four registry invariants, the artifact archive) we label it as such instead of promoting it to a proposition.</p></div>
+<div class="blk"><div class="lb">the shape of the argument</div>
+<p>Three of the eight are <b>type-level</b>: totality of the sanitizer, completeness of the candidate set, and exit-status of the hook. They hold because of the codomain of a function or the algebra of a shell composition, so they cannot be invalidated by tuning. Three are <b>algebraic</b>: prefix consistency of the render, idempotence of the evidence pass, and immunity to single-session self-inflation. One is a <b>reduction</b> that refutes an architecture. One is a <b>differential</b> claim about the default-off build.</p></div>
+<div class="blk"><div class="lb">the invariants, and how they are held</div>
+<p>I1 capacity: Induce writes only <code>staged</code>, and the single gated Promote path checks the active count, so |&#931;<sup>active</sup>| &#8804; max_active is preserved by each operator and therefore by any finite composition. I2 bitemporality: <code>[valid_from, valid_to)</code> on every row makes any past active set reconstructible by an as-of query. I3 monotone retirement: archiving <em>moves</em> the compiled file out of the search path, so a later pass cannot undo it. I4 single writer: one code path per state transition, and every transition is logged.</p></div>
+<div class="blk"><div class="lb">the honest boundary</div>
+<p>The proofs bound the <b>damage</b>: no crash path, no injection path, no unbounded context, no non-replayable history, no self-promotion, no behavioural fork when disabled. They say nothing about <b>benefit</b>. Utility is gated by G9 and G10 and both are open. We would rather ship a provably harmless loop with an unmeasured effect than the reverse.</p></div>`;
+
+const PROPS=[
+ ['P1','Sanitization totality','proved',"T(q) is defined on every string and its codomain contains no FTS5 operator character. Recall therefore has neither a crash path nor an injection path on adversarial prompts."],
+ ['P2','Budget monotonicity','proved + AB2',"B' \u2264 B implies render(B') is a prefix of render(B), because admission halts at the first overflow instead of skipping an oversized entry. Measured: 0 violations of 4 budget pairs."],
+ ['P3','Candidate completeness','proved',"A skill is a candidate iff it shares a term with T(q), is active, and is valid at the as-of instant. No valid match is silently dropped before ranking."],
+ ['P4','No turn is blocked','proved',"The hook is a bounded-time invocation composed with an unconditional success disjunct, so its exit status is 0 unless the shell itself fails. Fail-open is structural, not a policy."],
+ ['P5','Learn \u2218 Learn = Learn','proved',"Counters are recomputed as aggregates over resolved impressions and the spool drain is at-least-once with dedup, so re-running the pass is a no-op. A crashed pass is safe to repeat."],
+ ['P6','No self-inflation','proved',"Promotion counts distinct contributing sessions, and a session contributes at most once, so a skill cannot be promoted by the session that induced it however many times it is applied."],
+ ['P7','Capacity neutrality (Thm 1)','proved \u2192 refutes',"The epoch-cached score is termwise identical to a flat (skill, epoch) table with a GROUP BY. Same index set, same summands, so \u0394capacity = 0. This is the proof that deleted a branch."],
+ ['P8','No behavioural fork','proved + test',"With learning disabled, all four new write sites are guarded by one configuration predicate, so lifecycle decisions coincide with the pre-loop release and no spool file is created."]
+];
+SC[6]=loc=>{
+  $('#s7list').innerHTML=PROPS.map((p,i)=>{
+    const on=loc>=0.5+i*0.62;
+    const kind=p[2].indexOf('refutes')>=0?'no':'ok';
+    return `<div class="card" style="padding:7px 9px;opacity:${on?1:.12};transition:opacity .4s">
+      <div class="kv" style="padding:0"><span class="mono" style="color:#67e8f9">${p[0]} &#183; ${p[1]}</span>
+      <span class="pill ${kind}">${p[2]}</span></div>
+      <div style="font-size:10.6px;color:#a9bcd6;margin-top:3px;line-height:1.45">${p[3]}</div></div>`;}).join('');
+};
+
+/* ============================================================ scene 8 === */
+ASIDE[7]=`<h3>Theory &#183; why the port failed</h3>
+<div class="blk"><div class="lb">the import</div>
+<p>Growing-memory recurrent architectures cache a <b>fixed-size</b> state per chunk and route a query to a few chunks. The capacity win is real there precisely because the state is smaller than the data it summarises. We ported the pattern to skill recall, defined nine methods on it, and derived the scoring rule</p>
+<div class="eq">s(&#963;,q) = &#931;&#8337;&#8712;R&#8746;{s} &#947;&#8339;&#8305;&#8318;(q) &#183; &#10216;q&#770;, &#954;&#8339;&#8305;&#8318;&#963;&#10217; &#183; &#957;&#8339;&#8305;&#8318;&#963; &#183; &#960;&#8339;&#8305;&#8318;&#963;</div></div>
+<div class="blk"><div class="lb">the reduction (Thm 1)</div>
+<p>Restrict a flat <code>(skill, epoch)</code> table to the routed epochs and group by skill. The group for &#963; holds exactly one row per epoch in which &#963; appears, and the cached summand vanishes exactly when &#963; is absent from that epoch. <b>Identical index sets, identical terms.</b> The architectures are equal as scoring functions, so any difference must live outside the score.</p></div>
+<div class="blk"><div class="lb">where the difference could have lived</div>
+<p><b>Corollary 2:</b> the cache is size-bounded only if the rows already were &#8212; the bound is a property of the retrieval unit, not of the cache. <b>Proposition 3:</b> strip the cache and what remains is two-level cluster retrieval plus a recency prior, both of which the shipped system already implements. There was nothing left to build.</p></div>
+<div class="blk"><div class="lb">the four revival conditions, pre-committed</div>
+<p>We wrote C1&#8211;C4 down <em>before</em> measuring, so the branch could not be revived by post-hoc reasoning. C1 (a size-bounded retrieval unit) is load-bearing and is a <b>design decision</b>, not a measurement: adopting it would mean giving up row-level provenance, which the value gate and the evidence loop both depend on. Nothing else revives the branch without it.</p></div>
+<div class="blk"><div class="lb">the check that ended the argument</div>
+<p>Amdahl. Retrieval is 0.05&#8211;1% of a turn, so a <em>free</em> retrieval stage would be invisible to a user. We report the branch as <b>refuted</b> rather than as future work, and the code is deleted. We keep the derivation because the argument generalises to any cache over an unbounded retrieval unit.</p></div>`;
+
+const CONDS=[
+ ['C1','the retrieval unit becomes size-bounded','unmet &#183; rows are unbounded by design'],
+ ['C2','exhaustive ranking exceeds the latency budget','unmet &#183; 33.7 ms p95 &lt; 50 ms at 20k'],
+ ['C3','a real similarity function exists in the system','unmet &#183; 0 reads of any embedding'],
+ ['C4','retrieval sits on the critical path','unmet &#183; 0.05&#8211;1% of turn latency']
+];
+SC[7]=loc=>{
+  $('#s8c').innerHTML=CONDS.map((c,i)=>{
+    const on=loc>=13.4+i*0.9;
+    return `<div style="margin:5px 0;opacity:${on?1:.12};transition:opacity .4s">
+      <div class="mono" style="font-size:10.6px;color:#cbd5e1">${c[0]} &#183; ${c[1]}</div>
+      <div class="mono" style="font-size:10px;color:#f0a3a3">${c[2]}</div></div>`;}).join('');
+};
+
+/* ============================================================ scene 9 === */
+ASIDE[8]=`<h3>Implementation &#183; the whole system, on one page</h3>
+<div class="blk"><div class="lb">surface</div>
+<p>One Python package, one SQLite file, two shell hooks (session-end for Induce/Attribute/Promote, prompt-submit for Recall), and a compiled-artifact directory on the agent's search path. No service, no queue, no model call inside &#8466;, no network dependency.</p></div>
+<div class="blk"><div class="lb">the four gates, in one line each</div>
+<p><b>Induce:</b> admit a cluster iff mean v &#8805; 0.55 and some member clears it. <b>Recall:</b> greedy prefix of a BM25 ranking under B = 800 tokens. <b>Attribute:</b> bounded-gap subsequence with g = 2 inside a 60-minute window, 10% holdout. <b>Promote:</b> Wilson lower bound &#8805; 0.5 at z = 1.96 over &#8805; 2 distinct sessions.</p></div>
+<div class="blk"><div class="lb">the discipline that makes the ledger meaningful</div>
+<p>Every gate names, in advance, the component it <b>deletes</b> if it fires. G2 deletes the score terms, G6 deletes the diversity stage, G7 deletes the reranker, G8 re-opens index design, G9 keeps the hook opt-in, G10 keeps the loop opt-in. A gate whose failure action is "retune" is not a gate.</p></div>
+<div class="blk"><div class="lb">what this paper does not claim</div>
+<p>Not that the loop improves agent performance: 0 impressions have been recorded and G9/G10 are open. Not that the ranker is tuned: two of its three learned-looking terms are structurally inert, so we report pure BM25. Not that &#946; works: AB7 shows it changes no admission decision on 801 real bundles. Not that epoch caching helps: Theorem 1 says it cannot, here.</p></div>
+<div class="blk"><div class="lb">what it does claim</div>
+<p>That skill acquisition is usefully a <b>loop</b>; that all four of its stages admit closed-form, model-free gates; that the composition is capacity-bounded, idempotent and replayable; and that the open question is now <b>decidable</b> by an experiment whose protocol is pre-registered.</p></div>`;
+
+const LEDGER=[
+ ['G1','nDCG@5, injection vs none','held','no injection at all','h'],
+ ['G2','nDCG@5, full score vs BM25','held','ship BM25 only','h'],
+ ['G3&#8211;G5','per-term ranking gain','held','drop that term','h'],
+ ['G6','diversity gain','held','drop MMR','h'],
+ ['G7','rerank gain','held','drop the reranker','h'],
+ ['G8','p95 read latency at 20k','pass','re-open index design','p'],
+ ['G9','turn-level utility','open','hook stays opt-in','o'],
+ ['G10','treatment vs holdout applied rate','open','loop stays opt-in','o'],
+ ['Thm 1','added capacity of an epoch cache','refuted','branch deleted (done)','r'],
+ ['AB4','can &#955;&#7512;, &#955;&#7523; reorder anything?','no','reported as pure BM25','r'],
+ ['AB7','does the &#946; bonus change a decision?','no','not claimed as working','r']
+];
+SC[8]=loc=>{
+  $('#s9tbl').innerHTML='<tr><th>Gate</th><th>Quantity</th><th>State</th><th>Pre-committed action</th></tr>'
+   +LEDGER.map((r,i)=>{
+    const on=loc>=0.5+i*0.42;
+    const cls=r[4]==='p'?'ok':r[4]==='o'?'':r[4]==='r'?'no':'';
+    const col=r[4]==='p'?'#5eead4':r[4]==='o'?'#fbbf24':r[4]==='r'?'#f0a3a3':'#8fa3bf';
+    return `<tr style="opacity:${on?1:.1};transition:opacity .35s">
+      <td class="mono" style="color:#67e8f9">${r[0]}</td><td>${r[1]}</td>
+      <td class="mono" style="color:${col}">${r[2]}</td><td style="color:#a9bcd6">${r[3]}</td></tr>`;}).join('');
+};
+
+/* ============================================================ boot ====== */
+setPlay(true);
+last=performance.now();
+frame(true);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

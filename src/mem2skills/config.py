@@ -141,6 +141,36 @@ DEFAULT_CONFIG = {
         "enabled": ["claude_code"],
         "output_root": "~/.claude/mem2skills/compiled",
     },
+    # ----- v0.4 keys (query-time skill recall) ------------------------
+    "recall": {
+        "enabled": False,              # W4 default; flip only after falsifier G9 passes
+        "k": 5,                        # top-k skills injected
+        "max_tokens": 800,             # render_context budget
+        # Everything below stays 0 until its W3 ablation arm clears the bar.
+        "lambda_recency": 0.0,
+        "half_life_days": 14.0,        # read only when lambda_recency > 0
+        "lambda_usage": 0.0,
+        "lambda_verified": 0.0,
+        "mmr_lambda": 0.0,             # 0 disables diversification
+        "rerank": False,
+    },
+    # ----- v0.5 keys (continual learning: the recall feedback loop) ----
+    # One switch. Off, nothing observes, nothing is written, and every decision
+    # path behaves exactly as it did before this block existed. On, recall logs
+    # impressions, `m2s learn` attributes outcomes to them, and promotion and
+    # retirement start reading that evidence. Default stays off until gate G10
+    # (treatment vs holdout, >= 30 sessions) has actually been measured.
+    "learning": {
+        "enabled": False,              # master switch for the whole loop
+        "trial_slots": 1,              # staged candidates explored per recall
+        "holdout_rate": 0.1,           # impressions logged but NOT rendered (control arm)
+        "min_sessions": 2,             # distinct sessions of successful use before promotion
+        "min_success_rate": 0.5,       # Wilson lower bound to promote: 4 clean uses, or more
+                                       # once any application has failed (4s/1f scores 0.376)
+        "attribution_window_min": 60,  # minutes after recall in which tool use counts as applied
+        "attribution_ttl_days": 7,     # unattributed after this becomes 'expired', not evidence
+        "spool_max_bytes": 1048576,    # impression spool cap; appends past it are dropped
+    },
     "obsidian": {
         "vault": None,                 # vault root dir; required for files-mode sync
         "folder": "mem2skills",        # subfolder inside the vault owned by mem2skills

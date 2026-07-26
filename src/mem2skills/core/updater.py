@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from mem2skills.config import Config
+from mem2skills.core.evidence import has_evidence_columns, wilson_lower_bound
 from mem2skills.db.queries import log_skill_transition
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,8 @@ class SkillUpdater:
         self.max_description_chars = config.get("synthesis.max_description_chars", 16000)
         self.auto_merge = config.get("lifecycle.auto_merge", True)
         self.auto_retire_score = config.get("lifecycle.auto_retire_score", 0.3)
+        self.learning_enabled = bool(config.get("learning.enabled", False))
+        self.min_success_rate = float(config.get("learning.min_success_rate", 0.5))
         self.staging_dir = Path(config.get("paths.staging", "~/.claude/mem2skills/staging")).expanduser()
 
     def update(self) -> dict[str, Any]:
@@ -116,8 +119,9 @@ class SkillUpdater:
                 row["tier"], row["tier"], "manual retirement",
             )
             conn.execute(
-                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_name = ?",
-                (now, skill_name),
+                "UPDATE skills SET state = 'retired', retired_at = ?, valid_to = ? "
+                "WHERE skill_name = ?",
+                (now, now, skill_name),
             )
             conn.commit()
 
@@ -198,8 +202,9 @@ class SkillUpdater:
                 "retired: low-value pattern (triviality gate)",
             )
             conn.execute(
-                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
-                (now, row["skill_id"]),
+                "UPDATE skills SET state = 'retired', retired_at = ?, valid_to = ? "
+                "WHERE skill_id = ?",
+                (now, now, row["skill_id"]),
             )
             count += 1
             logger.info(
@@ -332,6 +337,26 @@ class SkillUpdater:
                 count += 1
         return count
 
+    def _evidence_protected(self, conn: sqlite3.Connection) -> set[str]:
+        """Skill ids whose measured outcomes clear the evidence bar.
+
+        Evidence is protection only: it can spare a stale skill from retirement,
+        never cause one. Retirement archives installed files irreversibly, so the
+        learning loop is not allowed to add new reasons to do it.
+        """
+        if not self.learning_enabled or not has_evidence_columns(conn):
+            return set()
+        rows = conn.execute(
+            "SELECT skill_id, success_count, fail_count FROM skills "
+            "WHERE state = 'active' AND success_count > 0"
+        ).fetchall()
+        return {
+            row["skill_id"]
+            for row in rows
+            if wilson_lower_bound(row["success_count"] or 0, row["fail_count"] or 0)
+            >= self.min_success_rate
+        }
+
     def _auto_retire(self, conn: sqlite3.Connection) -> int:
         """Retire stale skills with low score that aren't pinned."""
         rows = conn.execute(
@@ -343,10 +368,15 @@ class SkillUpdater:
             """,
             (self.auto_retire_score,),
         ).fetchall()
+        protected = self._evidence_protected(conn)
 
         now = _utcnow_iso()
         count = 0
         for row in rows:
+            if row["skill_id"] in protected:
+                logger.info("Kept stale skill '%s': recall evidence clears the bar", row["skill_name"])
+                continue
+
             # Archive if installed
             if row["install_path"]:
                 self._archive_skill_file(row["install_path"], row["skill_name"])
@@ -357,8 +387,9 @@ class SkillUpdater:
                 f"auto-retire: stale + score {row['score']:.2f} < {self.auto_retire_score}",
             )
             conn.execute(
-                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
-                (now, row["skill_id"]),
+                "UPDATE skills SET state = 'retired', retired_at = ?, valid_to = ? "
+                "WHERE skill_id = ?",
+                (now, now, row["skill_id"]),
             )
             count += 1
             logger.info("Auto-retired skill '%s' (stale, score=%.2f)", row["skill_name"], row["score"])
@@ -397,8 +428,9 @@ class SkillUpdater:
                 row["tier"], row["tier"], "evicted: over max_active limit",
             )
             conn.execute(
-                "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
-                (now, row["skill_id"]),
+                "UPDATE skills SET state = 'retired', retired_at = ?, valid_to = ? "
+                "WHERE skill_id = ?",
+                (now, now, row["skill_id"]),
             )
             count += 1
         return count
@@ -561,8 +593,9 @@ class SkillUpdater:
                     f"merged into '{merged_name}'",
                 )
                 conn.execute(
-                    "UPDATE skills SET state = 'retired', retired_at = ? WHERE skill_id = ?",
-                    (now, row["skill_id"]),
+                    "UPDATE skills SET state = 'retired', retired_at = ?, valid_to = ? "
+                    "WHERE skill_id = ?",
+                    (now, now, row["skill_id"]),
                 )
                 merged_count += 1
 

@@ -2,7 +2,14 @@
 
 import pytest
 
-from mem2skills.db.queries import get_sessions_summary, get_top_tools, search_tool_uses
+from mem2skills.core.evidence import has_evidence_columns
+from mem2skills.db.queries import (
+    get_sessions_summary,
+    get_top_tools,
+    recall_skills,
+    recall_trial_candidates,
+    search_tool_uses,
+)
 
 
 def _insert_session(conn, session_id="s1", project="proj"):
@@ -49,6 +56,180 @@ class TestSearchToolUses:
         _insert_session(db_conn)
         results = search_tool_uses(db_conn, "nonexistent_xyz")
         assert results == []
+
+
+def _insert_skill(
+    conn,
+    skill_id,
+    skill_name,
+    description="",
+    state="active",
+    source_projects='[]',
+    valid_from=None,
+    valid_to=None,
+):
+    conn.execute(
+        "INSERT INTO skills (skill_id, skill_name, display_name, description, state, "
+        "source_projects, valid_from, valid_to) VALUES (?,?,?,?,?,?,?,?)",
+        (skill_id, skill_name, skill_name, description, state, source_projects,
+         valid_from, valid_to),
+    )
+    conn.commit()
+
+
+@pytest.mark.unit
+class TestRecallSkills:
+    def test_returns_hits(self, db_conn):
+        _insert_skill(db_conn, "sk1", "pytest-runner", "run pytest with coverage")
+        _insert_skill(db_conn, "sk2", "docker-build", "build docker images")
+        results = recall_skills(db_conn, "how do I run pytest here?")
+        assert [r["skill_id"] for r in results] == ["sk1"]
+        assert results[0]["skill_name"] == "pytest-runner"
+
+    def test_respects_k(self, db_conn):
+        for i in range(5):
+            _insert_skill(db_conn, f"sk{i}", f"pytest-runner-{i}", "run pytest tests")
+        assert len(recall_skills(db_conn, "pytest", k=2)) == 2
+
+    def test_respects_state_filter(self, db_conn):
+        _insert_skill(db_conn, "sk1", "pytest-active", "run pytest", state="active")
+        _insert_skill(db_conn, "sk2", "pytest-staged", "run pytest", state="staged")
+        results = recall_skills(db_conn, "pytest")
+        assert [r["skill_id"] for r in results] == ["sk1"]
+        staged = recall_skills(db_conn, "pytest", state="staged")
+        assert [r["skill_id"] for r in staged] == ["sk2"]
+
+    def test_project_filter(self, db_conn):
+        _insert_skill(db_conn, "sk1", "pytest-a", "run pytest", source_projects='["proj-a"]')
+        _insert_skill(db_conn, "sk2", "pytest-b", "run pytest", source_projects='["proj-b"]')
+        results = recall_skills(db_conn, "pytest", project="proj-a")
+        assert [r["skill_id"] for r in results] == ["sk1"]
+
+    def test_empty_query_returns_empty(self, db_conn):
+        _insert_skill(db_conn, "sk1", "pytest-runner", "run pytest")
+        assert recall_skills(db_conn, "") == []
+        assert recall_skills(db_conn, "   ") == []
+
+    def test_punctuation_only_query_returns_empty(self, db_conn):
+        _insert_skill(db_conn, "sk1", "pytest-runner", "run pytest")
+        assert recall_skills(db_conn, '?? -- "" ** :') == []
+
+    def test_fts_hostile_query_is_sanitized(self, db_conn):
+        _insert_skill(db_conn, "sk1", "foo-runner", "handles foo and bar")
+        # Unsanitized this raises sqlite3.OperationalError inside FTS5 MATCH.
+        results = recall_skills(db_conn, 'foo" OR bar NEAR/')
+        assert [r["skill_id"] for r in results] == ["sk1"]
+
+    def test_as_of_excludes_expired_skill(self, db_conn):
+        _insert_skill(
+            db_conn, "sk1", "pytest-old", "run pytest",
+            valid_from="2025-01-01", valid_to="2025-06-01",
+        )
+        _insert_skill(
+            db_conn, "sk2", "pytest-new", "run pytest",
+            valid_from="2025-05-01",
+        )
+        results = recall_skills(db_conn, "pytest", as_of="2025-07-01")
+        assert [r["skill_id"] for r in results] == ["sk2"]
+        earlier = recall_skills(db_conn, "pytest", as_of="2025-02-01")
+        assert [r["skill_id"] for r in earlier] == ["sk1"]
+
+
+def _insert_trial_pattern(conn, pattern_id, tool_sequence="Bash|WebFetch|Edit",
+                          pattern_type="tool_sequence"):
+    conn.execute(
+        "INSERT INTO patterns (pattern_id, pattern_type, description, tool_sequence, "
+        "frequency, score, first_seen, last_seen) "
+        "VALUES (?,?,'p',?,3,0.5,'2026-01-01T00:00:00','2026-01-01T00:00:00')",
+        (pattern_id, pattern_type, tool_sequence),
+    )
+    conn.commit()
+
+
+def _attach_pattern(conn, skill_id, pattern_id):
+    conn.execute("UPDATE skills SET pattern_id = ? WHERE skill_id = ?",
+                 (pattern_id, skill_id))
+    conn.commit()
+
+
+@pytest.mark.unit
+class TestRecallTrialCandidates:
+    """Trials are the only way a staged skill can earn the evidence it needs."""
+
+    def test_ranks_staged_candidates(self, db_conn):
+        _insert_trial_pattern(db_conn, "p1")
+        _insert_skill(db_conn, "sk1", "pytest-staged", "run pytest", state="staged")
+        _attach_pattern(db_conn, "sk1", "p1")
+        results = recall_trial_candidates(db_conn, "run pytest", k=1)
+        assert [r["skill_id"] for r in results] == ["sk1"]
+        assert results[0]["state"] == "staged"
+
+    def test_active_skills_are_not_trials(self, db_conn):
+        _insert_trial_pattern(db_conn, "p1")
+        _insert_skill(db_conn, "sk1", "pytest-active", "run pytest", state="active")
+        _attach_pattern(db_conn, "sk1", "p1")
+        assert recall_trial_candidates(db_conn, "run pytest", k=1) == []
+
+    def test_k_zero_returns_empty(self, db_conn):
+        _insert_trial_pattern(db_conn, "p1")
+        _insert_skill(db_conn, "sk1", "pytest-staged", "run pytest", state="staged")
+        _attach_pattern(db_conn, "sk1", "p1")
+        assert recall_trial_candidates(db_conn, "run pytest", k=0) == []
+
+    def test_low_value_pattern_never_gets_a_trial(self, db_conn):
+        _insert_trial_pattern(db_conn, "p-trivial", tool_sequence="Bash")
+        _insert_skill(db_conn, "sk1", "pytest-trivial", "run pytest", state="staged")
+        _attach_pattern(db_conn, "sk1", "p-trivial")
+        assert recall_trial_candidates(db_conn, "run pytest", k=1) == []
+
+    def test_patternless_skill_is_skipped(self, db_conn):
+        _insert_skill(db_conn, "sk1", "pytest-orphan", "run pytest", state="staged")
+        assert recall_trial_candidates(db_conn, "run pytest", k=1) == []
+
+    def test_candidate_rotates_out_after_its_chances(self, db_conn):
+        _insert_trial_pattern(db_conn, "p1")
+        _insert_skill(db_conn, "sk1", "pytest-staged", "run pytest", state="staged")
+        _attach_pattern(db_conn, "sk1", "p1")
+        for i in range(3):
+            db_conn.execute(
+                "INSERT INTO recall_impressions (skill_id, session_key, recalled_at) "
+                "VALUES ('sk1', ?, ?)",
+                (f"sess-{i}", f"2026-01-0{i + 1}T00:00:00+00:00"),
+            )
+        db_conn.commit()
+        assert recall_trial_candidates(db_conn, "run pytest", k=1, max_impressions=3) == []
+        assert len(recall_trial_candidates(db_conn, "run pytest", k=1, max_impressions=4)) == 1
+
+    def test_retired_candidate_is_skipped(self, db_conn):
+        _insert_trial_pattern(db_conn, "p1")
+        _insert_skill(db_conn, "sk1", "pytest-staged", "run pytest", state="staged")
+        _attach_pattern(db_conn, "sk1", "p1")
+        db_conn.execute(
+            "UPDATE skills SET retired_at = '2026-01-01T00:00:00' WHERE skill_id = 'sk1'"
+        )
+        db_conn.commit()
+        assert recall_trial_candidates(db_conn, "run pytest", k=1) == []
+
+    def test_degrades_on_a_database_without_impression_bookkeeping(self, db_conn):
+        """A pre-v6 database has no trials; recall over it must keep working."""
+        _insert_trial_pattern(db_conn, "p1")
+        _insert_skill(db_conn, "sk1", "pytest-staged", "run pytest", state="staged")
+        _attach_pattern(db_conn, "sk1", "p1")
+        db_conn.execute("DROP TABLE recall_impressions")
+        db_conn.commit()
+
+        assert recall_trial_candidates(db_conn, "run pytest", k=1) == []
+        # The exploit path is untouched.
+        _insert_skill(db_conn, "sk2", "pytest-active", "run pytest", state="active")
+        assert [r["skill_id"] for r in recall_skills(db_conn, "run pytest")] == ["sk2"]
+
+    def test_evidence_readers_degrade_without_the_columns(self, db_conn):
+        assert has_evidence_columns(db_conn) is True
+        db_conn.execute("CREATE TABLE bare (skill_id TEXT)")
+        db_conn.execute("DROP TABLE skills")
+        db_conn.execute("CREATE TABLE skills (skill_id TEXT, state TEXT)")
+        db_conn.commit()
+        assert has_evidence_columns(db_conn) is False
 
 
 @pytest.mark.unit

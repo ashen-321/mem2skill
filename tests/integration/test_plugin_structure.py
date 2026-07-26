@@ -30,7 +30,7 @@ class TestPluginStructure:
         assert manifest.exists()
         data = json.loads(manifest.read_text())
         assert data["name"] == "mem2skills"
-        assert data["version"] == "0.4.3-dev"
+        assert data["version"] == "0.5.0-dev"
         assert data["skills"] == "./skills/"
         assert data["mcpServers"] == "./.mcp.json"
         assert "Obsidian knowledge graph" in data["interface"]["capabilities"]
@@ -56,6 +56,16 @@ class TestPluginStructure:
         )
         assert result.returncode == 0, result.stderr
 
+    def test_prompt_submit_hook_is_valid_shell(self):
+        script = PLUGIN_ROOT / "hooks" / "on-prompt-submit.sh"
+        result = subprocess.run(
+            ["bash", "-n", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        assert result.returncode == 0, result.stderr
+
     def test_hooks_json_valid(self):
         hooks = PLUGIN_ROOT / "hooks" / "hooks.json"
         assert hooks.exists()
@@ -63,6 +73,7 @@ class TestPluginStructure:
         assert "hooks" in data
         assert isinstance(data["hooks"], dict)
         assert "Stop" in data["hooks"]
+        assert "UserPromptSubmit" in data["hooks"]
 
     def test_hook_script_executable(self):
         script = PLUGIN_ROOT / "hooks" / "on-session-end.sh"
@@ -105,6 +116,95 @@ class TestPluginStructure:
 
         assert result.returncode == 0
         assert result.stderr == ""
+
+    def test_prompt_submit_hook_executable(self):
+        script = PLUGIN_ROOT / "hooks" / "on-prompt-submit.sh"
+        assert script.exists()
+        assert os.access(script, os.X_OK)
+
+    def test_prompt_submit_hook_skips_when_m2s_is_unavailable(self, tmp_path):
+        script = PLUGIN_ROOT / "hooks" / "on-prompt-submit.sh"
+        env = {
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+        }
+
+        result = subprocess.run(
+            [str(script)],
+            env=env,
+            input="how do I bisect this regression?",
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+
+        assert result.returncode == 0
+        assert result.stderr == ""
+        assert result.stdout == ""
+
+    @staticmethod
+    def _prompt_hook_env(tmp_path):
+        """A fake `m2s` on PATH that records its argv, plus a database to find."""
+        (tmp_path / ".claude" / "mem2skills").mkdir(parents=True)
+        (tmp_path / ".claude" / "mem2skills" / "mem2skills.db").write_text("")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        argv_log = tmp_path / "argv.txt"
+        fake = bin_dir / "m2s"
+        fake.write_text(
+            f'#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "{argv_log}"\n'
+        )
+        fake.chmod(0o755)
+        env = {"HOME": str(tmp_path), "PATH": f"{bin_dir}:/usr/bin:/bin"}
+        return env, argv_log
+
+    def test_prompt_submit_hook_forwards_session_identity(self, tmp_path):
+        """The impression log is useless without the session it belongs to."""
+        script = PLUGIN_ROOT / "hooks" / "on-prompt-submit.sh"
+        env, argv_log = self._prompt_hook_env(tmp_path)
+        envelope = json.dumps({
+            "transcript_path": "/home/u/.claude/projects/-proj-x/abc123.jsonl",
+            "prompt": "fix the flaky test\nsecond line",
+        })
+
+        result = subprocess.run([str(script)], env=env, input=envelope,
+                                capture_output=True, text=True, timeout=10)
+
+        assert result.returncode == 0
+        argv = argv_log.read_text().splitlines()
+        assert argv[0] == "recall"
+        assert "fix the flaky test" in argv[1]
+        assert argv[argv.index("--session-key") + 1] == "abc123"
+        assert argv[argv.index("--project") + 1] == "-proj-x"
+
+    def test_prompt_submit_hook_falls_back_on_malformed_stdin(self, tmp_path):
+        """Non-JSON stdin still recalls, using the raw input as the prompt."""
+        script = PLUGIN_ROOT / "hooks" / "on-prompt-submit.sh"
+        env, argv_log = self._prompt_hook_env(tmp_path)
+
+        result = subprocess.run([str(script)], env=env, input="bisect this regression",
+                                capture_output=True, text=True, timeout=10)
+
+        assert result.returncode == 0
+        assert result.stderr == ""
+        argv = argv_log.read_text().splitlines()
+        assert argv[0] == "recall"
+        assert argv[1] == "bisect this regression"
+        # No transcript in the envelope ⇒ no identity flags invented.
+        assert "--session-key" not in argv
+
+    def test_prompt_submit_hook_is_silent_on_empty_stdin(self, tmp_path):
+        """Empty stdin must not reach recall at all."""
+        script = PLUGIN_ROOT / "hooks" / "on-prompt-submit.sh"
+        env, argv_log = self._prompt_hook_env(tmp_path)
+
+        result = subprocess.run([str(script)], env=env, input="",
+                                capture_output=True, text=True, timeout=10)
+
+        assert result.returncode == 0
+        assert result.stdout == ""
+        assert result.stderr == ""
+        assert not argv_log.exists()
 
     def test_slash_commands_exist(self):
         commands = PLUGIN_ROOT / "commands"

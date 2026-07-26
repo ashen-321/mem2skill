@@ -91,10 +91,16 @@ Frontmatter by note kind:
 |--------|-------------|------|
 | `memory` | `entry_type` (rule/pattern/preference/reference), `project`, `topic`, `first_seen`, `last_seen` | `mem2skills/memory`, `mem2skills/<entry_type>` |
 | `pattern` | `pattern_type`, `status`, `source_type`, `frequency`, `score`, `first_seen`, `last_seen` | `mem2skills/pattern`, `mem2skills/<pattern_type>` |
-| `skill` | `state` (staged/active/retired), `tier`, `score`, `frequency` | `mem2skills/skill`, `mem2skills/<state>` |
+| `skill` | `state` (staged/active/retired), `tier`, `score`, `frequency`, `successor` (when merged into another skill) | `mem2skills/skill`, `mem2skills/<state>` |
 | `skill-ir` | `description`, `intent_cluster`, `status`, `version`, `requires_network` | `mem2skills/skill-ir` |
 | `project` | — | `mem2skills/project` |
 | `index` | — | `mem2skills/index` |
+
+Skill notes also include a `## Lineage` section listing every lifecycle
+transition (timestamp, `from_state → to_state`, reason). When a skill was merged
+into a survivor, the lineage entry wikilinks to the successor's note and the
+frontmatter carries `successor:` — so retired → survivor edges show up in the
+graph view.
 
 ## Browsing and querying
 
