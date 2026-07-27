@@ -126,6 +126,37 @@ graph view.
 Reviewing staged skills this way pairs naturally with `m2s promote <name>` back in
 the terminal.
 
+## Auditing the graph (`m2s graph audit`)
+
+The same graph is also read as a validator. Five structural checks (KG1–KG5) run over
+it and report which staged skills a *blocking* check would stop from being promoted:
+
+```bash
+m2s graph audit            # per-check counts, blocked skills with reasons
+m2s graph audit --json     # machine-readable summary
+m2s graph audit --record   # also persist the verdicts to the graph_audits table
+```
+
+It needs **no vault**: the audit walks the note graph the exporter builds in memory,
+so it never reads (or is confused by) a file you edited in Obsidian. What it walks is
+exactly what you walk in the graph view, which makes the two views cross-checkable —
+if KG2 reports an unresolvable link for a skill, following that skill's links in
+Obsidian lands you on the same missing note.
+
+| id | asserts | mode |
+|----|---------|------|
+| KG1 | the skill has a pattern edge, and that pattern reaches a memory (or the skill reaches a project) | blocking |
+| KG2 | every wikilink the skill's note emits resolves to a note that exists | blocking |
+| KG3 | no `rule`-type memory within 2 hops prohibits a token in the skill's tool sequence | blocking |
+| KG4 | how many distinct projects corroborate the skill | advisory |
+| KG5 | no `active` skill note links to a `retired` one (corpus-level) | advisory |
+
+Run it before a manual `m2s promote` — that path deliberately bypasses the gate, so
+the audit is how you see what the autonomous path would have refused (`/m2s-review`
+runs it for you). When `learning.enabled` is `true`, the blocking checks veto
+evidence-based promotion inside `m2s learn`; see
+[Obsidian integration §4.1](obsidian_integration.md#41-the-graph-as-an-assurance-factor-m2s-graph-audit).
+
 ## Syncing
 
 ### Files mode (default)

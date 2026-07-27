@@ -45,6 +45,9 @@ MANAGED_MARKER = "<!-- managed by mem2skills; edits will be overwritten on sync 
 # Characters Obsidian forbids in note names, plus link-breaking ones.
 _UNSAFE_NOTE_CHARS = re.compile(r"[\\/:#^\[\]|?*<>\"\n\r\t]+")
 
+# ``[[target]]`` or ``[[target|alias]]`` — the graph's edge syntax.
+_WIKILINK = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
+
 
 def note_title(raw: str, max_len: int = 80) -> str:
     """Normalise free text into a safe Obsidian note title (no extension)."""
@@ -53,6 +56,11 @@ def note_title(raw: str, max_len: int = 80) -> str:
     if len(title) > max_len:
         title = title[:max_len].rstrip()
     return title or "untitled"
+
+
+def _steps(raw: str | None) -> list[str]:
+    """Split the pipe-delimited `patterns.tool_sequence` column into its steps."""
+    return [step.strip() for step in (raw or "").split("|") if step.strip()]
 
 
 def wikilink(vault_path: str, alias: str | None = None) -> str:
@@ -85,6 +93,44 @@ class VaultNote:
         fm = yaml.safe_dump(self.frontmatter, sort_keys=True, allow_unicode=True,
                             default_flow_style=False)
         return f"---\n{fm}---\n{MANAGED_MARKER}\n\n{self.body.rstrip()}\n"
+
+
+@dataclass
+class VaultGraph:
+    """The note set plus the addressing needed to walk it as a graph.
+
+    ``build_notes`` throws away the identities behind the notes it renders, which
+    is fine for syncing and useless for auditing. This carries them: ``node_paths``
+    maps ``"<kind>:<id>"`` (``skill:<skill_id>``, ``pattern:<pattern_id>``,
+    ``memory:<entry_id>``, ``project:<project_name>``) to the note path, so a
+    caller holding a database row can find its node.
+
+    Edges are the ``[[wikilinks]]`` in the rendered bodies, i.e. exactly the edges
+    Obsidian would draw.
+    """
+
+    notes: list[VaultNote]
+    node_paths: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self._by_path = {n.path: n for n in self.notes}
+
+    def paths(self) -> set[str]:
+        return set(self._by_path)
+
+    def note_by_path(self, path: str) -> VaultNote | None:
+        return self._by_path.get(path)
+
+    def kind_of(self, path: str) -> str | None:
+        note = self._by_path.get(path)
+        return str(note.frontmatter.get("kind")) if note else None
+
+    def links_from(self, path: str) -> list[str]:
+        """Wikilink targets in the note at `path` (may include unresolved ones)."""
+        note = self._by_path.get(path)
+        if note is None:
+            return []
+        return [m.group(1).strip() for m in _WIKILINK.finditer(note.body)]
 
 
 @dataclass
@@ -243,7 +289,17 @@ class ObsidianVaultExporter:
 
     def build_notes(self) -> list[VaultNote]:
         """Assemble the full note set (index, projects, memories, patterns, skills)."""
+        return self.build_graph().notes
+
+    def build_graph(self) -> VaultGraph:
+        """Assemble the note set together with its node addressing.
+
+        Same rendering as `build_notes`; additionally records which note each
+        database row became, so the graph can be walked by callers that start
+        from a row (see `core.graph_audit`).
+        """
         notes: list[VaultNote] = []
+        node_paths: dict[str, str] = {}
         projects: set[str] = set()
 
         memory_rows = self._rows(
@@ -253,7 +309,7 @@ class ObsidianVaultExporter:
         )
         pattern_rows = self._rows(
             "SELECT pattern_id, pattern_type, name, description, frequency, score,"
-            "       status, source_type, first_seen, last_seen "
+            "       status, source_type, first_seen, last_seen, tool_sequence "
             "FROM patterns ORDER BY pattern_id"
         )
         skill_rows = self._rows(
@@ -293,6 +349,7 @@ class ObsidianVaultExporter:
             pattern_paths[row["pattern_id"]] = self._vpath(
                 "Patterns", f"{title}-{row['pattern_id'][:8]}"
             )
+            node_paths[f"pattern:{row['pattern_id']}"] = pattern_paths[row["pattern_id"]]
 
         # Memories -----------------------------------------------------------
         memory_paths: list[str] = []
@@ -304,6 +361,7 @@ class ObsidianVaultExporter:
             name = f"{self._slug(first_line or row['entry_type'])}-{(row['content_hash'] or '')[:8]}"
             path = self._vpath("Memories", name)
             memory_paths.append(path)
+            node_paths[f"memory:{row['entry_id']}"] = path
             project_memories.setdefault(row["project_name"], []).append(path)
 
             links = [wikilink(self._project_path(row["project_name"]),
@@ -352,6 +410,12 @@ class ObsidianVaultExporter:
                 "last_seen": row["last_seen"],
                 "tags": ["mem2skills/pattern", f"mem2skills/{row['pattern_type']}"],
             }
+            # The steps themselves, as a typed property rather than only as prose
+            # inside `description` ("Tool sequence: Bash -> Edit"). Auditors and
+            # Obsidian queries both need them structured.
+            steps = _steps(row["tool_sequence"])
+            if steps:
+                fm["tool_sequence"] = steps
             body = self._clean(row["description"])
             if links:
                 body += "\n\n## Links\n" + "\n".join(f"- {link}" for link in links)
@@ -389,6 +453,7 @@ class ObsidianVaultExporter:
         for row in skill_rows:
             path = skill_note_paths[row["skill_name"]]
             skill_paths.append(path)
+            node_paths[f"skill:{row['skill_id']}"] = path
             links = []
             if row["pattern_id"] in pattern_paths:
                 ppath = pattern_paths[row["pattern_id"]]
@@ -442,6 +507,7 @@ class ObsidianVaultExporter:
         # Projects -------------------------------------------------------------
         for proj in sorted(projects):
             path = self._project_path(proj)
+            node_paths[f"project:{proj}"] = path
             related_mem = [wikilink(m, m.rsplit("/", 1)[-1])
                            for m in project_memories.get(proj, [])]
             fm = {"kind": "project", "tags": ["mem2skills/project"]}
@@ -471,7 +537,7 @@ class ObsidianVaultExporter:
             {"kind": "index", "tags": ["mem2skills/index"]},
             "\n".join(index_body),
         ))
-        return notes
+        return VaultGraph(notes=notes, node_paths=node_paths)
 
     # -- transports ----------------------------------------------------------
 

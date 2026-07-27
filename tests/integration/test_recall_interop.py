@@ -16,7 +16,7 @@ from click.testing import CliRunner
 
 from mem2skills.cli import cli
 from mem2skills.db.queries import recall_skills
-from mem2skills.db.schema import init_database
+from mem2skills.db.schema import SCHEMA_VERSION, init_database
 
 pytestmark = pytest.mark.integration
 
@@ -111,10 +111,10 @@ def _schema_version(conn: sqlite3.Connection) -> int:
 
 
 def test_v4_db_upgrades_to_v5_and_backfills_fts(v4_db):
-    """init_database on a v4 file reaches v5 and indexes the pre-existing rows."""
+    """init_database on a v4 file reaches the current schema and indexes pre-existing rows."""
     conn = init_database(v4_db)
     try:
-        assert _schema_version(conn) == 6
+        assert _schema_version(conn) == SCHEMA_VERSION
 
         columns = {r[1] for r in conn.execute("PRAGMA table_info(skills)").fetchall()}
         assert {"valid_from", "valid_to"} <= columns
@@ -165,7 +165,7 @@ def test_rerunning_migration_is_a_noop(v4_db):
     try:
         assert conn.execute("SELECT COUNT(*) FROM skills_fts").fetchone()[0] == first
         assert first == len(PRE_EXISTING_SKILLS)
-        assert _schema_version(conn) == 6
+        assert _schema_version(conn) == SCHEMA_VERSION
         # One schema_version row per version, not one per re-run.
         assert conn.execute(
             "SELECT COUNT(*) FROM schema_version WHERE version = 5"
@@ -210,7 +210,7 @@ def test_doctor_reports_recall_readiness_on_upgraded_db(upgraded_cli_env):
     """doctor sees the backfilled index and the shipped default (recall off)."""
     result = CliRunner().invoke(cli, ["--config", str(upgraded_cli_env), "doctor"])
     assert result.exit_code == 0, result.output
-    assert "Schema version: 6" in result.output
+    assert f"Schema version: {SCHEMA_VERSION}" in result.output
     assert f"present, {len(PRE_EXISTING_SKILLS)} indexed rows" in result.output
     assert "recall.enabled:  False" in result.output
 
@@ -330,12 +330,12 @@ def test_v4_to_learning_loop_end_to_end(v4_db, tmp_path, upgraded_cli_env):
 
 
 def test_v5_database_that_only_ever_recalled_is_migrated_by_learn(v4_db, upgraded_cli_env):
-    """A file that served recall on v5 must reach v6 before learn touches it."""
+    """A file that served recall on v5 must be migrated before learn touches it."""
     conn = sqlite3.connect(v4_db)
     conn.execute("DROP TABLE recall_impressions")
     for column in ("use_count", "last_used", "success_count", "fail_count"):
         conn.execute(f"ALTER TABLE skills DROP COLUMN {column}")
-    conn.execute("DELETE FROM schema_version WHERE version = 6")
+    conn.execute("DELETE FROM schema_version WHERE version >= 6")
     conn.commit()
     conn.close()
 
@@ -359,7 +359,7 @@ def test_v5_database_that_only_ever_recalled_is_migrated_by_learn(v4_db, upgrade
     assert learned.exit_code == 0, learned.output
     conn = sqlite3.connect(v4_db)
     try:
-        assert _schema_version(conn) == 6
+        assert _schema_version(conn) == SCHEMA_VERSION
         assert conn.execute("SELECT COUNT(*) FROM recall_impressions").fetchone()[0] >= 1
     finally:
         conn.close()

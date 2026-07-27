@@ -38,6 +38,9 @@ except ImportError:
 
 
 from mem2skills.mcp_tools import (
+    m2s_graph_audit as _graph_audit,
+)
+from mem2skills.mcp_tools import (
     m2s_obsidian_open as _obsidian_open,
 )
 from mem2skills.mcp_tools import (
@@ -114,6 +117,17 @@ def m2s_obsidian_sync(vault: str = "", via: str = "files") -> str:
 def m2s_obsidian_open(note: str = "Home") -> str:
     """Open a synced note through Obsidian's REST API or return an obsidian:// URI."""
     return _obsidian_open(note=note)
+
+
+@mcp.tool()
+def m2s_graph_audit() -> str:
+    """Audit skill provenance structurally (KG1-KG5) over the exported note graph.
+
+    Reports which staged skills would be refused promotion because their
+    derivation is not on record, a link does not resolve, or a rule the user
+    wrote down prohibits what the skill does.
+    """
+    return _graph_audit()
 
 
 @mcp.resource("mem2skills://status")

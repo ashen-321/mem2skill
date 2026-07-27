@@ -90,7 +90,7 @@ m2s install-plugin
 
 Restart Claude Code after installation. The plugin provides:
 
-- **MCP Server** — Claude can call `m2s_status`, `m2s_search_sessions`, `m2s_recall`, `m2s_run_pipeline`, `m2s_obsidian_sync`, and `m2s_obsidian_open` directly
+- **MCP Server** — Claude can call `m2s_status`, `m2s_search_sessions`, `m2s_recall`, `m2s_run_pipeline`, `m2s_obsidian_sync`, `m2s_obsidian_open`, and `m2s_graph_audit` directly
 - **Stop Hook** — auto-extracts sessions after each Claude response (60s throttle), then runs `m2s learn` in the same background subshell (a no-op unless `learning.enabled` is `true`)
 - **UserPromptSubmit Hook** — pipes each prompt through `m2s recall` to inject relevant skill descriptions; fail-open (exits 0 and stays silent unless `recall.enabled` is `true`)
 - **Slash Commands** — `/m2s-status`, `/m2s-review`, `/m2s-run`, `/m2s-obsidian`
@@ -163,8 +163,10 @@ Configuration lives at `~/.claude/mem2skills/config.yaml`. Edit it directly or u
 | `recall.enabled` | `false` | Master switch for `m2s recall` and the prompt-time injection hook. Off by default — see [Enabling skill recall](#enabling-skill-recall-experimental). |
 | `recall.k` | `5` | Maximum skills returned per query |
 | `recall.max_tokens` | `800` | Token budget for the rendered context block |
+| `recall.lambda_recency` | `0.0` | Weight on `exp(-age / half_life_days)`, added to the reciprocal BM25 position over a 50-row candidate pool. At `0.0` the ranking is byte-identical to plain BM25; raise it only if ablation arm A2 clears the 0.02 nDCG@5 bar (gate G3) |
+| `recall.half_life_days` | `14.0` | Recency half-life, read only when `lambda_recency > 0`. Age comes from `last_used`, falling back to `promoted_at`, then `created_at`, then 365 days |
 
-The remaining `recall.*` keys (`lambda_recency`, `half_life_days`, `lambda_usage`, `lambda_verified`, `mmr_lambda`, `rerank`) are recorded placeholders for scoring terms that are pending an ablation study — nothing reads them yet.
+`lambda_recency` is the one scoring term that is implemented: it is what the memory-caching reduction leaves once the cache is removed (see [`memcache_and_mem2skills_v2.md`](memcache_and_mem2skills_v2.md)), so it exists in `recall_skills()` and ships off rather than unwritten. The remaining `recall.*` keys (`lambda_usage`, `lambda_verified`, `mmr_lambda`, `rerank`) are recorded placeholders for scoring terms pending the same ablation study — nothing reads them yet.
 
 ### Learning
 
@@ -178,8 +180,12 @@ The remaining `recall.*` keys (`lambda_recency`, `half_life_days`, `lambda_usage
 | `learning.attribution_window_min` | `60` | Minutes after recall in which tool use can count as an application |
 | `learning.attribution_ttl_days` | `7` | Unattributable after this many days ⇒ `expired`, excluded from evidence entirely |
 | `learning.spool_max_bytes` | `1048576` | Impression-spool cap; appends are refused past it |
+| `learning.graph_gate.enabled` | `true` | Structural second opinion on promotion, read off the exported knowledge graph. Applies only while `learning.enabled` is `true` |
+| `learning.graph_gate.require_provenance` | `true` | KG1: the skill's derivation is on record (pattern edge, reaching a memory or a project) |
+| `learning.graph_gate.require_resolvable_links` | `true` | KG2: no wikilink the skill emits points at a missing note |
+| `learning.graph_gate.rule_contradiction` | `true` | KG3: no `rule`-type memory within two hops prohibits a token in the skill's tool sequence |
 
-Unlike the `recall.*` placeholders, every `learning.*` key is read by code.
+Unlike the remaining `recall.*` placeholders, every `learning.*` key is read by code.
 
 ### Obsidian
 
@@ -287,8 +293,19 @@ m2s obsidian sync --vault ~/Documents/MyVault   # or set obsidian.vault in confi
 m2s obsidian open                               # open the Home index note
 ```
 
-See the [Obsidian User Guide](obsidian_user_guide.md) for graph navigation,
-live sync into a running instance, and troubleshooting.
+The same graph is also read as a validator. `m2s graph audit` runs five
+structural checks (KG1–KG5) over it and reports which staged skills a blocking
+check would stop from being promoted; it needs no vault, because it audits the
+note graph the exporter builds in memory:
+
+```bash
+m2s graph audit            # per-check counts, blocked skills with reasons
+m2s graph audit --record   # also persist the verdicts to the graph_audits table
+```
+
+See [§4.1 of the Obsidian integration notes](obsidian_integration.md#41-the-graph-as-an-assurance-factor-m2s-graph-audit)
+for what each check means, and the [Obsidian User Guide](obsidian_user_guide.md)
+for graph navigation, live sync into a running instance, and troubleshooting.
 
 ## Upgrading
 
@@ -301,9 +318,11 @@ plugin's `UserPromptSubmit` hook.
 
 It also adds the continual-learning loop: schema v6 (`recall_impressions` table,
 four evidence columns on `skills`), the `m2s learn` command, and the `learning.*`
-config block.
+config block; and the graph assurance gate: schema v7 (`graph_audits` table),
+the `m2s graph audit` command, the `m2s_graph_audit` MCP tool, and the
+`learning.graph_gate.*` keys.
 
-No manual migration step is needed: the v4 → v5 → v6 migrations are automatic,
+No manual migration step is needed: the v4 → v5 → v6 → v7 migrations are automatic,
 additive, and idempotent — an existing database upgrades in place the first time it
 is opened, and all pre-existing read paths keep working. Recall stays **off** until
 you set `recall.enabled: true` (see

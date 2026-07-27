@@ -245,3 +245,24 @@ def m2s_obsidian_open(note: str = "Home", config_path: Path | None = None) -> st
     if rest_error:
         result["rest_error"] = rest_error
     return json.dumps(result)
+
+
+def m2s_graph_audit(config_path: Path | None = None) -> str:
+    """Run the structural checks (KG1-KG5) that gate promotion. Read-only."""
+    from mem2skills.core import graph_audit
+
+    config = load_config(config_path)
+    db_path = Path(config.get("paths.database"))
+    if not db_path.exists():
+        return json.dumps({"error": "Database not initialized. Run 'm2s init' first."})
+
+    conn = open_readonly(db_path)
+    try:
+        report = graph_audit.audit_graph(
+            conn, folder=config.get("obsidian.folder", "mem2skills"), config=config
+        )
+    except sqlite3.Error as exc:
+        return json.dumps({"error": str(exc)})
+    finally:
+        conn.close()
+    return json.dumps({"summary": report.summary, "blocked": report.blocked})

@@ -146,9 +146,13 @@ DEFAULT_CONFIG = {
         "enabled": False,              # W4 default; flip only after falsifier G9 passes
         "k": 5,                        # top-k skills injected
         "max_tokens": 800,             # render_context budget
-        # Everything below stays 0 until its W3 ablation arm clears the bar.
+        # lambda_recency is the one scoring term implemented: it is the residue
+        # Prop. 3 leaves once epoch caching reduces, and it is read by
+        # recall_skills. Shipped at 0.0, which is byte-identical to arm A1; raise
+        # it only if ablation arm A2 clears the 0.02 nDCG@5 floor (gate G3).
         "lambda_recency": 0.0,
         "half_life_days": 14.0,        # read only when lambda_recency > 0
+        # The remaining terms have no implementation; their arms have not run.
         "lambda_usage": 0.0,
         "lambda_verified": 0.0,
         "mmr_lambda": 0.0,             # 0 disables diversification
@@ -170,6 +174,14 @@ DEFAULT_CONFIG = {
         "attribution_window_min": 60,  # minutes after recall in which tool use counts as applied
         "attribution_ttl_days": 7,     # unattributed after this becomes 'expired', not evidence
         "spool_max_bytes": 1048576,    # impression spool cap; appends past it are dropped
+        # Structural second opinion on promotion, read off the exported knowledge
+        # graph. KG1-KG3 can veto; KG4/KG5 are advisory and need no switch.
+        "graph_gate": {
+            "enabled": True,                   # applies only while learning.enabled
+            "require_provenance": True,        # KG1: the derivation is on record
+            "require_resolvable_links": True,  # KG2: no severed provenance chain
+            "rule_contradiction": True,        # KG3: a written rule beats a statistic
+        },
     },
     "obsidian": {
         "vault": None,                 # vault root dir; required for files-mode sync

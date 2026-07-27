@@ -31,11 +31,15 @@ def _insert_pattern(conn, pattern_id="p1", pattern_type="tool_sequence", tool_se
     conn.commit()
 
 
-def _insert_skill(conn, skill_id="sk1", name="fix-flaky-test", pattern_id="p1", state="staged", score=0.8):
+def _insert_skill(conn, skill_id="sk1", name="fix-flaky-test", pattern_id="p1", state="staged",
+                  score=0.8, source_projects='["proj"]'):
+    # Every skill in a real registry carries `source_projects`, and the graph gate
+    # reads it as corroboration for the derivation (KG1), so the fixture does too.
     conn.execute(
         "INSERT INTO skills (skill_id, skill_name, display_name, description, pattern_id, "
-        "state, score) VALUES (?,?,?,?,?,?,?)",
-        (skill_id, name, name, "stabilise a flaky pytest run", pattern_id, state, score),
+        "state, score, source_projects) VALUES (?,?,?,?,?,?,?,?)",
+        (skill_id, name, name, "stabilise a flaky pytest run", pattern_id, state, score,
+         source_projects),
     )
     conn.commit()
 
@@ -458,6 +462,90 @@ class TestEvidenceGatedPromotion:
         stats = self._arrange_successes(learner, conn, ["sess-a", "sess-b"])
 
         assert stats["promoted"] == []
+
+
+@pytest.mark.unit
+class TestGraphGatedPromotion:
+    """The structural veto: evidence that clears Wilson can still be refused."""
+
+    def _learner(self, learner, test_config, **overrides):
+        test_config.set("learning.min_sessions", 2)
+        test_config.set("learning.min_success_rate", 0.2)
+        for key, value in overrides.items():
+            test_config.set(key, value)
+        return SkillLearner(db_path=learner.db_path, config=test_config)
+
+    def _successes(self, learner, conn, sessions):
+        """Stage the skill file and record one successful application per session."""
+        staged = Path(learner.config.get("paths.staging")) / "fix-flaky-test"
+        staged.mkdir(parents=True, exist_ok=True)
+        (staged / "SKILL.md").write_text("---\nname: fix-flaky-test\n---\nbody\n")
+        now = datetime.now(timezone.utc)
+        records = []
+        for index, session in enumerate(sessions):
+            _insert_session(conn, session)
+            _insert_tools(conn, session, ["Bash", "WebFetch", "Edit"],
+                          now + timedelta(minutes=1 + index))
+            records.append(_impression("sk1", session, now + timedelta(seconds=index)))
+        _spool(learner, records)
+
+    def test_unauditable_provenance_blocks_a_skill_wilson_would_promote(self, live, test_config):
+        learner, conn = live
+        learner = self._learner(learner, test_config)
+        _insert_pattern(conn)
+        # The pattern leads to no memory and the skill names no project, so there
+        # is nothing a human could walk back to (KG1).
+        _insert_skill(conn, source_projects="[]")
+        self._successes(learner, conn, ["sess-a", "sess-b", "sess-c", "sess-d"])
+
+        stats = learner.learn()
+
+        assert stats["applied_success"] == 4  # Wilson would have promoted it
+        assert stats["promoted"] == []
+        assert conn.execute(
+            "SELECT state FROM skills WHERE skill_id='sk1'").fetchone()[0] == "staged"
+        # The refusal is on record, with the check that made it.
+        verdict = conn.execute(
+            "SELECT verdict, blocking, detail FROM graph_audits"
+            " WHERE skill_id='sk1' AND check_id='KG1'").fetchone()
+        assert verdict[0] == "fail" and verdict[1] == 1
+        assert "cannot be audited" in verdict[2]
+
+    def test_written_rule_blocks_a_contradicting_skill(self, live, test_config):
+        learner, conn = live
+        learner = self._learner(learner, test_config)
+        _insert_pattern(conn, tool_sequence="Bash|WebFetch|Edit")
+        _insert_skill(conn)
+        conn.execute(
+            "INSERT INTO memory_entries (project_name, file_path, entry_type, content,"
+            " content_hash, first_seen, last_seen, promoted_to_pattern_id)"
+            " VALUES ('proj', '/tmp/MEMORY.md', 'rule',"
+            " 'Never use `WebFetch` in this repo; the proxy strips auth headers.',"
+            " 'hash-rule', '2025-01-01', '2025-01-01', 'p1')"
+        )
+        conn.commit()
+        self._successes(learner, conn, ["sess-a", "sess-b", "sess-c", "sess-d"])
+
+        stats = learner.learn()
+
+        assert stats["applied_success"] == 4  # the evidence is there
+        assert stats["promoted"] == []        # the rule still wins
+        detail = conn.execute(
+            "SELECT detail FROM graph_audits WHERE skill_id='sk1' AND check_id='KG3'"
+        ).fetchone()[0]
+        assert "webfetch" in detail.lower()
+
+    def test_gate_can_be_switched_off(self, live, test_config):
+        learner, conn = live
+        learner = self._learner(learner, test_config, **{"learning.graph_gate.enabled": False})
+        _insert_pattern(conn)
+        _insert_skill(conn, source_projects="[]")
+        self._successes(learner, conn, ["sess-a", "sess-b"])
+
+        stats = learner.learn()
+
+        assert stats["promoted"] == ["fix-flaky-test"]
+        assert conn.execute("SELECT COUNT(*) FROM graph_audits").fetchone()[0] == 0
 
 
 @pytest.mark.unit

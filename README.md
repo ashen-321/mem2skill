@@ -12,6 +12,7 @@ mem2skills is a local-first system that extracts patterns from agent session log
 - 🔄 **Lifecycle**: Manage skills with decay, refresh, and merge
 - 🧠 **Recall** (experimental, off by default): BM25 retrieval of active skills at prompt time
 - 🔁 **Learn** (experimental, off by default): closes the loop — recall impressions, outcome attribution, evidence-gated promotion
+- 🕸️ **Graph audit**: five structural checks (KG1–KG5) over the exported knowledge graph; read-only on its own, a blocking veto on evidence-based promotion
 - 🔒 **Privacy**: Local-only processing with secret redaction
 - 📦 **Multi-platform**: Export skills to Cursor, Copilot, Windsurf, Aider
 
@@ -168,8 +169,12 @@ m2s config --set recall.enabled true
 **Honest status:** recall ships disabled deliberately. The latency gate passes
 (p95 ≈ 13–35 ms at 20,000 skills, run-to-run, under the 50 ms gate), but the pre-registered retrieval-quality ablation
 has not yet been run — it first needs a human-reviewed corpus of 20–50 active
-skills. The `recall.lambda_*` / `mmr_lambda` / `rerank` config keys are recorded
-placeholders that nothing reads yet. Both the hook and the CLI are fail-open:
+skills. Of the scoring keys, only `recall.lambda_recency` (with
+`recall.half_life_days`) is implemented — it is the residue left by the
+memory-caching reduction, and it ships at `0.0`, where the ranking is
+byte-identical to plain BM25, until ablation arm A2 clears the 0.02 nDCG@5 bar.
+`recall.lambda_usage`, `lambda_verified`, `mmr_lambda`, and `rerank` are still
+recorded placeholders that nothing reads. Both the hook and the CLI are fail-open:
 they exit 0 and stay silent when recall is disabled, the database is missing, or
 nothing matches.
 
@@ -201,6 +206,11 @@ recall ──► impression ──► outcome attribution ──► evidence ─
   *distinct* sessions of successful application **and** a Wilson lower bound
   ≥ `learning.min_success_rate`, normalized by impressions (opportunity) rather
   than applications, so a self-sealing top-k cannot inflate itself.
+- **Structural veto** — before the state change, `m2s graph audit` reads the
+  Obsidian export as a graph and refuses promotion when the skill's derivation is
+  not on record, a provenance link does not resolve, or a `rule` memory prohibits
+  a tool the skill runs (`docs/obsidian_integration.md` §4.1). It is a filter on
+  promotion, so it can only withhold a candidate, never create one.
 - **Protection, not retirement** — evidence can only *spare* a stale skill from
   age-based retirement. It never adds a retirement reason and never reorders
   eviction, because retirement moves files irreversibly.
@@ -246,6 +256,7 @@ subshell.
 | `m2s doctor` | Corpus health: schema version, pipeline reach, skill states, recall + learning readiness |
 | `m2s recall <query>` | Retrieve active skills relevant to a query (requires `recall.enabled`) |
 | `m2s learn` | Attribute recall outcomes and promote on evidence (requires `learning.enabled`) |
+| `m2s graph audit` | Structural checks (KG1–KG5) over the exported knowledge graph; read-only unless `--record` |
 | `m2s list` | List all skills |
 | `m2s export` | Export skills to other platforms |
 | `m2s run` | Run full pipeline |

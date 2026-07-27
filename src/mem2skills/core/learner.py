@@ -162,10 +162,18 @@ class SkillLearner:
     def promote_by_evidence(self) -> list[str]:
         """Promote staged skills whose measured outcomes clear the bar.
 
-        Two conditions, both required: the skill was applied successfully in at
-        least `learning.min_sessions` *distinct* sessions (one lucky session is
-        not a track record), and the Wilson lower bound on its success rate
-        clears `learning.min_success_rate`.
+        Two statistical conditions, both required: the skill was applied
+        successfully in at least `learning.min_sessions` *distinct* sessions (one
+        lucky session is not a track record), and the Wilson lower bound on its
+        success rate clears `learning.min_success_rate`.
+
+        A skill that clears both is then put to the knowledge graph
+        (`core.graph_audit`), which can veto on structural grounds no per-skill
+        statistic can see: a derivation that is no longer on record, a severed
+        provenance chain, or a rule the user wrote down that this skill breaks.
+        The audit runs at most once per call, and only once some skill has
+        already cleared the statistical bar, so the common no-op case pays
+        nothing for it.
 
         Returns:
             Names of the skills promoted
@@ -173,6 +181,7 @@ class SkillLearner:
         if not self.enabled:
             return []
 
+        from mem2skills.core import graph_audit
         from mem2skills.core.synthesizer import SkillSynthesizer
 
         # Promotion goes through the synthesizer's single writer so that state
@@ -185,6 +194,9 @@ class SkillLearner:
         )
         min_sessions = int(self.config.get("learning.min_sessions", 2))
         min_success_rate = float(self.config.get("learning.min_success_rate", 0.5))
+        gate_on = bool(self.config.get("learning.graph_gate.enabled", True))
+        folder = str(self.config.get("obsidian.folder", "mem2skills"))
+        report: graph_audit.AuditReport | None = None
 
         promoted: list[str] = []
         with closing(sqlite3.connect(self.db_path)) as conn:
@@ -208,6 +220,19 @@ class SkillLearner:
                     continue
                 if wilson_lower_bound(row["success_count"] or 0, row["fail_count"] or 0) < min_success_rate:
                     continue
+                if gate_on:
+                    if report is None:
+                        report = graph_audit.audit_graph(
+                            conn, folder=folder, config=self.config
+                        )
+                        graph_audit.record(conn, report)
+                    veto = report.blocked.get(row["skill_id"])
+                    if veto:
+                        logger.info(
+                            "graph audit blocked promotion of '%s': %s",
+                            row["skill_name"], veto,
+                        )
+                        continue
                 if not synthesizer._can_promote(conn, row["score"] or 0.0):
                     continue
                 try:

@@ -5,8 +5,18 @@ and return plain dicts/lists — no ORM, no side effects.
 """
 
 import json
+import math
 import re
 import sqlite3
+from datetime import datetime, timezone
+
+# Candidate pool the recency re-rank draws from. Pinned to CANDIDATE_POOL in
+# tests/eval/test_recall_ablation.py so the shipped scorer and arm A2 rank over
+# the same rows.
+RECALL_CANDIDATE_POOL = 50
+
+# Age assumed when no timestamp resolves, in days (same fallback as arm A2).
+UNDATED_AGE_DAYS = 365.0
 
 
 def search_tool_uses(
@@ -71,6 +81,53 @@ def recall_terms(query: str) -> list[str]:
     return re.findall(r"[A-Za-z0-9_]{3,}", query.lower())[:32]
 
 
+def _parse_ts(value: str | None) -> datetime | None:
+    """Parse an ISO timestamp as UTC-aware, or None when it is unusable."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def recency_age_days(reference: datetime, stamp: str | None) -> float:
+    """Age of `stamp` at `reference`, in days; UNDATED_AGE_DAYS when unparseable."""
+    parsed = _parse_ts(stamp)
+    if parsed is None:
+        return UNDATED_AGE_DAYS
+    return max((reference - parsed).total_seconds() / 86400.0, 0.0)
+
+
+def recall_base_score(position: int) -> float:
+    """Monotone stand-in for -rank(sigma): reciprocal of the BM25 position.
+
+    FTS5 does not expose the raw bm25 value through this query, so the base term
+    is positional. Any strictly decreasing transform preserves the BM25 ordering;
+    the choice only sets the scale the lambda terms must overcome.
+    """
+    return 1.0 / (1.0 + position)
+
+
+def recall_score(
+    position: int,
+    age_days: float,
+    *,
+    lambda_recency: float,
+    half_life_days: float,
+) -> float:
+    """W3.3 candidate score with the one term whose ablation arm (A2) endorsed it.
+
+    `lambda_recency = 0.0` reduces this to `recall_base_score`, i.e. arm A1 —
+    which is what the shipped config default does.
+    """
+    score = recall_base_score(position)
+    if lambda_recency > 0.0 and half_life_days > 0.0:
+        score += lambda_recency * math.exp(-age_days / half_life_days)
+    return score
+
+
 def recall_skills(
     conn: sqlite3.Connection,
     query: str,
@@ -79,12 +136,22 @@ def recall_skills(
     state: str = "active",
     project: str | None = None,
     as_of: str | None = None,
+    lambda_recency: float = 0.0,
+    half_life_days: float = 14.0,
 ) -> list[dict]:
     """Rank installed skills against a free-text query via FTS5 BM25.
 
     The query is a raw user prompt, so it is tokenized to alphanumeric terms
     before it reaches FTS5 MATCH — prompts contain FTS5 operators (`"`, `*`,
     `NEAR`, `:`) that would otherwise raise sqlite3.OperationalError.
+
+    With `lambda_recency = 0.0` (the shipped default) the ranking is BM25 alone
+    and the SQL is a single ordered LIMIT. A positive weight widens the query to
+    RECALL_CANDIDATE_POOL rows and re-ranks them in Python by
+    `recall_base_score(position) + lambda_recency * exp(-Delta/half_life_days)`,
+    the term ablation arm A2 measured. The recency reference column is only
+    selected in that branch, so recall keeps working on databases that predate
+    the `skills.last_used` column.
 
     Args:
         conn: Database connection
@@ -93,6 +160,8 @@ def recall_skills(
         state: Skill lifecycle state to filter on
         project: Optional project name, matched against skills.source_projects
         as_of: Optional ISO date; keeps only skills valid at that point in time
+        lambda_recency: Weight of the recency term; 0.0 disables it entirely
+        half_life_days: Decay constant of the recency term, in days
 
     Returns:
         List of matching skill dicts, best match first
@@ -102,9 +171,15 @@ def recall_skills(
     if not match:
         return []
 
-    sql = """
+    ranked_by_recency = lambda_recency > 0.0 and half_life_days > 0.0
+    recency_column = (
+        ", COALESCE(s.last_used, s.promoted_at, s.created_at) AS recency_ref"
+        if ranked_by_recency
+        else ""
+    )
+    sql = f"""
         SELECT s.skill_id, s.skill_name, s.display_name, s.description,
-               s.install_path, s.score, s.state, s.promoted_at
+               s.install_path, s.score, s.state, s.promoted_at{recency_column}
         FROM skills_fts fts
         JOIN skills s ON fts.rowid = s.rowid
         WHERE skills_fts MATCH ? AND s.state = ?
@@ -120,11 +195,30 @@ def recall_skills(
         """
         params += (as_of, as_of)
     sql += " ORDER BY fts.rank LIMIT ?"
-    params += (k,)
+    params += (max(k, RECALL_CANDIDATE_POOL) if ranked_by_recency else k,)
 
     cursor = conn.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
-    return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
+    rows = [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
+    if not ranked_by_recency:
+        return rows
+
+    reference = _parse_ts(as_of) or datetime.now(timezone.utc)
+    scored = [
+        (
+            recall_score(
+                position,
+                recency_age_days(reference, row.pop("recency_ref")),
+                lambda_recency=lambda_recency,
+                half_life_days=half_life_days,
+            ),
+            position,
+            row,
+        )
+        for position, row in enumerate(rows)
+    ]
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [row for _, _, row in scored[:k]]
 
 
 def recall_trial_candidates(

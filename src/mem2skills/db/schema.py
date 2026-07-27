@@ -11,7 +11,7 @@ import sqlite3
 from pathlib import Path
 
 # Schema version for migrations
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def _migrate_v1_to_v2(conn: sqlite3.Connection) -> None:
@@ -445,6 +445,48 @@ def _migrate_v5_to_v6(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v6_to_v7(conn: sqlite3.Connection) -> None:
+    """Migrate schema from v6 to v7 (knowledge-graph audit verdicts).
+
+    Adds `graph_audits`, the record of what the structural checks in
+    `core.graph_audit` concluded about each skill: whether its provenance
+    subgraph is intact, whether its edges resolve, whether it contradicts a rule
+    the user wrote down.
+
+    Only the latest verdict per (skill, check) is kept — UNIQUE is on that pair,
+    not on the run — so re-auditing recomputes rather than accumulates, the same
+    idempotence rule the evidence aggregates follow. `skill_id = ''` marks a
+    corpus-level check, because SQLite treats NULLs as distinct in UNIQUE and
+    would let duplicate corpus rows through.
+
+    Additive only and safe to call repeatedly: this function is also called
+    unconditionally from init_database().
+    """
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS graph_audits (
+            audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_at TEXT NOT NULL,
+            skill_id TEXT NOT NULL DEFAULT '',
+            check_id TEXT NOT NULL,
+            verdict TEXT NOT NULL,
+            blocking INTEGER NOT NULL DEFAULT 0,
+            detail TEXT,
+            UNIQUE (skill_id, check_id)
+        )
+    """)
+    for index_sql in (
+        "CREATE INDEX IF NOT EXISTS idx_graph_audits_run ON graph_audits(run_at)",
+        "CREATE INDEX IF NOT EXISTS idx_graph_audits_verdict ON graph_audits(verdict)",
+    ):
+        conn.execute(index_sql)
+
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_version (version, description) VALUES (?, ?)",
+        (7, "Knowledge-graph audit: structural verdicts per skill"),
+    )
+    conn.commit()
+
+
 def init_database(db_path: Path) -> sqlite3.Connection:
     """Initialize database with schema and configuration.
 
@@ -500,6 +542,8 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             _migrate_v4_to_v5(conn)
         if cv < 6:
             _migrate_v5_to_v6(conn)
+        if cv < 7:
+            _migrate_v6_to_v7(conn)
 
     # File tracking for incremental processing
     conn.execute("""
@@ -740,6 +784,9 @@ def _create_schema(conn: sqlite3.Connection) -> None:
 
     # Continual learning (schema v6): impression log + evidence aggregates — idempotent.
     _migrate_v5_to_v6(conn)
+
+    # Graph audit (schema v7): structural verdicts per skill — idempotent.
+    _migrate_v6_to_v7(conn)
 
     conn.commit()
 

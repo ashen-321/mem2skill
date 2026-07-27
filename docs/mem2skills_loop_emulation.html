@@ -161,8 +161,8 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
       <span class="pill ok">measured: 7 component ablations</span>
       <span class="pill ok">proved: 8 propositions</span>
       <span class="pill no">refuted: epoch-cached memory</span>
-      <span class="pill">registry under test: 1,640 rows, schema v6</span>
-      <span class="pill">impressions recorded to date: 0</span>
+      <span class="pill">registry under test: 1,640 rows, schema v7</span>
+      <span class="pill">impressions recorded to date: 15 &middot; applied: 0</span>
     </div>
   </section>
 
@@ -180,7 +180,7 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
       <g>
         <rect x="322" y="176" width="176" height="78" rx="9" fill="#0d1728" stroke="#2dd4bf" stroke-width="1.3"/>
         <text x="410" y="200" text-anchor="middle" font-size="12" fill="#5eead4" font-weight="700">&#931; &middot; bounded registry</text>
-        <text x="410" y="217" text-anchor="middle" font-size="9.5" fill="#93a4c0">mem2skills.db &middot; schema v6</text>
+        <text x="410" y="217" text-anchor="middle" font-size="9.5" fill="#93a4c0">mem2skills.db &middot; schema v7</text>
         <text x="410" y="232" text-anchor="middle" font-size="9.5" fill="#93a4c0">skills &middot; skills_fts &middot; impressions</text>
         <text x="410" y="246" text-anchor="middle" font-size="9.5" fill="#93a4c0" id="s2cnt">active 1 &middot; staged 95 &middot; retired 1,544</text>
       </g>
@@ -195,9 +195,10 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
         <g data-i="2"><rect x="300" y="352" width="220" height="60" rx="9" fill="#0e1a2e" stroke="#1e2d47"/>
           <text x="410" y="374" fill="#e6eefc" font-weight="700">3. Attribute</text>
           <text x="410" y="391" font-size="9.5" fill="#93a4c0">writes: spool &#8594; impressions</text></g>
-        <g data-i="3"><rect x="20" y="185" width="200" height="60" rx="9" fill="#0e1a2e" stroke="#1e2d47"/>
+        <g data-i="3"><rect x="20" y="185" width="200" height="74" rx="9" fill="#0e1a2e" stroke="#1e2d47"/>
           <text x="120" y="207" fill="#e6eefc" font-weight="700">4. Promote</text>
-          <text x="120" y="224" font-size="9.5" fill="#93a4c0">writes: state, evidence</text></g>
+          <text x="120" y="224" font-size="9.5" fill="#93a4c0">writes: state, evidence</text>
+          <text x="120" y="240" font-size="9" fill="#5eead4">filtered by: graph audit (KG1&#8211;KG3)</text></g>
       </g>
       <!-- travelling token -->
       <circle id="s2tok" r="7" cx="410" cy="65" fill="#22d3ee"/>
@@ -406,14 +407,69 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
         </div>
         <div class="card rv" data-at="26">
           <div class="lbl">status, stated plainly</div>
-          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">The instrument is verified and the effect is <b>unmeasured</b>: the loop ships default-off and the registry holds <b>0</b> impressions. Gates G9 and G10 are open, and we report that as open.</p>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">The instrument is verified and the effect is <b>unmeasured</b>: the loop ships default-off, and the registry holds <b>15</b> impressions of which <b>0</b> were applied (9 resolved not-applied, 6 unattributable). Zero resolved applications is zero evidence, so gates G9 and G10 are open and we report that as open.</p>
         </div>
       </div>
     </div>
   </section>
-  <!-- =============== SCENE 7: guarantees =============== -->
+  <!-- =============== SCENE 7: graph gate =============== -->
+  <section class="scene" data-dur="28" data-name="Graph gate">
+    <h2>7. The <b>graph</b> as a second opinion: a structural veto on Promote</h2>
+    <div class="sub">Every gate so far is per-skill and statistical. Five checks read the exported knowledge graph instead, and three of them can refuse a promotion the statistics allowed.</div>
+
+    <div class="grid" style="grid-template-columns:1fr 336px;height:calc(100% - 70px)">
+      <div style="display:flex;flex-direction:column;gap:9px;min-height:0">
+        <div class="card rv" data-at="0.4">
+          <div class="lbl">emulated trial &#183; the same staged skill, one step after it cleared the bound</div>
+          <svg id="sgsvg" viewBox="0 0 660 208" width="100%" height="208" style="margin-top:6px">
+            <g id="sgedges" stroke-width="1.4" fill="none"></g>
+            <g id="sgnodes" font-size="10.5" text-anchor="middle"></g>
+            <text id="sgverdict" x="330" y="200" text-anchor="middle" font-size="10.5" fill="#5f7392"></text>
+          </svg>
+          <div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:4px">
+            <div><div class="lbl">W&#8315; (Eq. 13)</div><div class="mono" id="sglb" style="font-size:15px;color:var(--cy2)">0.510</div></div>
+            <div><div class="lbl">statistical verdict</div><div class="mono" id="sgstat" style="font-size:15px;color:#5eead4">promote</div></div>
+            <div><div class="lbl">structural verdict</div><div class="mono" id="sgstruct" style="font-size:15px;color:#5f7392">&#8230;</div></div>
+            <div><div class="lbl">state after Promote</div><div class="mono" id="sgstate" style="font-size:15px;color:var(--am)">staged</div></div>
+          </div>
+        </div>
+        <div class="card rv" data-at="12">
+          <div class="lbl">measured &#183; one audit over a read-only copy of the live registry (3,902 notes, 9,537 wikilinks)</div>
+          <table class="tbl" style="margin-top:4px">
+            <thead><tr><th>Check</th><th>Asserts</th><th>Mode</th><th style="text-align:right">pass</th><th style="text-align:right">fail</th></tr></thead>
+            <tbody id="sgtbl"></tbody>
+          </table>
+          <div class="flow" style="margin-top:6px;font-size:10px">All 1,640 skill rows carry a <code>pattern_id</code>; only <b>1,564</b> of them resolve to a pattern row. 26 of the 96 staged/active skills sit on a severed chain, and the loop can no longer promote any of them.</div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div class="card rv" data-at="3">
+          <div class="lbl">what a success rate cannot see</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">A Wilson bound is computed from counters on one row. It cannot see that the pattern the skill was mined from is <b>gone</b>, that a provenance link points at nothing, or that a rule the user wrote down <b>prohibits</b> exactly the tool the skill runs. Those are properties of the graph, so we read them off the graph.</p>
+          <div class="eq" style="margin:7px 0 0">Promote&#8242; = Promote &#8728; Audit,  Audit &#8838; id&#8341;
+&#8658; &#8466; unchanged as a composition</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">The gate is a <b>filter on Promote</b>, not a fifth operator: it can only remove candidates, so every bound already proved &#8212; capacity, monotone retirement, single writer &#8212; still holds.</p>
+        </div>
+        <div class="card rv" data-at="17">
+          <div class="lbl">what it costs, measured</div>
+          <div class="kv"><span>render the graph in memory</span><span>0.74 s</span></div>
+          <div class="kv"><span>the five checks themselves</span><span>0.0043 s</span></div>
+          <div class="kv"><span>whole <code>m2s graph audit</code> process</span><span>0.85 s</span></div>
+          <div class="kv"><span>prompt-path cost</span><span style="color:#5eead4">0 ms</span></div>
+          <div class="flow" style="margin-top:6px;font-size:10px">The audit runs at most once per <code>m2s learn</code>, and only after some skill already cleared the statistical bar. Recall is untouched, so gate G8 (50 ms) is unaffected. Verdicts are keyed <code>(skill, check)</code>: 385 rows written, and a second run leaves 385.</div>
+        </div>
+        <div class="card rv" data-at="23">
+          <div class="lbl">the honest edges of this gate</div>
+          <p style="font-size:11.3px;margin:6px 0 0;color:#cfdcf0">The graph is <b>redacted before</b> the checks see it, so a rule contradiction can be masked by scrubbing &#8212; the check can miss, never invent. On this registry KG3 fires <b>0</b> of 96 times; the mechanism is verified by unit test, not by observation. The gate lives inside <code>learning.enabled</code>, which ships <b>off</b>, and it carries its own removal: if KG1&#8211;KG3 never veto a skill that a human would also have refused, delete the gate.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============== SCENE 8: guarantees =============== -->
   <section class="scene" data-dur="26" data-name="Guarantees">
-    <h2>7. What is <b>proved</b>, and what the proofs are about</h2>
+    <h2>8. What is <b>proved</b>, and what the proofs are about</h2>
     <div class="sub">Eight propositions, all about the shipped implementation. Where a property is enforced by test rather than by proof, we say so.</div>
     <div class="grid" style="grid-template-columns:1fr 1fr;gap:9px;height:calc(100% - 70px);align-content:start">
       <div id="s7list" style="display:flex;flex-direction:column;gap:7px"></div>
@@ -440,9 +496,9 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
     </div>
   </section>
 
-  <!-- =============== SCENE 8: refuted branch =============== -->
+  <!-- =============== SCENE 9: refuted branch =============== -->
   <section class="scene" data-dur="30" data-name="Refuted branch">
-    <h2>8. The branch we <b>deleted</b>: epoch-cached memory for recall</h2>
+    <h2>9. The branch we <b>deleted</b>: epoch-cached memory for recall</h2>
     <div class="sub">Designed, derived over nine methods, then refuted by a two-line argument. We report it because the argument generalises.</div>
 
     <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:10px;height:calc(100% - 70px);align-content:start">
@@ -455,7 +511,7 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
         <div class="lbl" style="color:#94a3b8">theorem 1 &#183; capacity neutrality</div>
         <p style="font-size:11.3px;color:#b8c6da;margin:0 0 6px">When the retrieval unit is an <b>unbounded set of rows</b>, h<sub>e</sub> is just the rows of epoch e. Then s(&#963;,q) is termwise identical to a flat <code>(skill, epoch)</code> table with a <code>GROUP BY</code>: same terms, same weights, same sum.</p>
         <div class="eq" style="border-left-color:#64748b;color:#cbd5e1">cache(&#931;) &#8801; flat(&#931;) &#8658; &#916;capacity = 0</div>
-        <p style="font-size:11.3px;color:#b8c6da;margin:6px 0 0"><b>Corollary 2:</b> the cache is size-bounded only if the rows already were. <b>Proposition 3:</b> what survives the reduction is cluster retrieval plus a time prior, both of which we already have.</p>
+        <p style="font-size:11.3px;color:#b8c6da;margin:6px 0 0"><b>Corollary 2:</b> the cache is size-bounded only if the rows already were. <b>Proposition 3:</b> what survives the reduction is cluster retrieval plus a time prior. Cluster retrieval we had; the time prior we did <em>not</em> &#8212; it was a config key read by no code. So we wrote it &#8212; one term in <code>recall_skills</code>, shipped at <b>&#955;<sub>r</sub> = 0</b>, behind its own ablation arm.</p>
       </div>
       <div class="card dead rv" data-at="13">
         <div class="lbl" style="color:#94a3b8">four pre-committed revival conditions</div>
@@ -476,9 +532,9 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
     </div>
   </section>
 
-  <!-- =============== SCENE 9: ledger =============== -->
+  <!-- =============== SCENE 10: ledger =============== -->
   <section class="scene" data-dur="24" data-name="Ledger">
-    <h2>9. The gate ledger: every gate carries a pre-committed <b>removal</b></h2>
+    <h2>10. The gate ledger: every gate carries a pre-committed <b>removal</b></h2>
     <div class="sub">A gate that fires deletes the component it guards. That is the discipline that lets us report an unmeasured loop without overclaiming it.</div>
 
     <div class="grid" style="grid-template-columns:1fr 340px;gap:12px;height:calc(100% - 70px);align-content:start">
@@ -491,14 +547,14 @@ footer{border-top:1px solid var(--line);background:rgba(9,15,27,.92);padding:9px
       <div style="display:flex;flex-direction:column;gap:9px">
         <div class="card rv" data-at="8">
           <div class="lbl">the registry as it actually stands</div>
-          <div class="kv"><span>schema</span><span>v6</span></div>
+          <div class="kv"><span>schema</span><span>v7 (v6 migrates additively)</span></div>
           <div class="kv"><span>skill rows</span><span>1,640</span></div>
           <div class="kv"><span>active / staged / retired</span><span>1 / 95 / 1,544</span></div>
           <div class="kv"><span>episode bundles</span><span>801</span></div>
           <div class="kv"><span>mined patterns</span><span>2,195</span></div>
           <div class="kv"><span>sessions with tool calls</span><span>304</span></div>
-          <div class="kv"><span>recorded impressions</span><span style="color:var(--am)">0</span></div>
-          <div class="flow" style="margin-top:6px;font-size:10px">Two score terms (&#955;<sub>u</sub>, &#955;<sub>r</sub>) are structurally <b>inert</b> on this registry: 0 rows have a use count or a last-use instant, so they multiply constants and cannot change a ranking. We report the shipped ranker as pure BM25 rather than as a tuned combination.</div>
+          <div class="kv"><span>recorded impressions</span><span style="color:var(--am)">15 &#183; 0 applied</span></div>
+          <div class="flow" style="margin-top:6px;font-size:10px">The score terms change nothing here. &#955;<sub>u</sub> is constant by construction (0 rows carry a use count). &#955;<sub>r</sub> is implemented and ships at 0; even at its candidate 0.3 it leaves the top-5 unchanged on 7 of 7 probes, because the 95 staged rows fall inside a 4-day age window. We report the shipped ranker as pure BM25 rather than as a tuned combination.</div>
         </div>
         <div class="card rv" data-at="15">
           <div class="lbl">closing</div>
@@ -599,7 +655,7 @@ const ASIDE=[
 <div class="eq">&#8466; = Promote &#8728; Attribute &#8728; Recall &#8728; Induce</div>
 <p>applied once per session boundary. Prior skill-mining systems implement the first factor and stop; the contribution here is that the other three exist, are closed-form, and are gated.</p></div>
 <div class="blk"><div class="lb">implementation</div>
-<p>One SQLite file (<code>schema v6</code>) is the entire shared state. Induce runs in a session-end hook, Recall in a prompt-submit hook on a <code>?mode=ro</code> connection, Attribute appends to a spool and later drains it, Promote runs as an aggregate pass. There is no service, no queue and no model call anywhere inside &#8466;.</p></div>
+<p>One SQLite file (<code>schema v7</code>) is the entire shared state. Induce runs in a session-end hook, Recall in a prompt-submit hook on a <code>?mode=ro</code> connection, Attribute appends to a spool and later drains it, Promote runs as an aggregate pass. There is no service, no queue and no model call anywhere inside &#8466;.</p></div>
 <div class="blk"><div class="lb">why it matters</div>
 <p>Because &#8466; is deterministic, a deployment can be <b>replayed</b> and audited: the same logs produce the same registry. That is what makes the safety properties provable rather than merely tested.</p></div>`,
 /* 2 */`<h3>Theory &#183; one turn</h3>
@@ -607,6 +663,7 @@ const ASIDE=[
 <p>The four operators are separated by <b>what they may write</b>: Induce may only insert <code>staged</code> rows; Recall writes nothing at all; Attribute writes only append-only impression records; Promote is the single path that changes a skill's state. Invariant I4 (single writer) is exactly this separation.</p></div>
 <div class="blk"><div class="lb">closing the loop</div>
 <p>Evidence produced by Attribute and Promote re-enters Recall through the ranking, so later turns are conditioned on earlier outcomes. What is <em>not</em> revised is the score prior itself: no gradient, no learned weights, no drift.</p>
+<p>Autonomous promotion carries one extra guard, <b>Promote &#8728; Audit</b>: a structural read of the exported knowledge graph that can drop a candidate the statistics accepted. It is a <em>filter on Promote</em>, not a fifth operator, so &#8466; and all four invariants are unchanged.</p>
 <div class="eq">&#931;&#8340;&#8330;&#8321; = &#8466;(&#931;&#8340;)  &#183;  |&#931;&#8340;<sup>active</sup>| &#8804; max_active &#8704;k</div></div>
 <div class="blk"><div class="lb">implementation</div>
 <p>Hook wiring is fail-open by construction: <code>timeout 3 m2s recall ... || true</code>. If the loop is slow, broken, or absent, the agent turn proceeds unchanged. A continual-learning system that can break the host agent will be turned off, so it is designed so that it cannot.</p></div>`,
@@ -627,7 +684,7 @@ g_rec  = 0.9&#183;1[&#8707;c: fail(c) &#8743; (tool(c)&#8800;Bash &#8744; g_cmd(
 <p><code>skill_value.py</code>: <code>BASIC_TOOLS</code>, <code>HIGH_SIGNAL_TOOLS</code>, <code>command_signal()</code>, <code>_is_nontrivial_failure()</code>, <code>bundle_skill_value()</code>, <code>is_high_value_cluster(min_value=0.55)</code>. Redaction runs <b>before</b> scoring, so the gate never sees a secret.</p></div>
 <div class="blk"><div class="lb">measured (AB7, 801 real bundles)</div>
 <p>full gate admits 597 (74.5%, mean v 0.735) &#183; no basic-tool gate 801 (100%) &#183; no command signal 455 (56.8%) &#183; no recovery term 528 (65.9%) &#183; no &#946; bonus 597 (identical decisions, mean 0.673).</p></div>`,
-/* 4 */'', /* 5 */'', /* 6 */'', /* 7 */'', /* 8 */'', /* 9 */''
+/* 4 */'', /* 5 */'', /* 6 */'', /* 7 */'', /* 8 */'', /* 9 */'', /* 10 */''
 ];
 
 /* ============================================================ narration = */
@@ -657,7 +714,7 @@ const NARR=[
  [14.0,'Then the render: greedily admit skills in rank order while the running cost stays under 800 tokens, and stop at the first one that does not fit.'],
  [20.5,'Because admission is first-failure-terminal, a smaller budget yields a <b>prefix</b> of a larger one. Measured over 50 real descriptions: zero violations.'],
  [27.0,'Latency is dominated entirely by the index query. We hold gate G8 to the adversarial 32-term case, 33.7 ms against a 50 ms budget, not to the comfortable nine-term figure.'],
- [32.0,'And all three learned-looking &#955; terms ship at zero, because on this registry two of them are structurally inert. The shipped ranker is pure BM25, and we say so.']],
+ [32.0,'And all three learned-looking &#955; terms ship at zero. Only the recency term is implemented, and on this registry every candidate is the same age to within four days, so it cannot reorder anything. The shipped ranker is pure BM25, and we say so.']],
 /* 5 */[[0,'Showing a skill is not using it. Attribution asks whether the agent then did what the skill prescribed.'],
  [2.6,'The impression is deliberately impoverished: a skill id, a hash of the sorted term list, a term count, a timestamp and a slot. No prompt text, no path, no content.'],
  [6.0,'It reaches disk as a single sub-PIPE_BUF append under O_APPEND, which is atomic across concurrent sessions without any lock.'],
@@ -672,22 +729,30 @@ const NARR=[
  [11.0,'The fourth clean success crosses the line at 0.510, and only then does the skill become active. Small-sample enthusiasm is structurally impossible.'],
  [14.8,'A later failure pulls the bound back down &#8212; and the skill stays active, because evidence in this system only <b>protects</b>; it never retires.'],
  [21.5,'The counters are recomputed as aggregates rather than incremented, so re-running the pass is a no-op: &#8466; &#8728; &#8466; = &#8466;. A crashed pass is safe to repeat.'],
- [26.0,'The honest status: the instrument is verified, the effect is unmeasured. Zero impressions have been recorded, because the loop ships off.']],
-/* 7 */[[0,'Eight properties are proved, and it matters what they are about: the shipped implementation, not an idealisation of it.'],
+ [26.0,'The honest status: the instrument is verified, the effect is unmeasured. Fifteen impressions have been recorded and none of them was applied, so there is still nothing to attribute.']],
+/* 7 */[[0,'Every gate so far reads counters on a single row. This one reads the <b>graph</b>.'],
+ [3.2,'The same staged skill has just cleared the Wilson bound on its fourth clean success. Statistically, it is promotable.'],
+ [7.0,'Before the state changes, the audit walks its provenance in the exported note graph: the skill, the pattern it was mined from, the memories behind that pattern.'],
+ [10.6,'Here the chain is <b>severed</b>. The pattern this skill was derived from is gone, so its derivation is not on record &#8212; the promotion is refused, and the reason is written down against the skill.'],
+ [14.8,'Measured on a read-only copy of the live registry: 96 staged or active skills audited, and 26 of them cannot be audited at all. All 1,640 rows carry a pattern id; only 1,564 of those resolve.'],
+ [19.4,'Two further blocking checks: every provenance link must resolve, and a rule the user wrote down beats a statistic. Two advisory ones count corroborating projects and watch that nothing live points at something retired.'],
+ [23.4,'Four milliseconds of checking on top of a 0.74 second render, paid once inside the learn hook. The prompt path never sees it, so the recall budget is untouched.'],
+ [25.8,'And the gate carries its own removal: if it never refuses a skill a human would also have refused, it goes.']],
+/* 8 */[[0,'Eight properties are proved, and it matters what they are about: the shipped implementation, not an idealisation of it.'],
  [3.4,'The budget property is the one that carries production risk. Halving the budget truncates the injected context; it never reshuffles it.'],
  [9.0,'Capacity is preserved by every operator, so it is preserved by any composition of them. The loop cannot grow the injected surface without bound, whatever the logs contain.'],
  [15.0,'And because no operator samples or calls a model, two runs over the same inputs produce byte-identical registries.'],
  [20.5,'What is not proved is that any of it <b>helps</b>. The proofs bound the damage the loop can do; they say nothing about the benefit.']],
-/* 8 */[[0,'Now the negative result, which we consider part of the contribution.'],
+/* 9 */[[0,'Now the negative result, which we consider part of the contribution.'],
  [2.4,'We designed an epoch-cached memory for recall: partition the registry by recency, cache one state per epoch, route a query to a few epochs. Nine methods were derived on that basis.'],
  [7.0,'Then the theorem. When the retrieval unit is an unbounded set of rows, the cached state <em>is</em> the rows, and the score is termwise identical to a flat table with a GROUP BY.'],
- [12.0,'Zero added capacity. The cache is size-bounded only if the rows already were, and what survives the reduction is cluster retrieval plus a time prior, which we already have.'],
+ [12.0,'Zero added capacity. The cache is size-bounded only if the rows already were, and what survives the reduction is cluster retrieval plus a time prior. We had the retrieval; the time prior was a config key read by no code, so we wrote that one term and shipped it at zero.'],
  [15.5,'We pre-committed four revival conditions. All four are unmet, and the load-bearing one is a design decision rather than a measurement.'],
  [21.5,'The Amdahl check settles it: retrieval is between 0.05 and 1 percent of a turn. Even a free retrieval stage would be invisible.'],
  [26.0,'So the branch is refuted rather than deferred, and the code is deleted. We kept the derivation because the argument generalises to any cache over an unbounded retrieval unit.']],
-/* 9 */[[0,'Finally the ledger. Every gate in this system carries a pre-committed action, and in every case the action is a <b>removal</b>.'],
+/* 10 */[[0,'Finally the ledger. Every gate in this system carries a pre-committed action, and in every case the action is a <b>removal</b>.'],
  [4.0,'A gate that fires deletes the component it guards rather than retuning it. That is what keeps a default-off loop from becoming an unfalsifiable claim.'],
- [8.5,'This is the registry as it actually stands: 1,640 rows, one active skill, and zero impressions. Two score terms are structurally inert, so we report pure BM25.'],
+ [8.5,'This is the registry as it actually stands: 1,640 rows, one active skill, fifteen impressions and no applied one. One score term is implemented and shipped at zero; the other two are inert, so we report pure BM25.'],
  [15.0,'Treating acquisition as a loop changes what has to be specified: which skill to show, whether showing it was followed, and what licenses a change of state.'],
  [19.5,'All four questions admit closed-form, model-free gates. Whether the loop helps is the one question still open &#8212; and it is now decidable.']]
 ];
@@ -783,7 +848,7 @@ ASIDE[3]=`<h3>Theory &#183; the render, not the ranker</h3>
 <p>The sanitizer is <b>total</b>: it is defined on every string, and its codomain contains no character that FTS5 treats as an operator. So query injection is not mitigated, it is <em>unreachable</em>. The 32-term cap turns an adversarially long paste into a bounded disjunction.</p></div>
 <div class="blk"><div class="lb">the ranking (Eq. 7)</div>
 <div class="eq">score = bm25 + &#955;&#7523;&#183;e^(&#8722;&#916;/h) + &#955;&#7512;&#183;log(1+u) + &#955;&#7515;&#183;&#957;</div>
-<p>All three &#955; ship at <b>0</b>. Ablation AB4 explains why we do not describe this as a tuned combination: on the live registry 0 of 1,640 rows have a use count and 0 have a last-use instant, so &#955;&#7512; and &#955;&#7523; multiply constants across the whole table and cannot reorder anything for <em>any</em> value. The shipped ranker is pure BM25 with two structurally inert terms.</p></div>
+<p>All three &#955; ship at <b>0</b>, and only the first is implemented at all: &#955;&#7523; is the residue Proposition 3 leaves (scene 9), so it exists in <code>recall_skills</code> behind arm A2; &#955;&#7512; and &#955;&#7515; are config keys read by no code until their arms clear the floor. Ablation AB4 is why we still describe the shipped ranker as <b>pure BM25</b>: 0 of 1,640 rows carry a use count, so &#955;&#7512; is constant by construction, and the recency term falls back to <code>promoted_at</code>, where the 96 active-or-staged rows hold only <b>4 distinct ages</b>, spanning 138.7 to 142.8 days &#8212; e<sup>&#8722;&#916;/14</sup> spans 3.73&#215;10&#8315;&#8309; to 5.00&#215;10&#8315;&#8309;, so reordering one adjacent BM25 pair would need &#955;&#7523; &gt; 3.9&#215;10&#8308;. Measured: at the candidate &#955;&#7523; = 0.3 the top-5 is unchanged on 7 of 7 probes, and still unchanged at &#955;&#7523; = 3.</p></div>
 <div class="blk"><div class="lb">the budget (Eq. 8) &#183; the load-bearing property</div>
 <div class="eq">c&#8332; = &#8968;|r(&#963;&#8332;)|/4&#8969;,  admit &#963;&#8332; iff &#931;&#7511;&#8804;&#8332; c&#7511; &#8804; B</div>
 <p>Admission is <b>first-failure-terminal</b> on a fixed ranking, so the admitted set is upward closed in B and render(B&#8321;) is a prefix of render(B&#8322;) whenever B&#8321; &#8804; B&#8322;. Operationally: lowering the budget truncates the injected context and never reshuffles it, which is what makes B a safe production dial.</p></div>
@@ -862,7 +927,7 @@ ASIDE[4]=`<h3>Theory &#183; attribution without causality</h3>
 <div class="blk"><div class="lb">implementation</div>
 <p>Write path: one <code>os.write</code> of a sub-<code>PIPE_BUF</code> line to an <code>O_APPEND</code> fd at <code>0600</code>, which POSIX makes atomic across processes without a lock. Drain path: a session-end pass that reads the observed tool order, runs the gap test inside a 60-minute window, and writes one of five outcomes; unresolved impressions expire at 7 days.</p></div>
 <div class="blk"><div class="lb">measured (AB6) &#183; and honestly</div>
-<p>215 attributable sequences &#215; 304 real sessions (median 29 calls): match rate 0.372 at g=0, <b>0.693</b> at the shipped g=2, 0.991 unbounded. The last number is the argument for the bound. What is <em>not</em> measured: any real outcome. The registry holds <b>0</b> impressions, because the loop ships off.</p></div>`;
+<p>215 attributable sequences &#215; 304 real sessions (median 29 calls): match rate 0.372 at g=0, <b>0.693</b> at the shipped g=2, 0.991 unbounded. The last number is the argument for the bound. What is <em>not</em> measured: any real outcome. The registry holds <b>15</b> impressions and <b>0</b> applied ones, because the loop ships off.</p></div>`;
 
 const S5PAT=['Bash','Edit','Bash'];
 const S5OBS=['Read','Grep','Bash','Read','Edit','Bash','Bash','Read'];
@@ -919,7 +984,7 @@ promote(&#963;)  iff  n&#963; &#8805; 2  &#8743;  W&#8315;(s&#963;, f&#963;) &#8
 <div class="blk"><div class="lb">implementation</div>
 <p><code>evidence.py</code>: <code>wilson_lower_bound(s, f, z=1.96)</code>, aggregate recompute over <code>impressions</code>, one <code>promote()</code> path that also writes the transition log. Invariant I4 means no other code path may set <code>state</code>.</p></div>
 <div class="blk"><div class="lb">status</div>
-<p>Verified by unit test on the closed form and by an idempotence test on the pass. <b>Unmeasured</b> in deployment: 0 impressions recorded, gates G9 and G10 open.</p></div>`;
+<p>Verified by unit test on the closed form and by an idempotence test on the pass. <b>Unmeasured</b> in deployment: 15 impressions recorded, 0 of them applied, so gates G9 and G10 are open.</p></div>`;
 
 const TRIALS=['S','S','S','S','S','F','S','S'];
 const T6_T0=3.4,T6_EV=2.2;
@@ -967,7 +1032,70 @@ SC[5]=loc=>{
 <script>
 "use strict";
 /* ============================================================ scene 7 === */
-ASIDE[6]=`<h3>Theory &#183; what a proof is worth here</h3>
+ASIDE[6]=`<h3>Theory &#183; a structural gate</h3>
+<div class="blk"><div class="lb">the object</div>
+<p>The Obsidian export renders the registry as wikilinked Markdown: one note per memory, pattern, skill and project, where a <code>[[link]]</code> <em>is</em> a provenance edge. Until now that export was <b>write-only</b> &#8212; a presentation layer. The audit consumes exactly the note set <code>m2s obsidian sync</code> would write, in memory, so what the gate walks is what a human walks in Obsidian.</p>
+<div class="eq">G = (V, E),  V = mem &#8746; pat &#8746; skill &#8746; proj
+Audit: 2<sup>V</sup> &#8594; {pass, fail}<sup>5</sup></div></div>
+<div class="blk"><div class="lb">the five checks</div>
+<p><b>KG1</b> provenance connectivity: the skill has a pattern edge, and that pattern reaches a memory or the skill reaches a project. <b>KG2</b> every emitted link resolves. <b>KG3</b> no <code>rule</code>-type memory within two hops prohibits a token in the skill's tool sequence. <b>KG4</b> how many projects corroborate it. <b>KG5</b> no <code>active</code> note links to a <code>retired</code> one. KG1&#8211;KG3 block; KG4&#8211;KG5 are advisory and only reported.</p></div>
+<div class="blk"><div class="lb">one traversal subtlety</div>
+<p>The index note links to <em>every</em> note. Including it makes every node two hops from every other, and every reachability check passes trivially. Reachability therefore skips <code>kind: index</code> &#8212; the hub is a rendering convenience, not evidence.</p></div>
+<div class="blk"><div class="lb">why this is not a fifth operator</div>
+<p>Audit is a sub-identity on the candidate set: it can drop a candidate, never add or rewrite one. So &#8466; is unchanged as a composition and every earlier bound survives &#8212; capacity, one-way retirement, single writer, idempotence. Verdicts are stored keyed <code>(skill, check)</code>, so re-auditing <b>recomputes</b> rather than accumulates.</p></div>
+<div class="blk"><div class="lb">measured on a live registry copy</div>
+<p>3,902 notes &#183; 9,537 wikilinks &#183; 96 staged/active skills audited. KG1 70 pass / <b>26 fail</b>, KG2 96/0, KG3 96/0, KG4 advisory on all 96 (median 2 projects), KG5 clean. Render 0.74 s, checks 0.0043 s, whole process 0.85 s; 385 verdict rows, and a second run still 385.</p></div>`;
+
+const KG=[
+ ['KG1','the derivation is on record','block',70,26],
+ ['KG2','every provenance link resolves','block',96,0],
+ ['KG3','no written rule prohibits it','block',96,0],
+ ['KG4','projects corroborating it','advise',96,0],
+ ['KG5','nothing live points at retired','advise',1,0]
+];
+/* emulated subgraph: the pattern this skill came from is not on record */
+const SGN=[
+ {id:'mem',x:78, y:60, w:132,h:40,t:'Memory &#183; rule',s:'48 in the vault'},
+ {id:'pat',x:264,y:60, w:132,h:40,t:'Pattern',s:'not on record'},
+ {id:'skl',x:450,y:60, w:140,h:40,t:'Skill &#183; staged',s:'W&#8315; = 0.510'},
+ {id:'prj',x:264,y:136,w:132,h:38,t:'Project',s:'1 hub'}
+];
+SC[6]=loc=>{
+  const walk=loc>=7, broke=loc>=10.4;
+  $('#sgnodes').innerHTML=SGN.map(n=>{
+    const dead=n.id==='pat'&&broke;
+    const lit=walk&&!dead;
+    return `<g><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8"
+      fill="${dead?'#2a1010':lit?'#0b2b3a':'#0e1a2e'}"
+      stroke="${dead?'#7f1d1d':lit?'#22d3ee':'#1e2d47'}" stroke-width="${dead||lit?'1.6':'1'}"
+      ${dead?'stroke-dasharray="5 4"':''}/>
+      <text x="${n.x+n.w/2}" y="${n.y+17}" fill="${dead?'#fca5a5':'#e6eefc'}" font-weight="700">${n.t}</text>
+      <text x="${n.x+n.w/2}" y="${n.y+31}" font-size="9" fill="${dead?'#f0a3a3':'#93a4c0'}">${n.s}</text></g>`;
+  }).join('');
+  const cut=broke?'#7f1d1d':walk?'#22d3ee':'#1e2d47';
+  $('#sgedges').innerHTML=
+    `<path d="M396 80 H450" stroke="${cut}" ${broke?'stroke-dasharray="4 4"':''}/>`+
+    `<path d="M210 80 H264" stroke="${cut}" ${broke?'stroke-dasharray="4 4"':''}/>`+
+    `<path d="M330 100 V136" stroke="${broke?'#1e2d47':walk?'#22d3ee':'#1e2d47'}" stroke-dasharray="4 4"/>`+
+    (broke?`<path d="M414 66 L432 94 M432 66 L414 94" stroke="#f87171" stroke-width="2"/>`:'');
+  $('#sgverdict').innerHTML=!walk?'the statistical gate has already said yes &#183; the audit has not run'
+    :!broke?'walking skill &#8594; pattern &#8594; memory, index hub excluded'
+    :'KG1 fail &#183; no pattern edge: the derivation is not on record &#183; verdict recorded, state unchanged';
+  $('#sgverdict').setAttribute('fill',broke?'#fca5a5':walk?'#67e8f9':'#5f7392');
+  const st=$('#sgstruct');st.textContent=!walk?'\u2026':!broke?'auditing':'veto (KG1)';
+  st.style.color=broke?'#fca5a5':walk?'#67e8f9':'#5f7392';
+  $('#sgstate').textContent=broke?'staged (refused)':'staged';
+  $('#sgtbl').innerHTML=KG.map((r,i)=>{
+    const on=loc>=12.4+i*0.55, adv=r[2]==='advise';
+    return `<tr style="opacity:${on?1:.1};transition:opacity .35s">
+      <td class="mono" style="color:#67e8f9">${r[0]}</td><td>${r[1]}</td>
+      <td><span class="pill ${adv?'':'no'}">${adv?'advisory':'blocking'}</span></td>
+      <td class="n">${adv?gr(r[3])+' adv':gr(r[3])}</td>
+      <td class="n" style="color:${r[4]?'#fca5a5':'#5f7392'}">${adv?'\u2014':gr(r[4])}</td></tr>`;}).join('');
+};
+
+/* ============================================================ scene 8 === */
+ASIDE[7]=`<h3>Theory &#183; what a proof is worth here</h3>
 <div class="blk"><div class="lb">the standard we hold ourselves to</div>
 <p>Each statement is about the <b>shipped</b> artifact: a regex, a greedy loop, a SQL predicate, a closed-form bound, a configuration guard. Nothing is proved about an idealised model of the system. Where a property is enforced by test rather than by argument (the four registry invariants, the artifact archive) we label it as such instead of promoting it to a proposition.</p></div>
 <div class="blk"><div class="lb">the shape of the argument</div>
@@ -987,7 +1115,7 @@ const PROPS=[
  ['P7','Capacity neutrality (Thm 1)','proved \u2192 refutes',"The epoch-cached score is termwise identical to a flat (skill, epoch) table with a GROUP BY. Same index set, same summands, so \u0394capacity = 0. This is the proof that deleted a branch."],
  ['P8','No behavioural fork','proved + test',"With learning disabled, all four new write sites are guarded by one configuration predicate, so lifecycle decisions coincide with the pre-loop release and no spool file is created."]
 ];
-SC[6]=loc=>{
+SC[7]=loc=>{
   $('#s7list').innerHTML=PROPS.map((p,i)=>{
     const on=loc>=0.5+i*0.62;
     const kind=p[2].indexOf('refutes')>=0?'no':'ok';
@@ -997,17 +1125,17 @@ SC[6]=loc=>{
       <div style="font-size:10.6px;color:#a9bcd6;margin-top:3px;line-height:1.45">${p[3]}</div></div>`;}).join('');
 };
 
-/* ============================================================ scene 8 === */
-ASIDE[7]=`<h3>Theory &#183; why the port failed</h3>
+/* ============================================================ scene 9 === */
+ASIDE[8]=`<h3>Theory &#183; why the port failed</h3>
 <div class="blk"><div class="lb">the import</div>
 <p>Growing-memory recurrent architectures cache a <b>fixed-size</b> state per chunk and route a query to a few chunks. The capacity win is real there precisely because the state is smaller than the data it summarises. We ported the pattern to skill recall, defined nine methods on it, and derived the scoring rule</p>
 <div class="eq">s(&#963;,q) = &#931;&#8337;&#8712;R&#8746;{s} &#947;&#8339;&#8305;&#8318;(q) &#183; &#10216;q&#770;, &#954;&#8339;&#8305;&#8318;&#963;&#10217; &#183; &#957;&#8339;&#8305;&#8318;&#963; &#183; &#960;&#8339;&#8305;&#8318;&#963;</div></div>
 <div class="blk"><div class="lb">the reduction (Thm 1)</div>
 <p>Restrict a flat <code>(skill, epoch)</code> table to the routed epochs and group by skill. The group for &#963; holds exactly one row per epoch in which &#963; appears, and the cached summand vanishes exactly when &#963; is absent from that epoch. <b>Identical index sets, identical terms.</b> The architectures are equal as scoring functions, so any difference must live outside the score.</p></div>
 <div class="blk"><div class="lb">where the difference could have lived</div>
-<p><b>Corollary 2:</b> the cache is size-bounded only if the rows already were &#8212; the bound is a property of the retrieval unit, not of the cache. <b>Proposition 3:</b> strip the cache and what remains is two-level cluster retrieval plus a recency prior, both of which the shipped system already implements. There was nothing left to build.</p></div>
+<p><b>Corollary 2:</b> the cache is size-bounded only if the rows already were &#8212; the bound is a property of the retrieval unit, not of the cache. <b>Proposition 3:</b> strip the cache and what remains is two-level cluster retrieval plus a recency prior. The retrieval was already shipped; the prior was <em>not</em> &#8212; it was a config key no code read. So the residue was built: one term in <code>recall_skills</code>, shipped at <b>&#955;&#7523; = 0</b> behind ablation arm A2, which is byte-identical to arm A1 until gate G3 clears.</p></div>
 <div class="blk"><div class="lb">the four revival conditions, pre-committed</div>
-<p>We wrote C1&#8211;C4 down <em>before</em> measuring, so the branch could not be revived by post-hoc reasoning. C1 (a size-bounded retrieval unit) is load-bearing and is a <b>design decision</b>, not a measurement: adopting it would mean giving up row-level provenance, which the value gate and the evidence loop both depend on. Nothing else revives the branch without it.</p></div>
+<p>We wrote C1&#8211;C4 down <em>before</em> measuring, so the branch could not be revived by post-hoc reasoning. C1 (a size-bounded retrieval unit) is load-bearing and is a <b>design decision</b>, not a measurement: adopting it would compress away the row-level provenance the value gate and the evidence loop read. That provenance is <em>not</em> claimed intact today &#8212; 1,640 skills carry a pattern reference and only 1,564 resolve, the 76 severed chains KG1 exists to catch. The design decision is to keep repairing those chains rather than to compress them out of reach. Nothing else revives the branch without C1.</p></div>
 <div class="blk"><div class="lb">the check that ended the argument</div>
 <p>Amdahl. Retrieval is 0.05&#8211;1% of a turn, so a <em>free</em> retrieval stage would be invisible to a user. We report the branch as <b>refuted</b> rather than as future work, and the code is deleted. We keep the derivation because the argument generalises to any cache over an unbounded retrieval unit.</p></div>`;
 
@@ -1017,7 +1145,7 @@ const CONDS=[
  ['C3','a real similarity function exists in the system','unmet &#183; 0 reads of any embedding'],
  ['C4','retrieval sits on the critical path','unmet &#183; 0.05&#8211;1% of turn latency']
 ];
-SC[7]=loc=>{
+SC[8]=loc=>{
   $('#s8c').innerHTML=CONDS.map((c,i)=>{
     const on=loc>=13.4+i*0.9;
     return `<div style="margin:5px 0;opacity:${on?1:.12};transition:opacity .4s">
@@ -1025,16 +1153,16 @@ SC[7]=loc=>{
       <div class="mono" style="font-size:10px;color:#f0a3a3">${c[2]}</div></div>`;}).join('');
 };
 
-/* ============================================================ scene 9 === */
-ASIDE[8]=`<h3>Implementation &#183; the whole system, on one page</h3>
+/* ============================================================ scene 10 === */
+ASIDE[9]=`<h3>Implementation &#183; the whole system, on one page</h3>
 <div class="blk"><div class="lb">surface</div>
 <p>One Python package, one SQLite file, two shell hooks (session-end for Induce/Attribute/Promote, prompt-submit for Recall), and a compiled-artifact directory on the agent's search path. No service, no queue, no model call inside &#8466;, no network dependency.</p></div>
 <div class="blk"><div class="lb">the four gates, in one line each</div>
 <p><b>Induce:</b> admit a cluster iff mean v &#8805; 0.55 and some member clears it. <b>Recall:</b> greedy prefix of a BM25 ranking under B = 800 tokens. <b>Attribute:</b> bounded-gap subsequence with g = 2 inside a 60-minute window, 10% holdout. <b>Promote:</b> Wilson lower bound &#8805; 0.5 at z = 1.96 over &#8805; 2 distinct sessions.</p></div>
 <div class="blk"><div class="lb">the discipline that makes the ledger meaningful</div>
-<p>Every gate names, in advance, the component it <b>deletes</b> if it fires. G2 deletes the score terms, G6 deletes the diversity stage, G7 deletes the reranker, G8 re-opens index design, G9 keeps the hook opt-in, G10 keeps the loop opt-in. A gate whose failure action is "retune" is not a gate.</p></div>
+<p>Every gate names, in advance, the component it <b>deletes</b> if it fires. G2 deletes the score terms, G6 deletes the diversity stage, G7 deletes the reranker, G8 re-opens index design, G9 keeps the hook opt-in, G10 keeps the loop opt-in, and a graph gate that never refuses a skill a human would also refuse is deleted. A gate whose failure action is "retune" is not a gate.</p></div>
 <div class="blk"><div class="lb">what this paper does not claim</div>
-<p>Not that the loop improves agent performance: 0 impressions have been recorded and G9/G10 are open. Not that the ranker is tuned: two of its three learned-looking terms are structurally inert, so we report pure BM25. Not that &#946; works: AB7 shows it changes no admission decision on 801 real bundles. Not that epoch caching helps: Theorem 1 says it cannot, here.</p></div>
+<p>Not that the loop improves agent performance: 15 impressions have been recorded, none of them applied, so G9/G10 are open. Not that the ranker is tuned: its one implemented term ships at zero and the other two are structurally inert, so we report pure BM25. Not that &#946; works: AB7 shows it changes no admission decision on 801 real bundles. Not that epoch caching helps: Theorem 1 says it cannot, here.</p></div>
 <div class="blk"><div class="lb">what it does claim</div>
 <p>That skill acquisition is usefully a <b>loop</b>; that all four of its stages admit closed-form, model-free gates; that the composition is capacity-bounded, idempotent and replayable; and that the open question is now <b>decidable</b> by an experiment whose protocol is pre-registered.</p></div>`;
 
@@ -1047,11 +1175,12 @@ const LEDGER=[
  ['G8','p95 read latency at 20k','pass','re-open index design','p'],
  ['G9','turn-level utility','open','hook stays opt-in','o'],
  ['G10','treatment vs holdout applied rate','open','loop stays opt-in','o'],
+ ['KG1&#8211;KG3','structural vetoes a human would confirm','open','delete the graph gate','o'],
  ['Thm 1','added capacity of an epoch cache','refuted','branch deleted (done)','r'],
- ['AB4','can &#955;&#7512;, &#955;&#7523; reorder anything?','no','reported as pure BM25','r'],
+ ['AB4','does &#955;&#7523; reorder this registry?','no at &#955;&#8804;3','shipped at &#955;&#7523;=0','r'],
  ['AB7','does the &#946; bonus change a decision?','no','not claimed as working','r']
 ];
-SC[8]=loc=>{
+SC[9]=loc=>{
   $('#s9tbl').innerHTML='<tr><th>Gate</th><th>Quantity</th><th>State</th><th>Pre-committed action</th></tr>'
    +LEDGER.map((r,i)=>{
     const on=loc>=0.5+i*0.42;

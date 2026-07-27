@@ -641,7 +641,14 @@ def recall(
         trial_slots = min(int(config.get("learning.trial_slots", 1)), limit - 1) if learning else 0
         conn = _open_db_readonly(db_path)
         try:
-            rows = recall_skills(conn, query, k=limit - trial_slots, state="active")
+            rows = recall_skills(
+                conn,
+                query,
+                k=limit - trial_slots,
+                state="active",
+                lambda_recency=float(config.get("recall.lambda_recency", 0.0)),
+                half_life_days=float(config.get("recall.half_life_days", 14.0)),
+            )
             if trial_slots > 0:
                 rows += recall_trial_candidates(conn, query, k=trial_slots)
         finally:
@@ -1593,6 +1600,71 @@ def obsidian_open(ctx: click.Context, note: str) -> None:
         sys.exit(1)
     uri = obsidian_open_uri(vault_name, note_path)
     click.echo(f"Open this URI (or run: xdg-open '{uri}'):\n  {uri}")
+
+
+@cli.group()
+def graph() -> None:
+    """Knowledge-graph assurance checks over the exported note graph."""
+
+
+@graph.command("audit")
+@click.option("--json", "as_json", is_flag=True, help="Emit the full report as JSON.")
+@click.option("--record/--no-record", default=False,
+              help="Persist verdicts to graph_audits (replaces the previous run).")
+@click.pass_context
+def graph_audit_cmd(ctx: click.Context, as_json: bool, record: bool) -> None:
+    """Audit skill provenance structurally (KG1-KG5).
+
+    Runs the same checks that veto autonomous promotion, so the manual
+    `m2s promote` path can consult them too.
+    """
+    import json as json_mod
+
+    from mem2skills.core import graph_audit as ga
+
+    config = ctx.obj["config"]
+    db_path = config.get("paths.database")
+    if not db_path.exists():
+        click.echo("⚠ Database not initialized. Run 'm2s init' first.", err=True)
+        sys.exit(1)
+
+    folder = config.get("obsidian.folder", "mem2skills")
+    conn = sqlite3.connect(db_path) if record else _open_db_readonly(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        report = ga.audit_graph(conn, folder=folder, config=config)
+        if record:
+            ga.record(conn, report)
+    finally:
+        conn.close()
+
+    if as_json:
+        click.echo(json_mod.dumps({
+            "summary": report.summary,
+            "blocked": report.blocked,
+            "results": [vars(r) for r in report.results],
+        }, indent=2))
+        return
+
+    click.echo(f"Graph audit: {report.summary['notes']} notes, "
+               f"{report.summary['skills_audited']} skill(s) audited")
+    click.echo(f"{'CHECK':<6} {'MODE':<9} {'TITLE':<30} PASS  FAIL  ADVISORY")
+    click.echo(f"{'-' * 6} {'-' * 9} {'-' * 30} ----  ----  --------")
+    for check_id, info in report.summary["checks"].items():
+        mode = "blocking" if info["blocking"] else "advisory"
+        click.echo(f"{check_id:<6} {mode:<9} {info['title']:<30} "
+                   f"{info['pass']:>4}  {info['fail']:>4}  {info['advisory']:>8}")
+    if report.blocked:
+        click.echo(f"\n✗ {len(report.blocked)} skill(s) would be refused promotion:")
+        for skill_id, reason in sorted(report.blocked.items()):
+            click.echo(f"  {skill_id}: {reason}")
+    else:
+        click.echo("\n✓ No skill is blocked on structural grounds.")
+    corpus = [r for r in report.results if not r.skill_id and r.verdict == "fail"]
+    for result in corpus:
+        click.echo(f"⚠ {result.check_id} ({ga.CHECK_TITLES[result.check_id]}): {result.detail}")
+    if record:
+        click.echo(f"\nRecorded {len(report.results)} verdict(s) in graph_audits.")
 
 
 if __name__ == "__main__":

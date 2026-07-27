@@ -63,7 +63,7 @@ def test_schema_version(db_conn):
     """Test schema version tracking."""
     cursor = db_conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
     version = cursor.fetchone()[0]
-    assert version == 6
+    assert version == 7
 
 
 @pytest.mark.unit
@@ -262,7 +262,7 @@ def test_v2_columns_exist(db_conn):
 
 @pytest.mark.unit
 def test_v1_to_v3_migration(test_config):
-    """Test chained migration from v1 schema through v2, v3, v4, v5, to v6."""
+    """Test chained migration from v1 schema through v2, v3, v4, v5, v6, to v7."""
     from mem2skills.db.schema import (
         SCHEMA_VERSION,
         _migrate_v1_to_v2,
@@ -270,6 +270,7 @@ def test_v1_to_v3_migration(test_config):
         _migrate_v3_to_v4,
         _migrate_v4_to_v5,
         _migrate_v5_to_v6,
+        _migrate_v6_to_v7,
     )
     db_path = test_config.get("paths.database")
 
@@ -403,6 +404,10 @@ def test_v1_to_v3_migration(test_config):
     conn.execute("SELECT use_count, success_count, fail_count, last_used FROM skills LIMIT 0")
     conn.execute("SELECT skill_id, outcome FROM recall_impressions LIMIT 0")
 
+    # Run v6→v7 migration (graph audit verdicts)
+    _migrate_v6_to_v7(conn)
+    conn.execute("SELECT skill_id, check_id, verdict, blocking FROM graph_audits LIMIT 0")
+
     # Verify version updated
     version = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1").fetchone()[0]
     assert version == SCHEMA_VERSION
@@ -412,6 +417,7 @@ def test_v1_to_v3_migration(test_config):
     _migrate_v3_to_v4(conn)
     _migrate_v4_to_v5(conn)
     _migrate_v5_to_v6(conn)
+    _migrate_v6_to_v7(conn)
     conn.close()
 
 
@@ -454,7 +460,7 @@ def test_fresh_init_reports_current_schema_and_skills_fts_queryable(test_config)
     version = conn.execute(
         "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
     ).fetchone()[0]
-    assert version == 6
+    assert version == 7
 
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "skills_fts" in tables

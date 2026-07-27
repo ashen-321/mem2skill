@@ -560,6 +560,40 @@ m2s obsidian sync --via rest                    # live mode: Local REST API plug
       </p>
     </div>` : '';
 
+  // The graph as a validator (KG1-KG5). Older bundled snapshots have no audit
+  // block, so the card only renders when the data is actually there.
+  const a = g.audit;
+  const auditRows = !a ? '' : Object.entries(a.checks).map(([id, r]) => `
+    <tr><td class="mono">${esc(id)}</td><td>${esc(r.title)}</td>
+      <td>${r.blocking ? '<span class="badge stale">blocking</span>' : '<span class="badge retired">advisory</span>'}</td>
+      <td class="mono">${r.pass ? num(r.pass) : '—'}</td>
+      <td class="mono" ${r.fail ? 'style="color:var(--bad)"' : ''}>${r.fail ? num(r.fail) : '—'}</td>
+      <td class="mono">${r.advisory ? num(r.advisory) : '—'}</td></tr>`).join('');
+  const validator = !a ? '' : `
+    <section>
+      <h2 class="section-title">The graph as a validator
+        <span class="faint">· ${num(a.skills_audited)} staged/active skills audited</span></h2>
+      <p class="muted" style="max-width:820px;margin-top:-6px">
+        The same note set, read back as a gate. <span class="mono">m2s graph audit</span> runs five structural
+        checks over it; KG1–KG3 can veto an autonomous promotion that the statistics alone would have allowed.
+        Nothing statistical can see these facts — they are properties of the graph, not of a success rate.
+      </p>
+      <div class="t-wrap"><table>
+        <thead><tr><th>Check</th><th>What it asserts</th><th>Mode</th><th>Pass</th><th>Fail</th><th>Advisory</th></tr></thead>
+        <tbody>${auditRows}</tbody></table></div>
+      ${a.blocked_total ? `
+        <div class="card" style="margin-top:14px">
+          <h3 style="margin:0 0 8px;font-size:14px">Refused promotion <span class="faint">· ${num(a.blocked_total)} skill(s)</span></h3>
+          <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7">
+            ${a.blocked.map((b) => `<li><span class="mono">${esc(b.skill)}</span> — ${esc(b.reason)}</li>`).join('')}
+          </ul>
+          ${a.blocked_total > a.blocked.length ? `<p class="faint" style="font-size:12px;margin:8px 0 0">
+            …and ${num(a.blocked_total - a.blocked.length)} more.</p>` : ''}
+        </div>` : `<p class="muted" style="font-size:13px">No skill is blocked on structural grounds.</p>`}
+      ${(a.corpus || []).map((cr) => `<p class="faint" style="font-size:12.5px;margin:8px 0 0">
+        <span class="mono">${esc(cr.check)}</span> · ${esc(cr.verdict)} — ${esc(cr.detail)}</p>`).join('')}
+    </section>`;
+
   el.innerHTML = `
   <div class="view">
     ${why}
@@ -590,6 +624,7 @@ m2s obsidian sync --via rest                    # live mode: Local REST API plug
       </div>
       ${sample}
     </section>
+    ${validator}
     ${how}
   </div>`;
   drawGraph(g.graph);

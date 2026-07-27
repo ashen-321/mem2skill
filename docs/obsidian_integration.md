@@ -191,6 +191,43 @@ mem2skills/
       verify_tls: false                # self-signed localhost cert
   ```
 
+### 4.1 The graph as an assurance factor (`m2s graph audit`)
+
+The export is also consumed as a **structural validator** of the skill-acquisition loop. Five
+checks run over the graph the exporter builds *in memory* (`ObsidianVaultExporter.build_graph()`
+→ `VaultGraph`); no vault file is read, so the audit works with or without a configured vault.
+
+| id | asserts | mode |
+|----|---------|------|
+| KG1 | the skill has a pattern edge, and that pattern reaches a memory (or the skill reaches a project) | blocking |
+| KG2 | every wikilink the skill's note emits resolves to a note that exists | blocking |
+| KG3 | no `rule`-type memory within 2 hops prohibits a token in the skill's `tool_sequence` | blocking |
+| KG4 | how many distinct projects corroborate the skill | advisory |
+| KG5 | no `active` skill note links to a `retired` one (corpus-level) | advisory |
+
+- **Where it bites.** `learner.promote_by_evidence()` consults the audit *after* the Wilson bound
+  and distinct-session checks and *before* the state change, so a blocking failure vetoes an
+  autonomous promotion the statistics alone would have allowed. It is a filter on Promote, not a
+  new operator — it can only drop a candidate, so the loop's capacity, single-writer and
+  monotone-retirement invariants are untouched. Manual `m2s promote` deliberately bypasses it;
+  `/m2s-review` runs the audit so a human sees the same verdicts.
+- **Where it does not bite.** The audit runs in `m2s learn` (Stop hook), never on the prompt path,
+  so the recall latency budget is unaffected. It lives under `learning.graph_gate` inside
+  `learning.enabled`, which ships `false`.
+- **Traversal excludes `kind: index`.** `Home.md` links to every note; counting it would put every
+  node two hops from every other and every reachability check would pass trivially.
+- **Verdicts are recomputed, not accumulated.** `graph_audits` (schema v7) is keyed
+  `(skill_id, check_id)`; `skill_id = ''` marks a corpus-level row.
+- **Known limitation.** Redaction runs *before* the checks see the graph, so KG3 can miss a
+  contradiction whose token was scrubbed. It can never invent one.
+
+Measured on a read-only copy of a live registry (1,640 skills / 2,195 patterns / 48 memories →
+3,902 notes, 9,537 wikilinks): 96 staged/active skills audited; KG1 70 pass / 26 fail (every
+failure a skill whose `pattern_id` no longer resolves — 1,640 rows carry one, 1,564 resolve);
+KG2 96/0; KG3 96/0; KG4 advisory on all 96; KG5 clean. Cost: 0.74 s to render the graph, 0.0043 s
+for the five checks, 0.85 s for the whole `m2s graph audit` process; `--record` wrote 385 verdict
+rows and a second run left 385.
+
 ## 5. Privacy at the vault boundary
 
 Per `tasks/lessons.md` ("redaction must run at every persistence boundary"), the vault is a new
@@ -206,13 +243,19 @@ seeded secret and a `/home/<user>` path do not survive into the vault in either 
   (`PUT /vault/*`, `POST /open/*`, `GET /`); if it breaks, files mode still works.
 - **One-way sync** — edits made in Obsidian are not read back into the DB (adapter overwrites
   managed notes on content change). Mitigation: notes carry a "managed by mem2skills" marker;
-  round-tripping via `MemoryDiscovery` is future work.
+  round-tripping via `MemoryDiscovery` is future work. Note that §4.1 does *not* change this: the
+  audit reads the graph the exporter builds in memory, never a file the user may have edited.
+- **The gate can only see what the export renders.** A provenance fact that the exporter does not
+  emit as a wikilink is invisible to KG1–KG3, so export-layer regressions surface as audit
+  failures. That is deliberate (one artifact, one truth) but it means a change to note rendering
+  is a change to the gate.
 - **Vault availability** — files mode requires a reachable vault path; `sync` fails fast with a
   clear message when unset.
 
 ## 7. Future work
 
-- Ingest a vault folder as a first-class memory *source* (close the loop).
+- Ingest a vault folder as a first-class memory *source* (read user edits back). The *validation*
+  half of "closing the loop" now ships as §4.1; this remaining half is still open.
 - Emit a `mem2skills.canvas` (JSON Canvas, MIT) visualizing the episode → IR → skill lineage.
 - Obsidian **Bases** views over our frontmatter for tabular skill dashboards.
 - `PATCH /vault/*` heading-targeted updates instead of whole-note rewrites.

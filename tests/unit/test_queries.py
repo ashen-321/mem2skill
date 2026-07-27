@@ -135,6 +135,76 @@ class TestRecallSkills:
         assert [r["skill_id"] for r in earlier] == ["sk1"]
 
 
+def _set_last_used(conn, skill_id, stamp):
+    conn.execute("UPDATE skills SET last_used = ? WHERE skill_id = ?", (stamp, skill_id))
+    conn.commit()
+
+
+@pytest.mark.unit
+class TestRecallRecency:
+    """The one W5 scoring term that ships: recall.lambda_recency (default 0.0)."""
+
+    def _two_skills(self, conn):
+        # sk-old matches the query more often, so BM25 alone ranks it first.
+        _insert_skill(conn, "sk-old", "pytest-coverage",
+                      "run pytest with coverage over pytest suites")
+        _insert_skill(conn, "sk-new", "pytest-runner", "run pytest")
+        _set_last_used(conn, "sk-old", "2020-01-01T00:00:00Z")
+        _set_last_used(conn, "sk-new", "2099-01-01T00:00:00Z")
+
+    def test_default_is_bm25_only(self, db_conn):
+        self._two_skills(db_conn)
+        rows = recall_skills(db_conn, "pytest coverage")
+        assert [r["skill_id"] for r in rows] == ["sk-old", "sk-new"]
+        assert rows == recall_skills(db_conn, "pytest coverage", lambda_recency=0.0)
+        # The off path must not leak the recency column into the row dicts.
+        assert "recency_ref" not in rows[0]
+
+    def test_positive_weight_promotes_the_fresher_skill(self, db_conn):
+        self._two_skills(db_conn)
+        rows = recall_skills(db_conn, "pytest coverage", lambda_recency=1.0)
+        assert [r["skill_id"] for r in rows] == ["sk-new", "sk-old"]
+        assert "recency_ref" not in rows[0]
+
+    def test_weight_too_small_to_overcome_bm25_keeps_order(self, db_conn):
+        self._two_skills(db_conn)
+        # 1/(1+0) - 1/(1+1) = 0.5, so a 0.3 weight cannot flip adjacent rows.
+        rows = recall_skills(db_conn, "pytest coverage", lambda_recency=0.3)
+        assert [r["skill_id"] for r in rows] == ["sk-old", "sk-new"]
+
+    def test_equal_ages_tie_break_on_bm25_position(self, db_conn):
+        self._two_skills(db_conn)
+        _set_last_used(db_conn, "sk-new", "2020-01-01T00:00:00Z")
+        rows = recall_skills(db_conn, "pytest coverage", lambda_recency=1.0)
+        assert [r["skill_id"] for r in rows] == ["sk-old", "sk-new"]
+
+    def test_zero_half_life_disables_the_term(self, db_conn):
+        self._two_skills(db_conn)
+        rows = recall_skills(db_conn, "pytest coverage", lambda_recency=1.0, half_life_days=0.0)
+        assert [r["skill_id"] for r in rows] == ["sk-old", "sk-new"]
+
+    def test_as_of_is_the_reference_instant(self, db_conn):
+        self._two_skills(db_conn)
+        # Evaluated in 2019 both skills are undated-old, so BM25 order stands.
+        rows = recall_skills(db_conn, "pytest coverage", lambda_recency=1.0,
+                             as_of="2019-01-01T00:00:00")
+        assert [r["skill_id"] for r in rows] == ["sk-old", "sk-new"]
+
+    def test_k_truncates_after_reranking(self, db_conn):
+        self._two_skills(db_conn)
+        rows = recall_skills(db_conn, "pytest coverage", k=1, lambda_recency=1.0)
+        assert [r["skill_id"] for r in rows] == ["sk-new"]
+
+    def test_off_path_works_without_the_last_used_column(self, db_conn):
+        """A pre-v6 database has no skills.last_used; the default must still recall."""
+        self._two_skills(db_conn)
+        db_conn.execute("ALTER TABLE skills DROP COLUMN last_used")
+        db_conn.commit()
+        assert [r["skill_id"] for r in recall_skills(db_conn, "pytest coverage")] == [
+            "sk-old", "sk-new",
+        ]
+
+
 def _insert_trial_pattern(conn, pattern_id, tool_sequence="Bash|WebFetch|Edit",
                           pattern_type="tool_sequence"):
     conn.execute(

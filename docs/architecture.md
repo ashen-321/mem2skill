@@ -82,6 +82,7 @@ prompt ──► UserPromptSubmit hook ──► m2s recall ──► skills_fts
 ```
 
 - **`recall_skills()`** (`db/queries.py`) sanitizes the raw prompt to alphanumeric terms (`[A-Za-z0-9_]{3,}`, capped at 32) before it reaches FTS5 `MATCH`, ranks by BM25 (`ORDER BY fts.rank`), and supports an optional project filter and an optional `as_of` timestamp evaluated against the skill's validity interval (time travel).
+- **Optional recency re-rank**. `recall.lambda_recency` is the one scoring term that is implemented: at a non-zero weight, `recall_skills()` pulls a 50-row BM25 candidate pool and re-ranks by `1/(1 + position) + lambda_recency * exp(-age / recall.half_life_days)`, with age coalesced from `last_used` → `promoted_at` → `created_at` → 365 days and measured against `as_of`. It ships at `0.0`, where the returned rows are byte-identical to plain BM25 — the re-rank path is not entered at all, and no `recency_ref` key leaks into the row dicts (asserted in `tests/unit/test_queries.py::TestRecallRecency`), and it degrades to plain BM25 on a pre-v6 database with no `last_used` column. `recall.lambda_usage`, `lambda_verified`, `mmr_lambda`, and `rerank` remain recorded placeholders that nothing reads.
 - **`render_context()`** (`core/curator.py`) renders ranked skills (header + description, no body) greedily under a token budget (default 800, estimated at ~len/4), stopping at the first overflow so a smaller budget always yields a prefix of a larger one. Every rendered field passes through the secret redactor.
 - **Bitemporal validity**: v5 adds `skills.valid_from` (set at promotion) and `skills.valid_to` (set at every retirement path), so `as_of` queries reconstruct the active set at any point in time.
 - **Fail-open contract**: the hook and `m2s recall` exit 0 silently when recall is disabled, the database is absent, or nothing matches — a prompt turn is never blocked.
@@ -117,6 +118,26 @@ The v5 → v6 migration is additive and idempotent: a new `recall_impressions` t
 
 Learning ships **off**: with `learning.enabled: false` there are no spool writes, no trials, no evidence gate, and lifecycle decisions are identical to v0.4 (asserted by an anti-fork test in `tests/unit/test_updater.py`). The pre-registered gate **G10** — treatment vs holdout application rate over ≥ 30 sessions — has not been measured, so there is no evidence yet that the loop improves outcomes.
 
+## Graph Assurance Gate (schema v7)
+
+Every other assurance signal in the pipeline is per-skill and statistical. Schema v7 adds a *structural* one: `m2s graph audit` (`core/graph_audit.py`) runs five checks over the Obsidian note graph and can veto an autonomous promotion.
+
+```
+skills + patterns + memories ──► ObsidianVaultExporter.build_graph() ──► VaultGraph
+                                                                            │
+   promote_by_evidence ──► Wilson + distinct sessions ──► audit_graph() ──► promote / block
+                                                                            │
+                                                              graph_audits (--record)
+```
+
+- **Pure function of the export.** `build_graph()` returns the `VaultGraph` (`notes`, `node_paths` keyed `skill:` / `pattern:` / `memory:` / `project:`, `links_from()`, `kind_of()`) that `m2s obsidian sync` *would* write; `build_notes()` is now `build_graph().notes`, so existing callers are unchanged. No vault file is read, so the audit works with no vault configured. Traversal skips `kind: index` — `Home.md` links to every note, which would make every reachability check pass trivially.
+- **Checks**: KG1 provenance connectivity, KG2 resolvable wikilinks, KG3 `rule`-memory contradiction of a token in the skill's `tool_sequence` (blocking); KG4 corroboration breadth, KG5 monotone retirement lineage (advisory). Scope is `state IN ('staged','active')`. See [Obsidian integration §4.1](obsidian_integration.md#41-the-graph-as-an-assurance-factor-m2s-graph-audit) for the definitions and measured counts.
+- **A filter on Promote.** `learner.promote_by_evidence()` consults one audit per call, after the statistical gate (so the graph is only built for candidates that already cleared it) and before the state change. It can only withhold a candidate, never create one. It runs in `m2s learn` (Stop hook), never on the prompt path, so the recall latency budget is untouched.
+- **Idempotent records.** `record()` upserts into `graph_audits`, keyed `(skill_id, check_id)` with `skill_id = ''` for corpus-level rows, so re-auditing recomputes rather than accumulates.
+- **Known limitation.** Redaction runs before the checks see the graph, so KG3 is sound but not complete: a scrubbed token can hide a contradiction, never invent one.
+
+The v6 → v7 migration is additive and idempotent (`graph_audits` plus an index on `run_at`). The gate lives under `learning.graph_gate.*` inside `learning.enabled`, so it is inert on a default install; `m2s graph audit` remains runnable read-only at any time.
+
 ## Database
 
 Single SQLite file (`mem2skills.db`) with WAL mode for concurrent read safety.
@@ -132,6 +153,7 @@ Single SQLite file (`mem2skills.db`) with WAL mode for concurrent read safety.
 | `skills` | Skill registry (lifecycle state, decay tier, score, bitemporal `valid_from`/`valid_to`, evidence counters; schema v6) |
 | `skill_usage` | When skills are invoked (one row per attributed application) |
 | `recall_impressions` | One row per recalled skill: query fingerprint, rank, rendered/holdout flag, attributed outcome (schema v6) |
+| `graph_audits` | One row per `(skill_id, check_id)` graph-audit verdict; `skill_id = ''` is corpus-level (schema v7) |
 | `memory_entries` | Extracted MEMORY.md content |
 | `pipeline_runs` | Execution history |
 | `processing_log` | Detailed operation logs |
@@ -178,7 +200,7 @@ plugin/
 
 ### MCP Server
 
-Exposes six tools over stdio transport:
+Exposes seven tools over stdio transport:
 
 | Tool | Type | Purpose |
 |------|------|---------|
@@ -188,6 +210,7 @@ Exposes six tools over stdio transport:
 | `m2s_run_pipeline` | Write | Trigger pipeline phases via subprocess |
 | `m2s_obsidian_sync` | Write | Export the knowledge graph into an Obsidian vault |
 | `m2s_obsidian_open` | Read-only | Open a synced note in a running Obsidian instance |
+| `m2s_graph_audit` | Read-only | Run KG1–KG5 over the exported graph and report blocked skills (never records) |
 
 Read-only tools open the database with `?mode=ro`. The pipeline runner shells out to the `m2s` CLI for safe isolation.
 

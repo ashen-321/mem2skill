@@ -1,10 +1,12 @@
 """W3 — the pre-registered A0-A7 recall ablation.
 
-Opt-in (``pytest -m eval``) and snapshot-driven: see ``conftest.py``. Nothing here
-imports production scoring code, because the W5 scoring terms deliberately do not
-exist yet — this ablation is what decides whether they get written. Each arm is a
-pure re-ranker over the candidate rows that ``recall_skills`` returns, so the
-comparison isolates the scoring terms from candidate generation (W3.2).
+Opt-in (``pytest -m eval``) and snapshot-driven: see ``conftest.py``. Arms A1 and A2
+call the shipped scorer (``queries.recall_score``), because the recency term is
+implemented and ships at weight 0.0 — this ablation is what decides whether that
+weight is ever raised. The A3-A7 terms have no implementation, so those arms stay
+stand-ins measuring whether the code would be worth writing. Each arm is a pure
+re-ranker over the candidate rows that ``recall_skills`` returns, so the comparison
+isolates the scoring terms from candidate generation (W3.2).
 
 Ground truth is provenance, not labelling (W3.1): for a held-out episode ``e``
 with tool sequence ``tau_e``, the relevant skills are those whose own tool
@@ -35,7 +37,12 @@ from pathlib import Path
 import pytest
 
 from mem2skills.core.anti_unify import _lcs_indices
-from mem2skills.db.queries import recall_skills
+from mem2skills.db.queries import (
+    UNDATED_AGE_DAYS,
+    recall_base_score,
+    recall_score,
+    recall_skills,
+)
 
 pytestmark = pytest.mark.eval
 
@@ -60,7 +67,7 @@ MIN_LABELLED_SESSIONS = 20         # grouping unit for CV and bootstrap
 
 # Scoring-term weights for A2-A5. The shipped config keys are all 0.0 (arm A1);
 # these are the *candidate* values whose worth the ablation is measuring.
-LAMBDA_RECENCY = 0.3
+LAMBDA_RECENCY = 0.3               # candidate value for the shipped recall.lambda_recency
 HALF_LIFE_DAYS = 14.0              # config default recall.half_life_days
 LAMBDA_USAGE = 0.2
 LAMBDA_VERIFIED = 0.2
@@ -127,14 +134,8 @@ class Ablation:
 # Re-rankers. Pure functions over the A1 candidate rows.
 # ---------------------------------------------------------------------------
 def _base_score(position: int) -> float:
-    """Monotone stand-in for -rank(sigma).
-
-    ``recall_skills`` returns rows in FTS5 bm25 order but does not expose the
-    raw rank value, so the base term is the reciprocal of the bm25 position.
-    Any strictly decreasing transform preserves arm A1's ordering; the choice
-    only sets the scale the lambda terms must overcome.
-    """
-    return 1.0 / (1.0 + position)
+    """Arm A1's base term — the shipped one, so A1 measures what recall does."""
+    return recall_base_score(position)
 
 
 def _rerank(
@@ -145,13 +146,21 @@ def _rerank(
     usage: bool = False,
     verified: bool = False,
 ) -> list[dict]:
-    """W3.3 candidate score, term by term."""
+    """W3.3 candidate score, term by term.
+
+    The base and recency terms come from ``queries.recall_score``: arm A2 must
+    measure the function recall would actually run at ``lambda_recency > 0``, not
+    a re-implementation of it.
+    """
     scored: list[tuple[float, int, dict]] = []
     for position, row in enumerate(rows):
         skill = index[row["skill_id"]]
-        score = _base_score(position)
-        if recency:
-            score += LAMBDA_RECENCY * math.exp(-skill.age_days / HALF_LIFE_DAYS)
+        score = recall_score(
+            position,
+            skill.age_days,
+            lambda_recency=LAMBDA_RECENCY if recency else 0.0,
+            half_life_days=HALF_LIFE_DAYS,
+        )
         if usage:
             score += LAMBDA_USAGE * math.log(1.0 + skill.use_count)
         if verified:
@@ -245,7 +254,7 @@ ARMS: dict[str, Arm] = {
 ARM_DOCS = {
     "A0": "no-recall baseline: seeded random permutation of the candidate set",
     "A1": "bm25 only: FTS5 rank order, unmodified (the shipped default)",
-    "A2": "A1 + lambda_r * exp(-Delta/h) recency term",
+    "A2": "A1 + lambda_r * exp(-Delta/h): the shipped term at its candidate weight",
     "A3": "A1 + lambda_u * log(1+use_count) usage prior",
     "A4": "A1 + lambda_v * skills.score verification term",
     "A5": "A1 + all three terms (the full W3.3 score)",
@@ -345,7 +354,7 @@ def load_skills(conn: sqlite3.Connection) -> dict[str, Skill]:
         if not has_usage_cols and row["skill_id"] in observed_usage:
             use_count, last_used = observed_usage[row["skill_id"]]
         stamp = _parse_ts(last_used) or _parse_ts(row["promoted_at"]) or _parse_ts(row["created_at"])
-        age_days = (now - stamp).total_seconds() / 86400.0 if stamp else 365.0
+        age_days = (now - stamp).total_seconds() / 86400.0 if stamp else UNDATED_AGE_DAYS
 
         sessions = set(episode_sessions.get(row["skill_id"], ()))
         try:
@@ -683,7 +692,7 @@ def test_g2_to_g6_scoring_terms(ablation: Ablation) -> None:
     }
     actions = {
         "G2": "W5 = 0 LOC, ship bm25 (A1)",
-        "G3": "drop lambda_recency + half_life_days",
+        "G3": "delete the shipped recency term (lambda_recency + half_life_days)",
         "G4": "drop use_count / last_used",
         "G5": "drop lambda_verified",
         "G6": "drop MMR",

@@ -933,7 +933,7 @@ wheels = [
 
 [[package]]
 name = "mem2skills"
-version = "0.5.0.dev0"
+version = "0.5.1.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },

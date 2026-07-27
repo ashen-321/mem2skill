@@ -159,6 +159,31 @@ def _summarize_notes(notes: list) -> dict:
     }
 
 
+def _audit_block(graph) -> Optional[dict]:
+    """Run the real KG1-KG5 gate over the exported graph and summarize it.
+
+    This is the same `core.graph_audit.audit` that vetoes autonomous promotion,
+    so the card the demo draws reports the loop's actual verdicts.
+    """
+    try:
+        from mem2skills.core import graph_audit
+    except Exception:  # pragma: no cover - partial installs
+        return None
+    report = graph_audit.audit(graph)
+    labels = {sid: path.rsplit("/", 1)[-1]
+              for key, path in graph.node_paths.items()
+              if key.startswith("skill:") for sid in [key.split(":", 1)[1]]}
+    return {
+        "skills_audited": report.summary["skills_audited"],
+        "checks": report.summary["checks"],
+        "blocked": [{"skill": labels.get(sid, sid), "reason": reason}
+                    for sid, reason in sorted(report.blocked.items())][:10],
+        "blocked_total": len(report.blocked),
+        "corpus": [{"check": r.check_id, "verdict": r.verdict, "detail": r.detail}
+                   for r in report.results if not r.skill_id],
+    }
+
+
 def _run_recall(conn: sqlite3.Connection, query: str, k: int, base: dict) -> dict:
     """Call the real ``recall_skills`` + ``render_context`` against ``conn``.
 
@@ -518,8 +543,12 @@ class LiveDB:
         except Exception:  # pragma: no cover - partial installs
             return _empty_obsidian("mem2skills not importable")
         try:
-            notes = ObsidianVaultExporter(self.conn, Redactor()).build_notes()
-            self._obsidian_cache = scrub(_summarize_notes(notes))
+            graph = ObsidianVaultExporter(self.conn, Redactor()).build_graph()
+            summary = _summarize_notes(graph.notes)
+            audit = _audit_block(graph)
+            if audit is not None:
+                summary["audit"] = audit
+            self._obsidian_cache = scrub(summary)
         except sqlite3.Error as e:
             return _empty_obsidian(f"database predates the export tables ({e})")
         return self._obsidian_cache

@@ -826,7 +826,7 @@ def test_doctor(runner, cli_env):
 
     result = runner.invoke(cli, ["--config", str(config_path), "doctor"])
     assert result.exit_code == 0
-    assert "Schema version: 6" in result.output
+    assert "Schema version: 7" in result.output
     assert "sessions" in result.output
     assert "skill_ir" in result.output
     assert "active" in result.output
@@ -1119,3 +1119,36 @@ def test_recall_no_database(runner, temp_dir):
     result = runner.invoke(cli, ["--config", str(config_path), "recall", "anything at all"])
     assert result.exit_code == 0
     assert result.output == ""
+
+
+def test_graph_audit_reports_and_records(runner, cli_env):
+    """Test graph audit prints per-check counts and only writes with --record."""
+    temp_dir, config_path = cli_env
+    db_path = temp_dir / "mem2skills.db"
+    _insert_recall_skill(db_path)  # active skill with no pattern edge: KG1 fails
+
+    result = runner.invoke(cli, ["--config", str(config_path), "graph", "audit"])
+    assert result.exit_code == 0
+    assert "provenance connectivity" in result.output
+    assert "would be refused promotion" in result.output
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM graph_audits").fetchone()[0] == 0
+
+    recorded = runner.invoke(cli, ["--config", str(config_path), "graph", "audit", "--record"])
+    assert recorded.exit_code == 0
+    assert conn.execute(
+        "SELECT verdict FROM graph_audits WHERE skill_id='r1' AND check_id='KG1'"
+    ).fetchone()[0] == "fail"
+    conn.close()
+
+
+def test_graph_audit_json(runner, cli_env):
+    """Test graph audit --json emits the summary and the blocked map."""
+    temp_dir, config_path = cli_env
+    _insert_recall_skill(temp_dir / "mem2skills.db")
+
+    result = runner.invoke(cli, ["--config", str(config_path), "graph", "audit", "--json"])
+    assert result.exit_code == 0
+    report = json.loads(result.output)
+    assert report["summary"]["skills_audited"] == 1
+    assert "r1" in report["blocked"]
