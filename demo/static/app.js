@@ -1013,7 +1013,7 @@ async function renderLearning() {
         against the holdout arm is what would show the loop is <em>useful</em> rather than merely
         <em>suggestible</em> (we injected the skill, then saw its tools appear). That comparison needs ≥30
         sessions with the switch on; it is pre-registered in
-        <span class="mono">tasks/qa_recall_deploy.md</span>, not claimed here. See the
+        <span class="mono">docs/architecture.md</span> (gate G10), not claimed here. See the
         <a href="#honesty" class="link">Honesty Map</a>.
       </div></div>
     </section>`;

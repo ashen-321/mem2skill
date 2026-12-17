@@ -12,7 +12,8 @@ Two integration surfaces (docs/obsidian_integration.md):
    ``obsidian://`` URI scheme for opening notes when REST is unavailable.
 
 The vault is a persistence boundary: every string written into it passes
-through the Redactor (see tasks/lessons.md — redact at *every* write path).
+through the Redactor (redact at *every* write path; see
+docs/obsidian_integration.md §5).
 
 There is also a compiler-contract entry point (`compile`/`validate`) so
 ``m2s compile --framework obsidian`` emits one vault-ready note per Skill IR.

@@ -259,7 +259,7 @@ All keys live under `obsidian:` in `~/.claude/mem2skills/config.yaml`:
 
 The vault is treated as a persistence boundary (Obsidian Sync could replicate it to
 other devices), so **every** note body and frontmatter value passes through the same
-redaction pipeline as the database: secret redaction (48 patterns + entropy filter)
+redaction pipeline as the database: secret redaction (34 patterns + entropy filter)
 and path/username anonymization, honoring your `privacy.*` config. Note *filenames*
 are sanitized the same way.
 

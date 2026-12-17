@@ -146,8 +146,9 @@ DEFAULT_CONFIG = {
         "enabled": False,              # W4 default; flip only after falsifier G9 passes
         "k": 5,                        # top-k skills injected
         "max_tokens": 800,             # render_context budget
-        # lambda_recency is the one scoring term implemented: it is the residue
-        # Prop. 3 leaves once epoch caching reduces, and it is read by
+        # lambda_recency is the one scoring term implemented: it is the
+        # recency prior that epoch caching reduces to (see
+        # docs/memcache_and_mem2skills_v2.md §5.1), and it is read by
         # recall_skills. Shipped at 0.0, which is byte-identical to arm A1; raise
         # it only if ablation arm A2 clears the 0.02 nDCG@5 floor (gate G3).
         "lambda_recency": 0.0,

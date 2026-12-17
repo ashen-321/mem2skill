@@ -181,7 +181,7 @@ STATUS_MAP = [
                "suggestibility (we injected the skill, then saw its tools) not usefulness"},
     {"capability": "Learning-outcome gate G10: treatment-vs-holdout application rate",
      "status": "placeholder", "stage": "learn",
-     "detail": "NOT yet measured — pre-registered in tasks/qa_recall_deploy.md; needs "
+     "detail": "NOT yet measured — pre-registered in docs/architecture.md (gate G10); needs "
                "≥30 sessions with the switch on before learning.enabled could default true"},
     {"capability": "GRPO/DCPO advantage updates; noisy-verifier correction",
      "status": "placeholder", "stage": "rlvr",

@@ -1,6 +1,6 @@
 """Tests for the Obsidian adapter (vault export + Local REST API client).
 
-Behavioral, per tasks/lessons.md: notes are written to a real temp vault from a
+Behavioral: notes are written to a real temp vault from a
 real seeded database; the REST client is exercised against a live local HTTP
 server; redaction is asserted on the actual bytes that reach the vault.
 """

@@ -2,7 +2,7 @@
 
 mem2skills generates skills in a platform-neutral representation and exports them to each code assistant's native format via adapters.
 
-> **Status**: Adapters are planned for Phase 6. This document describes the target architecture and supported platforms.
+> **Status**: The export adapters below are planned for Phase 6; `m2s export` currently only prints a "not yet implemented" notice and writes nothing. This document describes the target architecture and supported platforms. Separately, `m2s compile --framework <fw>` already emits Skill IRs for claude_code, mcp, langgraph, crewai, letta and obsidian.
 
 ## Supported Platforms
 
@@ -156,6 +156,8 @@ read:
 The adapter appends skill content as a section in `CONVENTIONS.md`.
 
 ## CLI Usage
+
+Planned interface (the `--target` and `--dry-run` options are accepted today, but the command does nothing yet):
 
 ```bash
 # Export all active skills to a specific platform

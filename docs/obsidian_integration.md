@@ -28,7 +28,7 @@ Markdown files, which gives us:
 
 1. **Inspectability** — a human can audit *why* a skill exists by walking backlinks from the
    skill note to the patterns and memory entries that produced it. This complements the
-   provenance story of the AAAI paper (episodes → IR) with a browsable artifact.
+   episode → Skill IR provenance recorded by the pipeline with a browsable artifact.
 2. **Curation UX** — reviewing staged skills (`m2s review`) becomes reading a note; annotating,
    tagging or linking notes is native Obsidian workflow. Local graph view shows each skill's
    evidence neighborhood.
@@ -230,7 +230,7 @@ rows and a second run left 385.
 
 ## 5. Privacy at the vault boundary
 
-Per `tasks/lessons.md` ("redaction must run at every persistence boundary"), the vault is a new
+Redaction must run at every persistence boundary, and the vault is a new
 persistence boundary — one that Obsidian Sync may even replicate off-machine. The exporter
 therefore pipes **every** note body and every string frontmatter value through the configured
 `Redactor` (`anonymize_path` first so usernames are learned, then `redact` for secrets +

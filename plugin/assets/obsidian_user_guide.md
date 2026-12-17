@@ -7,7 +7,7 @@ wikilinked Markdown notes. Obsidian's graph view then shows the derivation chain
 
 This guide covers day-to-day usage. For the design rationale, integration surfaces
 investigated, and privacy architecture, see
-[obsidian_integration.md](obsidian_integration.md).
+`docs/obsidian_integration.md` in the mem2skills repository.
 
 ## Prerequisites
 
@@ -228,7 +228,7 @@ All keys live under `obsidian:` in `~/.claude/mem2skills/config.yaml`:
 
 The vault is treated as a persistence boundary (Obsidian Sync could replicate it to
 other devices), so **every** note body and frontmatter value passes through the same
-redaction pipeline as the database: secret redaction (48 patterns + entropy filter)
+redaction pipeline as the database: secret redaction (34 patterns + entropy filter)
 and path/username anonymization, honoring your `privacy.*` config. Note *filenames*
 are sanitized the same way.
 

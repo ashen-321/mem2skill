@@ -234,16 +234,29 @@ src/mem2skills/
 ├── mcp_server.py            # FastMCP wrapper
 ├── mcp_tools.py             # MCP tool logic (testable)
 ├── core/
-│   └── extractor.py         # Two-pass JSONL parser
+│   ├── extractor.py         # Two-pass JSONL parser
+│   ├── analyzer.py          # Pattern discovery and scoring
+│   ├── synthesizer.py       # Pattern → SKILL.md (Jinja2 templates)
+│   ├── updater.py           # Lifecycle: decay, refresh, merge, retire
+│   ├── memory.py            # Memory discovery
+│   ├── segmenter.py, episode.py, episode_writer.py   # Stage 1 (Mine)
+│   ├── abstractor.py, anti_unify.py, preconditions.py, program_induction.py  # Stage 2 (Abstract)
+│   ├── verifier_rlvr.py, rollout_sandbox.py, verifier_game.py  # Stages 3–4 (opt-in)
+│   ├── curator.py           # Stage 5 (Curate) and recall rendering
+│   ├── skill_ir.py          # Skill IR data model
+│   ├── impressions.py, learner.py, evidence.py  # Continual-learning loop
+│   ├── graph_audit.py       # Graph assurance checks (KG1–KG5)
+│   └── skill_value.py       # Value gates for candidate workflows
 ├── db/
 │   ├── schema.py            # DDL, init_database, get_database_stats
 │   ├── queries.py           # Shared query functions (FTS search, summaries)
 │   └── models.py            # Dataclasses
 ├── privacy/
 │   ├── redactor.py          # Redaction engine
-│   └── patterns.py          # Secret detection regexes
-└── adapters/
-    └── __init__.py           # Platform export adapters (Phase 6)
+│   ├── patterns.py          # Secret detection regexes
+│   └── amemguard.py         # Cross-snapshot memory consensus check
+├── adapters/                # Skill IR compilers (claude_code, mcp, langgraph, crewai, letta, obsidian) + codex_parser.py
+└── templates/               # Jinja2 SKILL.md templates
 ```
 
 ## Dependencies

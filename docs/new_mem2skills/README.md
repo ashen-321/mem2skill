@@ -1,6 +1,6 @@
 # mem2skills v0.4 — Deployment Documentation
 
-**Status:** deployment plan, pre-implementation
+**Status:** deployment plan, written before implementation. Much of it has since shipped (current version `0.5.1-dev`), but some commands and paths below are still planned; run `m2s <command> --help` for the shipped surface. Shipped data lives under `~/.claude/mem2skills/`.
 **Target version:** `mem2skills==0.4.0`
 **Builds on:** `mem2skills==0.1.1` (shipped)
 **Design source of truth:** [`DESIGN.md`](./DESIGN.md)
@@ -55,7 +55,7 @@ Read in this order if you are new to the project:
 | Portability | Claude Code only | Claude Code, LangGraph, CrewAI, Letta, MCP |
 | LLM dependency | Zero (offline) | Zero in v0.4-core; **opt-in** for the game stage and judge panel |
 
-The v0.4-core stays offline-deterministic: Stages 1–2 and Stage 5 require no LLM. Stages 3 and 4 are **opt-in**, gated by `m2s config set verifier.enabled true`.
+The v0.4-core stays offline-deterministic: Stages 1–2 and Stage 5 require no LLM. Stages 3 and 4 are **opt-in**, gated by `m2s config --set verifier.enabled true`.
 
 ---
 

@@ -7,22 +7,25 @@ This is the operator's quickstart for **v0.4**: install, configure, and run the 
 > operator conveniences are still on the roadmap. Run `m2s <command> --help` for
 > the authoritative surface.
 >
-> **Shipped in 0.4.0-dev:**
+> **Shipped (current `0.5.1-dev`):**
 > `m2s init`, `m2s extract`, `m2s abstract`, `m2s verify [--enable-game]`,
-> `m2s curate`, `m2s compile --framework {claude_code|mcp|langgraph|crewai|letta|all}`,
-> `m2s skill {show,validate}`, plus all v0.1.1 legacy commands
-> (`analyze`, `synthesize`, `update`, `promote`, `retire`, `list`, `status`,
-> `export`, `run`).
+> `m2s curate`, `m2s compile --framework {claude_code|mcp|langgraph|crewai|letta|obsidian|all}`,
+> `m2s skill {show,validate,list [--status <state>]}`, `m2s run [--dry-run]`,
+> `m2s config --set <key> <value>`, plus all v0.1.1 legacy commands
+> (`analyze`, `synthesize`, `update`, `promote`, `retire`, `list`, `status`).
+> `m2s export` exists but is a stub that prints "not yet implemented".
 >
 > **Roadmap (this doc anticipates):**
-> `m2s init --upgrade`, `m2s skill list --status <state>`, positional
+> `m2s init --upgrade`, positional
 > `m2s compile <framework>`, `m2s verify --rlvr`, `m2s verify --skill`,
 > `m2s status --cost`, `m2s drift report|quarantine|unquarantine`,
-> `m2s mcp serve`, `m2s config set`, `m2s run --dry-run`.
+> `m2s mcp serve`, and the `m2s config set` subcommand form.
 > Until those land, use the flag-style equivalents below (e.g.
-> `m2s compile --framework claude_code`, `m2s verify --enable-game`),
-> edit `~/.mem2skills/config.yaml` directly, and use `sqlite3
-> ~/.mem2skills/mem2skills.db` for ad-hoc skill listing and drift queries.
+> `m2s compile --framework claude_code`, `m2s verify --enable-game`,
+> `m2s config --set`). The shipped code keeps its data under
+> `~/.claude/mem2skills/` (not `~/.mem2skills/` as written below): edit
+> `~/.claude/mem2skills/config.yaml` directly, and use `sqlite3
+> ~/.claude/mem2skills/mem2skills.db` for ad-hoc skill listing and drift queries.
 
 ## 0. Prerequisites
 

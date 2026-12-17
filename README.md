@@ -14,7 +14,7 @@ mem2skills is a local-first system that extracts patterns from agent session log
 - 🔁 **Learn** (experimental, off by default): closes the loop — recall impressions, outcome attribution, evidence-gated promotion
 - 🕸️ **Graph audit**: five structural checks (KG1–KG5) over the exported knowledge graph; read-only on its own, a blocking veto on evidence-based promotion
 - 🔒 **Privacy**: Local-only processing with secret redaction
-- 📦 **Multi-platform**: Export skills to Cursor, Copilot, Windsurf, Aider
+- 📦 **Multi-framework**: Compile Skill IR for Claude Code, MCP, LangGraph, CrewAI, Letta, and Obsidian (`m2s compile`)
 
 ## Quick Start
 
@@ -22,7 +22,7 @@ mem2skills is a local-first system that extracts patterns from agent session log
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/mem2skills.git
+git clone <repository-url> mem2skills
 cd mem2skills
 
 # Install with uv
@@ -128,7 +128,7 @@ m2s synthesize
 
 Each generated skill includes:
 - **Process code** (e.g., `WF-A3F2`, `ER-B1C4`) for traceability
-- **Semantic process steps** — tool names mapped to actions, reasoning prompts, and verification criteria via a 20-entry `TOOL_SEMANTICS` mapping
+- **Semantic process steps** — tool names mapped to actions, reasoning prompts, and verification criteria via a 16-entry `TOOL_SEMANTICS` mapping
 - **Intent classification** — `subagent-orchestration`, `research-and-integration`, `parallel-task-orchestration`, etc.
 - **Trigger conditions** — when to activate the skill
 - **Reasoning guidelines** — pre-execution analysis steps
@@ -170,9 +170,9 @@ m2s config --set recall.enabled true
 (p95 ≈ 13–35 ms at 20,000 skills, run-to-run, under the 50 ms gate), but the pre-registered retrieval-quality ablation
 has not yet been run — it first needs a human-reviewed corpus of 20–50 active
 skills. Of the scoring keys, only `recall.lambda_recency` (with
-`recall.half_life_days`) is implemented — it is the residue left by the
-memory-caching reduction, and it ships at `0.0`, where the ranking is
-byte-identical to plain BM25, until ablation arm A2 clears the 0.02 nDCG@5 bar.
+`recall.half_life_days`) is implemented, and it ships at `0.0`, where the ranking is
+byte-identical to plain BM25, until ablation arm A2 (`tests/eval/test_recall_ablation.py`,
+opt-in via `pytest -m eval`) clears the 0.02 nDCG@5 bar.
 `recall.lambda_usage`, `lambda_verified`, `mmr_lambda`, and `rerank` are still
 recorded placeholders that nothing reads. Both the hook and the CLI are fail-open:
 they exit 0 and stay silent when recall is disabled, the database is missing, or
@@ -237,7 +237,7 @@ means byte-identical behaviour — no spool writes, no trials, no evidence gate,
 the same lifecycle decisions as v0.4 (covered by an explicit anti-fork test). The
 pre-registered gate **G10** (treatment vs holdout application rate over ≥ 30
 sessions) has not been measured, so there is no evidence yet that the loop
-improves anything; see `tasks/qa_recall_deploy.md`. When enabled, the plugin's
+improves anything; see `docs/architecture.md`. When enabled, the plugin's
 `Stop` hook chains `m2s extract && m2s learn` in a single locked background
 subshell.
 
@@ -258,7 +258,12 @@ subshell.
 | `m2s learn` | Attribute recall outcomes and promote on evidence (requires `learning.enabled`) |
 | `m2s graph audit` | Structural checks (KG1–KG5) over the exported knowledge graph; read-only unless `--record` |
 | `m2s list` | List all skills |
-| `m2s export` | Export skills to other platforms |
+| `m2s review` | Show staged skills and pending merge proposals |
+| `m2s diff <name>` | Diff a staged skill against its installed version |
+| `m2s pin <name>` / `m2s unpin <name>` | Protect a skill from (or re-expose it to) auto-retirement |
+| `m2s config` | Show (`--show`) or set (`--set KEY VALUE`) configuration |
+| `m2s install-plugin` | Install mem2skills as a Claude Code plugin via marketplace |
+| `m2s export` | Export skills to other platforms (not yet implemented; prints a notice) |
 | `m2s run` | Run full pipeline |
 
 ## Configuration
@@ -283,9 +288,9 @@ mem2skills uses:
 - **SQLite** with WAL mode for concurrent access
 - **FTS5** for full-text search on patterns, tool uses, and skills (BM25 recall)
 - **Jinja2** templates for deterministic skill generation (no LLM required)
-- **TOOL_SEMANTICS** mapping — 20 entries converting raw tool names to semantic actions, reasoning, and verification
+- **TOOL_SEMANTICS** mapping — 16 entries converting raw tool names to semantic actions, reasoning, and verification
 - **Intent classification** — workflow categorization from tool combinations
-- **Platform adapters** for multi-framework support
+- **Framework adapters** (`src/mem2skills/adapters/`) for multi-framework support
 
 Key directories:
 
@@ -304,7 +309,7 @@ mem2skills operates **entirely locally**:
 
 - No cloud dependencies
 - No data transmission
-- Secret redaction before storage (48 regex patterns)
+- Secret redaction before storage (34 regex patterns, plus 12 secret-filename patterns)
 - Path anonymization
 - Entropy filtering for high-entropy strings
 
@@ -342,7 +347,7 @@ uv run mypy src/mem2skills
 ## Roadmap
 
 - [x] Phase 0: Foundation (database, config, CLI)
-- [x] Phase 1: Extraction & Privacy (2-pass parser, 48 redaction patterns, entropy filter)
+- [x] Phase 1: Extraction & Privacy (2-pass parser, 34 secret-redaction patterns, entropy filter)
 - [x] Phase 2: Pattern Analysis (5 types, BASIC_TOOLS filter, TRIVIAL_COMMANDS blocklist, error classification, ISF scoring)
 - [x] Phase 3: Skill Synthesis (4 Jinja2 templates with process codes/reasoning/self-learning, TOOL_SEMANTICS, intent classification, Bash scope parsing, preference routing)
 - [x] Phase 4: Memory Discovery (MEMORY.md scanning, deduplication)
@@ -357,16 +362,16 @@ uv run mypy src/mem2skills
 - [Architecture Overview](docs/architecture.md)
 - [Platform Adapters](docs/adapters.md)
 - [Obsidian User Guide](docs/obsidian_user_guide.md)
-- [Design Document](DESIGN.md)
-- [Skills Registry Spec](SKILLS.md)
+- [Design Document](docs/DESIGN.md)
+- [Skills Registry Spec](docs/SKILLS.md)
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines.
+See [Development](#development) for test, lint, and type-check commands.
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+MIT License (as declared in `pyproject.toml`).
 
 ## Acknowledgments
 

@@ -8,10 +8,12 @@
 > conveniences are still on the roadmap. Run `m2s <command> --help` for the authoritative
 > surface.
 >
-> **Shipped in 0.4.0-dev:**
+> **Shipped (current `0.5.1-dev`):**
 > `m2s init`, `m2s extract`, `m2s abstract`, `m2s verify [--enable-game]`,
-> `m2s curate`, `m2s compile --framework {claude_code|mcp|langgraph|crewai|letta|all}`,
-> `m2s skill {show,validate}`, plus all v0.1.1 legacy commands.
+> `m2s curate`, `m2s compile --framework {claude_code|mcp|langgraph|crewai|letta|obsidian|all}`,
+> `m2s skill {show,validate,list}`, plus all v0.1.1 legacy commands.
+> The shipped code keeps its data under `~/.claude/mem2skills/`, not the
+> `~/.mem2skills/` paths used below.
 >
 > **Roadmap (this doc anticipates):**
 > `m2s run --budget USD 5`, `m2s status --json`, `m2s drift report`,

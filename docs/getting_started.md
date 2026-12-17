@@ -9,7 +9,7 @@
 ## Installation
 
 ```bash
-git clone https://github.com/yourusername/mem2skills.git
+git clone <repository-url> mem2skills
 cd mem2skills
 
 # Core install
@@ -52,7 +52,7 @@ m2s extract
 
 The extractor reads JSONL files from `~/.claude/projects/`, including subagent sessions. Processing is incremental — only new or changed files are parsed on subsequent runs.
 
-All data passes through the privacy module before storage: secrets are redacted (48 regex patterns), paths are anonymized, and high-entropy strings (Shannon entropy ≥ 3.5) are filtered.
+All data passes through the privacy module before storage: secrets are redacted (34 regex patterns), paths are anonymized, and high-entropy strings (Shannon entropy ≥ 3.5) are filtered.
 
 ### 3. Check Status
 
@@ -84,7 +84,7 @@ For seamless integration with Claude Code, install the plugin:
 # Install MCP dependencies
 pip install -e ".[mcp]"
 
-# Symlink plugin into Claude Code
+# Register the local marketplace and install the plugin (needs the `claude` CLI)
 m2s install-plugin
 ```
 
@@ -271,16 +271,17 @@ What to expect, and what not to:
 - **Idempotence.** Evidence counters are recomputed as aggregates, so running
   `m2s learn` repeatedly is safe.
 - **No evidence yet that it helps.** The pre-registered gate **G10** (treatment vs
-  holdout application rate over ≥ 30 sessions) is unrun; see
-  `tasks/qa_recall_deploy.md`. Treat this as an instrument for collecting that
-  evidence, not as a proven improvement.
+  holdout application rate over ≥ 30 sessions) is unrun. Treat this as an
+  instrument for collecting that evidence, not as a proven improvement.
 
-### Export to other platforms
+### Compile skills for other frameworks
+
+`m2s export` is a stub that only prints a "not yet implemented" notice. To emit
+skills for other frameworks, compile Skill IRs instead:
 
 ```bash
-m2s export --target cursor
-m2s export --target copilot
-m2s export --target all
+m2s compile --ir-dir ir/active --out dist/ --framework langgraph
+m2s compile --ir-dir ir/active --out dist/ --framework all   # claude_code, mcp, langgraph, crewai, letta, obsidian
 ```
 
 ### Browse the knowledge graph in Obsidian
@@ -414,5 +415,5 @@ m2s run
 - Read the [Architecture Overview](architecture.md) for system internals
 - Read the [Platform Adapters](adapters.md) for multi-platform export details
 - Read the [Obsidian User Guide](obsidian_user_guide.md) to browse your knowledge graph in Obsidian
-- See [DESIGN.md](../DESIGN.md) for the full design document
-- See [SKILLS.md](../SKILLS.md) for the skill registry specification
+- See [DESIGN.md](DESIGN.md) for the full design document
+- See [SKILLS.md](SKILLS.md) for the skill registry specification

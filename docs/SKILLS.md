@@ -833,6 +833,8 @@ class RegistryStats:
 
 The registry is exposed through the `m2s` CLI. Every command maps to one or more registry API calls.
 
+> **Status**: This table is the target interface. Implemented today: `m2s status`, `m2s retire`, `m2s pin`, `m2s unpin`, `m2s diff` and `m2s review` (which lists staged skills and pending merge proposals; it is not interactive). Staged skills are installed with `m2s promote <name>` and listed with `m2s list [--all]`. `m2s status --skills`, `install`, `reject`, `history`, `merges`, `merge`, `purge` and per-skill `export` are not implemented.
+
 | Command | Registry API Call(s) | Description |
 |---------|---------------------|-------------|
 | `m2s status` | `stats()` | Summary: installed/staged/retired counts, budgets |
@@ -845,7 +847,7 @@ The registry is exposed through the `m2s` CLI. Every command maps to one or more
 | `m2s pin <name>` | `pin(name)` | Suspend decay |
 | `m2s unpin <name>` | `unpin(name)` | Resume decay |
 | `m2s diff <name>` | `get(name)` + file read | Show diff between staged and installed |
-| `m2s review` | `list(status="staged")` + interactive | Review all staged skills |
+| `m2s review` | `list(status="staged")` | List staged skills and pending merge proposals |
 | `m2s history <name>` | `get_transitions(name)` | Full audit trail |
 | `m2s merges` | `get_merge_proposals()` | List pending merge proposals |
 | `m2s merge accept <id>` | `accept_merge(id)` | Accept merge |
@@ -1117,6 +1119,8 @@ mem2skills respects the principle of least privilege for file operations:
 | Archived skills | Indefinite in `archive/` | `m2s archive --purge` |
 | Pipeline run logs | Last 100 runs | Auto-trimmed on each run |
 | Staging directory | Cleaned on install/reject | Automatic |
+
+`m2s purge` and `m2s archive` are planned and not implemented yet.
 
 **Full data purge**: `m2s purge --all` deletes:
 - All tables in `mem2skills.db`

@@ -466,7 +466,7 @@ The Synthesizer does NOT use an LLM to generate skills. It uses **template-based
 
 Each generated skill includes six components: (i) a **process code** for traceability, (ii) **semantic process steps** with action/reasoning/verification per tool, (iii) **trigger conditions**, (iv) **reasoning guidelines**, (v) a **verification checklist**, and (vi) **self-learning** hooks.
 
-The `TOOL_SEMANTICS` mapping (20 entries) converts raw tool names into semantic steps. For example, `Agent` becomes "Delegate complex subtask to specialized subagent" with reasoning "Break down the problem — identify which aspect requires focused exploration or parallel execution."
+The `TOOL_SEMANTICS` mapping (16 entries) converts raw tool names into semantic steps. For example, `Agent` becomes "Delegate complex subtask to specialized subagent" with reasoning "Break down the problem — identify which aspect requires focused exploration or parallel execution."
 
 Intent classification maps tool combinations to workflow types: `subagent-orchestration`, `research-and-integration`, `notebook-analysis`, `parallel-task-orchestration`, `mcp-integration`, or `automated-workflow`.
 
@@ -1129,22 +1129,23 @@ When `max_active_skills` is reached, promotion evicts the lowest-scoring non-pin
 
 ### 5.1 CLI Commands
 
-The system is a Python CLI installed as `m2s` (or `mem2skills`):
+The system is a Python CLI installed as `m2s`. Global options (`--config <path>`, `-v/--verbose`) go before the subcommand:
 
 ```bash
 # Full pipeline (extract → analyze → synthesize → update → learn)
-m2s run [--project <name>] [--dry-run] [--verbose]
+m2s run [--dry-run]
 
 # Individual stages
-m2s extract [--project <name>] [--since <date>]
-m2s analyze [--min-score <float>] [--pattern-type <type>]
-m2s synthesize [--pattern-id <id>] [--all-candidates]
+m2s extract [--max-sessions N] [--since <date>] [--include-memory/--no-memory]
+m2s analyze [--include-memory] [--min-score <float>] [--pattern-type <type>]
+m2s synthesize [--min-score <float>]
 m2s update                          # Run decay/refresh/merge cycle
 
 # Management
 m2s status                          # Show registry summary
-m2s status --skills                 # List all generated skills with decay tiers
 m2s status --patterns               # List discovered patterns
+m2s status --stale                  # List stale skills
+m2s list [--all]                    # List skills (--all includes retired)
 m2s doctor                          # Corpus health: schema version, pipeline reach, recall readiness
 m2s recall "<query>" [--k N] [--format text|json]  # BM25 retrieval of active skills (requires recall.enabled)
 m2s learn [--dry-run]               # Attribute recall outcomes, promote on evidence (requires learning.enabled)
@@ -1155,12 +1156,11 @@ m2s pin <skill-name>                # Pin to prevent decay
 m2s unpin <skill-name>
 
 m2s diff <skill-name>               # Show changes between staged and installed version
-m2s review                          # Interactive review of all staged skills
+m2s review                          # List staged skills and pending merge proposals
 
 # Configuration
 m2s config --show
 m2s config --set <key> <value>
-m2s config --redact-add <string>    # Add custom redaction string
 ```
 
 ### 5.2 Claude Code Skill (for invocation within sessions)
@@ -1197,9 +1197,9 @@ Add to `~/.claude/settings.json` to run extraction after every session:
 }
 ```
 
-**Auto-promote threshold**: Skills with score >= 0.85 are automatically promoted without manual review. Below that threshold, they go to staging.
+**Auto-promote threshold**: When `synthesis.auto_promote` is `true` (default `false`), skills with score >= 0.85 are automatically promoted without manual review. Otherwise, and below that threshold, they go to staging.
 
-The shipped plugin uses `Stop` rather than `PostSessionEnd`, and chains `m2s extract && m2s learn` inside one backgrounded subshell holding the extraction lock, so attribution never races the extraction it reads. See [§9.12](#912-continual-learning-evidence-over-score-shipped-disabled-v050).
+The shipped plugin uses `Stop` rather than `PostSessionEnd` (and `m2s run` has no `--quiet` or `--auto-promote-threshold` flags; auto-promotion is set with `synthesis.auto_promote` and `synthesis.auto_promote_threshold`), and chains `m2s extract && m2s learn` inside one backgrounded subshell holding the extraction lock, so attribution never races the extraction it reads. See [§9.12](#912-continual-learning-evidence-over-score-shipped-disabled-v050).
 
 ---
 
@@ -1208,9 +1208,13 @@ The shipped plugin uses `Stop` rather than `PostSessionEnd`, and chains `m2s ext
 `~/.claude/mem2skills/config.yaml`:
 
 ```yaml
+# Paths
+paths:
+  claude_projects: "~/.claude/projects"
+  staging: "~/.claude/mem2skills/staging"
+
 # Data sources
 sources:
-  claude_projects_dir: "~/.claude/projects"
   include_subagents: true
   include_thinking: false          # Extended thinking blocks (large, usually not needed)
 
@@ -1224,23 +1228,23 @@ extraction:
 # Privacy
 privacy:
   redact_secrets: true
-  redact_paths: true
+  anonymize_paths: true
   custom_redact_strings: []
   entropy_threshold: 3.5
 
 # Analysis
 analysis:
-  min_pattern_occurrences: 3       # Minimum times a pattern must appear
-  min_pattern_score: 0.5           # Minimum score for synthesis candidacy
+  min_frequency: 2                 # Minimum times a pattern must appear
+  min_score: 0.3                   # Minimum score for synthesis candidacy
   min_cluster_size: 3              # Minimum sessions per workflow cluster
   lookback_days: 180               # How far back to analyze
 
 # Synthesis
 synthesis:
-  auto_promote_threshold: 0.85     # Auto-promote skills above this score
+  auto_promote: false              # Off by default; promote manually with `m2s promote`
+  auto_promote_threshold: 0.85     # Auto-promote skills above this score (only when auto_promote is true)
   max_active_skills: 20            # Cap to prevent context budget overflow
   prefer_project_skills: false     # true = install to .claude/skills/, false = ~/.claude/skills/
-  staging_dir: "~/.claude/mem2skills/staging"
 
 # Lifecycle
 lifecycle:

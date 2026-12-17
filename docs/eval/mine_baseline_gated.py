@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the paper's Table 1 (baseline vs. gated mining) on a frozen corpus.
+"""Compare baseline vs. gated mining on a frozen corpus (results_table1.json).
 
 Baseline = the pipeline's own ungated configuration (min_frequency=2, no value
 model). Reproduced by monkeypatching the value-gate functions that the analyzer
@@ -9,7 +9,7 @@ file-association miner (whose cross-project/scratch gates are inline).
 Gated = (a) default analyzer mining for source-gated families (command_pattern,
 error_recovery source rows, file_association), and (b) the shared pattern-level
 gate `pattern_is_low_value` applied to baseline rows for the pattern-gated
-families (tool_sequence, error_recovery), mirroring the paper's methodology.
+families (tool_sequence, error_recovery).
 
 Usage: python mine_baseline_gated.py <frozen_db> <out_json>
 """
@@ -149,7 +149,7 @@ def failure_provenance(db_path: Path) -> dict:
 
 
 def gcmd_histogram(baseline_patterns) -> dict:
-    """g_cmd distribution over baseline command patterns (Table 2 input)."""
+    """g_cmd distribution over baseline command patterns."""
     hist: Counter[float] = Counter()
     rows = []
     for p in baseline_patterns:

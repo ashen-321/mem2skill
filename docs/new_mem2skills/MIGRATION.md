@@ -4,6 +4,14 @@
 **Time.** ≤ 5 minutes for typical installs (≤ 1 k staged skills).
 **Reversible.** Yes — every step has an explicit rollback.
 
+> **Implementation status.** This is the migration plan as designed. In the shipped code
+> (current `0.5.1-dev`) migrations run automatically and additively when the database is
+> opened, or via the idempotent `m2s init`; `m2s init --upgrade`, `m2s init --restore`,
+> `m2s drift`, `m2s replay`, `m2s mcp serve` and the `m2s config set` subcommand form are
+> not implemented (use `m2s config --set <key> <value>`), and data lives under
+> `~/.claude/mem2skills/` rather than `~/.mem2skills/`. For the shipped upgrade steps see
+> [Upgrading](../getting_started.md#upgrading) in the main getting-started guide.
+
 ---
 
 ## 1. What's actually changing
